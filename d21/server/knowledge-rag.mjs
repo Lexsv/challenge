@@ -1,0 +1,253 @@
+import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
+import { strategies } from "../src/knowledge-chunk-config.ts";
+import {
+  createManagerLlmAdapter,
+  managerContextBudget,
+  ManagerProviderError,
+} from "../src/manager-llm-adapter.ts";
+import { DocumentProblem } from "./knowledge-extraction.mjs";
+import { ContextBuilder, insufficient } from "./knowledge-context.mjs";
+import { localUiRequest, readConfig } from "./mcp-routes.mjs";
+
+export function conversationalAdapter(registry, transport, discover) {
+  return async (providerId, model) => {
+    if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
+      throw new DocumentProblem(
+        "Select a supported saved conversational provider.",
+        400,
+      );
+    if (providerId !== "openai") await discover(providerId);
+    if (!registry.modelOptionsFor(providerId).includes(model))
+      throw new DocumentProblem(
+        "Select a supported conversational model in Providers.",
+        400,
+      );
+    const config = {
+      providerId,
+      model,
+      registry,
+      maxOutputTokens: ragConfig.maxOutputTokens,
+    };
+    const { replyTokens, inputBudget } = managerContextBudget(config);
+    if (!inputBudget)
+      throw new DocumentProblem(
+        "Context limits are unavailable for this model. Refresh the provider catalog or choose another model.",
+      );
+    return createManagerLlmAdapter({
+      ...config,
+      apiKey: "",
+      transport: (id, body) => {
+        const { tools, tool_choice, ...request } = body; // Single-turn text only.
+        const bound =
+          id === "openai"
+            ? { max_output_tokens: replyTokens }
+            : { max_completion_tokens: replyTokens };
+        return transport(id, { ...request, ...bound });
+      },
+    });
+  };
+}
+function validate(q) {
+  if (
+    !q ||
+    typeof q.question !== "string" ||
+    !q.question.trim() ||
+    [...q.question].length > ragConfig.maxQuestionCharacters
+  )
+    throw new DocumentProblem(
+      "Enter a question of up to " +
+        ragConfig.maxQuestionCharacters +
+        " characters.",
+      400,
+    );
+  if (
+    typeof q.enabled !== "boolean" ||
+    typeof q.provider !== "string" ||
+    typeof q.model !== "string"
+  )
+    throw new DocumentProblem("Select a RAG mode, provider and model.", 400);
+  if (
+    q.enabled &&
+    (!strategies.includes(q.strategy) ||
+      !Number.isInteger(q.topK) ||
+      q.topK < 1 ||
+      q.topK > ragConfig.maxTopK ||
+      (q.threshold !== null &&
+        (!Number.isFinite(q.threshold) || Math.abs(q.threshold) > 1)))
+  )
+    throw new DocumentProblem(
+      "Choose a valid strategy, Top K and Cosine threshold (−1 to 1).",
+      400,
+    );
+}
+function safeError(e) {
+  if (e instanceof DocumentProblem) return e;
+  if (e instanceof ManagerProviderError) {
+    const { status, kind } = e.metadata;
+    if (kind === "context-overflow")
+      return new DocumentProblem(
+        "Provider context limit exceeded. Reduce Top K or shorten the question.",
+        422,
+      );
+    if ([401, 403, 404].includes(status))
+      return new DocumentProblem(
+        "Conversational provider unavailable (HTTP " +
+          status +
+          "). Check saved credentials and model access in Providers.",
+        502,
+      );
+    return new DocumentProblem(
+      "Conversational provider request failed (HTTP " + status + ").",
+      502,
+    );
+  }
+  return new DocumentProblem(
+    "The conversational provider could not complete the answer. Check the saved connection and retry.",
+    502,
+  );
+}
+export class RagService {
+  inFlight = new Set();
+  constructor(retrieval, adapter, context = new ContextBuilder()) {
+    Object.assign(this, { retrieval, adapter, context });
+  }
+  async ask(q) {
+    validate(q);
+    const started = performance.now();
+    const stats = {
+      enabled: q.enabled,
+      strategy: q.enabled ? q.strategy : null,
+      provider: q.provider,
+      model: q.model,
+      returnedModel: null,
+      embeddingModel: null,
+      collection: null,
+      retrieved: 0, distinctSources:0, selectedDocuments:[], selectedCount:0, eligibleDocuments:null, selectionMode:"off",topK:null,threshold:null,
+      embeddingTokens: null,
+      inputTokens: null,
+      outputTokens: null,
+      embeddingMs: null,
+      retrievalMs: null,
+      llmMs: null,
+      totalMs: 0,
+      embeddingCost: 0,
+      llmCost: 0,
+      totalCost: null,
+    };
+    const requestKey = JSON.stringify([
+      q.provider,
+      q.model,
+      q.question.trim(),
+      q.enabled ? [q.strategy, q.topK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
+    ]);
+    if (this.inFlight.has(requestKey))
+      throw new DocumentProblem(
+        "The same question and settings are already processing.",
+        409,
+      );
+    this.inFlight.add(requestKey);
+    let sources = [];
+    try {
+      const adapter = await this.adapter(q.provider, q.model);
+      if (q.enabled) {
+        sources = await this.retrieval.retrieve(q, stats);
+        stats.retrieved = sources.length;
+        stats.distinctSources = new Set(sources.map(s=>s.document_id)).size;
+        if (!sources.length)
+          return {
+            status: 200,
+            body: {
+              answer: insufficient,
+              insufficient: true,
+              detail: !stats.embeddingModel
+                ? "There are no eligible indexed batches for this strategy."
+                : q.threshold !== null
+                  ? "No eligible chunk met the selected similarity threshold."
+                  : "The vector search returned no eligible chunks.",
+              sources,
+              stats,
+            },
+          };
+      }
+      const messages = await this.context.build(q, sources, adapter);
+      if (q.enabled) {
+        try {
+          this.retrieval.checkCurrent(sources, stats);
+        } catch (error) {
+          sources = [];
+          stats.retrieved = 0;
+          throw error;
+        }
+      }
+      const start = performance.now();
+      stats.llmCost = null;
+      let output;
+      try {
+        output = await adapter.complete({
+          messages,
+          tools: [],
+          onMeter: async (m) => {
+            stats.returnedModel = m.actualModel ?? null;
+            stats.inputTokens = m.actualInputTokens ?? null;
+            stats.outputTokens = m.actualOutputTokens ?? null;
+            stats.llmCost = m.estimatedRequestCost ?? null;
+          },
+        });
+      } finally {
+        stats.llmMs = Math.round(performance.now() - start);
+      }
+      const answer = output.text?.trim();
+      if (!answer || output.toolCalls?.length)
+        throw new DocumentProblem(
+          "The model returned no usable text answer.",
+          502,
+        );
+      if (q.enabled) this.context.validate(answer, sources);
+      return {
+        status: 200,
+        body: {
+          answer,
+          insufficient: q.enabled && answer === insufficient,
+          sources,
+          stats,
+        },
+      };
+    } catch (e) {
+      const problem = safeError(e);
+      return {
+        status: problem.status,
+        body: { error: problem.message, sources, stats },
+      };
+    } finally {
+      this.inFlight.delete(requestKey);
+      stats.totalMs = Math.round(performance.now() - started);
+      stats.totalCost =
+        stats.llmCost === null || stats.embeddingCost === null
+          ? null
+          : stats.embeddingCost + stats.llmCost;
+    }
+  }
+}
+export function ragRoutes(service) {
+  return async (req, path, reply) => {
+    if (path !== ragRoute) return false;
+    if (req.method !== "POST" || !localUiRequest(req, "knowledge")) {
+      reply(req.method === "POST" ? 403 : 405, {
+        error: "Submit through the local Knowledge Base interface.",
+      });
+      return true;
+    }
+    try {
+      const { status, body } = await service.ask(await readConfig(req));
+      reply(status, body);
+    } catch (e) {
+      reply(e.status ?? 500, {
+        error:
+          e instanceof DocumentProblem
+            ? e.message
+            : "Invalid question request.",
+      });
+    }
+    return true;
+  };
+}

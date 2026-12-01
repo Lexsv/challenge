@@ -25,6 +25,7 @@ Each training day is maintained as an independent project directory at the repos
 | 18 | Weather MCP Server — the Scheduler uses `get_weather` to fetch current conditions from Open-Meteo, `save_weather` to store observations in SQLite, and `read_weather_history` to retrieve observations by location and time range | [Weather MCP project](d18-mcp/README.md) | — | — |
 | 19 | All Day 19 functionality is implemented and included in Day 18. | [Day 18 project](d18/) | — | — |
 | 20 | Multi-server MCP chat — browse the registry, connect servers and use authorized tools in Week 4 | [Day 20 project](d20/README.md) | — | — |
+| 21 | RAG Knowledge Base — document ingestion, chunking, indexing, and cited retrieval | [Day 21 project](d21/README.md) | — | — |
 
 Historical tag links point to the original published revisions.
 

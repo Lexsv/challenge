@@ -1,0 +1,78 @@
+import { indexRoute } from "../src/embedding-config.ts";
+import { localUiRequest, readConfig } from "./mcp-routes.mjs";
+import { DocumentProblem } from "./knowledge-extraction.mjs";
+export function indexRoutes(service) {
+  return async (req, path, reply) => {
+    if (path !== indexRoute && !path.startsWith(indexRoute + "/")) return false;
+    try {
+      if (!localUiRequest(req, "knowledge"))
+        throw new DocumentProblem(
+          "Use the local Knowledge Base interface.",
+          403,
+        );
+      const action = path.slice(indexRoute.length);
+      if (req.method === "GET" && !action) reply(200, service.status());
+      else if (req.method === "POST") {
+        const b = await readConfig(req);
+        let r;
+        switch (action) {
+          case "/discover":
+            r = { models: await service.discover() };
+            break;
+          case "/connection":
+            r = await service.connection(b.strategy, b.model);
+            break;
+          case "/verify":
+            if (b.confirm !== true)
+              throw new DocumentProblem(
+                "Explicit connectivity test required.",
+                400,
+              );
+            r = await service.verify(b.model);
+            break;
+          case "/estimate":
+            r = service.plan(b.strategy, b.batches, b.model);
+            break;
+          case "/quote":
+            r = await service.quote(b.strategy, b.batches, b.model);
+            break;
+          case "/confirm":
+            if (b.confirm !== true)
+              throw new DocumentProblem("Confirm the indexing estimate.", 400);
+            r = service.confirm(b.ticket);
+            break;
+          case "/reconcile":
+            r = await service.reconcile();
+            break;
+          case "/cleanup":
+            if (b.confirm !== true)
+              throw new DocumentProblem(
+                "Explicit cleanup confirmation required.",
+                400,
+              );
+            await service.cleanup();
+            r = { complete: true };
+            break;
+          default:
+            throw new DocumentProblem("Unknown indexing action.", 404);
+        }
+        reply(action === "/confirm" ? 202 : 200, r);
+      } else throw new DocumentProblem("Indexing route unavailable.", 405);
+    } catch (e) {
+      reply(
+        e instanceof DocumentProblem
+          ? e.status
+          : Number.isInteger(e.status)
+            ? e.status
+            : 503,
+        {
+          error:
+            e instanceof DocumentProblem
+              ? e.message
+              : "Index service unavailable. Check the local backend and provider connection.",
+        },
+      );
+    }
+    return true;
+  };
+}
