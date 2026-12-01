@@ -1,3 +1,4 @@
+import { explorerRoute } from "./knowledge-explorer.mjs";
 import { RagService, conversationalAdapter, ragRoutes } from "./knowledge-rag.mjs";
 import { RetrievalService } from "./knowledge-retrieval.mjs";
 import {createIndexService} from "./knowledge-index.mjs";
@@ -300,6 +301,7 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
   const answerRoute=ragRoutes(new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore),
     conversationalAdapter(policyProvider.registry,transport,policyProvider.discover)));
   const indexRoute=indexRoutes(indexService);
+  const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore);
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);
   const server = createServer(async (req, res) => {
     let protect;
@@ -339,6 +341,7 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
         return;
       }
       if (await answerRoute(req,path,reply)) return;
+      if (await vectorExplorerRoute(req,path,reply)) return;
       if (await indexRoute(req,path,reply)) return;
       if (await chunkRoute(req,path,reply)) return;
       if (await knowledgeRoute(req,path,reply)) return;

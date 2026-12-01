@@ -1,3 +1,5 @@
+import { KnowledgeExplorer } from "./knowledge-explorer";
+import ScatterPlotOutlined from "@mui/icons-material/ScatterPlotOutlined";
 import {
   emptyIndex,
   indexing,
@@ -24,8 +26,8 @@ import type { ChunkBatch } from "./knowledge-chunk-config";
 import { chunkRequest, documentsRequest } from "./knowledge-api";
 import { isProcessing, type DocumentRecord } from "./knowledge-ingestion";
 import type { ProviderRegistry } from "./provider-registry";
-const tabs = ["Answer", "Chunks", "Statistics"] as const;
-const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />];
+const tabs = ["Answer", "Chunks", "Statistics", "3D Explorer"] as const;
+const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />, <ScatterPlotOutlined />];
 type Tab = (typeof tabs)[number];
 export function KnowledgeBaseWorkspace({
   registry,
@@ -214,7 +216,7 @@ export function KnowledgeBaseWorkspace({
           />
         ))}
       </WorkspaceTabs>
-      {tab !== "Answer" && (
+      {(tab === "Chunks" || tab === "Statistics") && (
         <DocumentToolbar
           docs={docs}
           id={tab === "Chunks" ? id : (statsDoc?.document_id ?? "all")}
@@ -307,7 +309,8 @@ export function KnowledgeBaseWorkspace({
             defaultModel={defaultModel}
           />
         </Box>
-        {tab !== "Answer" && (
+        {tab === "3D Explorer" && <KnowledgeExplorer indexRevision={JSON.stringify(index.eligible)} />}
+        {(tab === "Chunks" || tab === "Statistics") && (
           <Stack spacing={2}>
             {actionError && <Alert severity="error">{actionError}</Alert>}
             {tab === "Chunks" ? (

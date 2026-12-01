@@ -28,6 +28,7 @@ export default defineConfig({
       },
       "/api/credentials": { target: localServer.apiOrigin },
       [ragRoute]: { target: localServer.apiOrigin },
+      "/api/knowledge/explorer": { target: localServer.apiOrigin },
       [indexRoute]: { target: localServer.apiOrigin },
       [chunkRoute]: { target: localServer.apiOrigin },
       [ingestionConfig.route]: { target: localServer.apiOrigin },

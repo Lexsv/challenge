@@ -37,11 +37,17 @@ The default embedding model is OpenAI `text-embedding-3-small` with 1,536 dimens
 
 In Answer, the selected strategy, document scope, Top K and optional threshold restrict Qdrant results to current, approved and verified batches. The context builder assigns source references and treats document text as untrusted data. It checks the model input budget and verifies citation identifiers. With RAG disabled, the question is sent independently without retrieval. Similarity is not answer confidence, and a valid citation does not guarantee that a claim is supported by the cited passage.
 
+### 3D Explorer
+
+Open **Labs → Week 5 → 3D Explorer** to inspect the existing Fixed Size and Structure-based vectors. The Explorer reads active, approved and verified batches, checks their SQLite manifests and Qdrant payloads, and projects compatible embeddings together with a seeded UMAP calculation in a browser worker. It does not regenerate embeddings or make paid API requests. The in-memory projection cache is refreshed when the active index changes; use **Refresh index** to reload it manually.
+
+Purple points represent Fixed Size chunks and turquoise points represent Structure-based chunks. Use the document and strategy filters, grid and connection toggles, neighbor selector, spacing slider and camera controls to explore the projection. Hover or select a point to inspect it and its nearest visible neighbors; clicking also exposes its text, metadata and original vector values. Neighbor scores are cosine similarities calculated from the original embeddings. Projected coordinates and distances are exploratory and do not establish exact semantic distances or knowledge-graph relationships. The spacing control changes only their display.
+
 For a small experiment, upload a synthetic text document, prepare and approve one batch for each strategy, review the estimated costs and confirm indexing. Ask the same question against each index using the same model and settings, then inspect the returned passages, citations and reported usage. Explicit approval is required for each paid indexing operation.
 
 ### Technology versions
 
-The verified local installation uses Node.js 26.13.0, pnpm 12.18.0, React 19.3.1, Material UI 7.3.11, TypeScript 5.9.3, Vite 7.3.7, Vitest 3.2.7, LangChain Text Splitters 1.0.2, Qdrant JS client 1.20.0 and Qdrant 1.20.2. SQLite is provided by Node.js.
+The verified local installation uses Node.js 26.13.0, pnpm 12.18.0, React 19.3.1, Material UI 7.3.11, TypeScript 5.9.3, Vite 7.3.7, Vitest 3.2.7, LangChain Text Splitters 1.0.2, Qdrant JS client 1.20.0 and Qdrant 1.20.2. The 3D Explorer uses React Three Fiber 9.8.2, Three.js 0.184.0, React Three Drei 10.7.9 and UMAP.js 1.4.0. SQLite is provided by Node.js.
 
 ### Local Qdrant
 
@@ -61,7 +67,7 @@ Docker uses `QDRANT__SERVICE__API_KEY` for the container configuration. Set that
 
 ### Limitations
 
-The current Statistics view provides existing comparisons and index summaries. The planned comprehensive dashboard remains incomplete. Add Only and Add & Generate Chunks are available. Add & Prepare for Search is not implemented. The model can cite a real but irrelevant passage, as observed when a different retailer's document was excluded. Formal comparative retrieval evaluation remains pending. The visual layout was not reverified in the final release environment.
+The current Statistics view provides existing comparisons and index summaries. The planned comprehensive dashboard remains incomplete. Add Only and Add & Generate Chunks are available. Add & Prepare for Search is not implemented. The model can cite a real but irrelevant passage, as observed when a different retailer's document was excluded. Formal comparative retrieval evaluation remains pending. The Explorer limits a display to 5,000 points and uses simple placement for fewer than three points. Its mobile layout and all camera, hover and selection interactions have not yet been fully verified in a browser.
 
 ## Browse and connect a server
 
