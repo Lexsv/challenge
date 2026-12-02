@@ -1,5 +1,5 @@
 import { indexing as working } from "./knowledge-document-state";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -75,11 +75,13 @@ interface Job {
   error: string | null;
   indexed_at: string | null;
   cleanup: number;
+  busy?: boolean;
 }
 interface Snapshot {
   jobs: Job[];
   eligible?: { batch_id: string }[];
   checks: Partial<Record<EmbeddingModel, Receipt>>;
+  retiredCleanup?: { retained: number; failed: number };
 }
 const money = (n: number | null) =>
   n === null ? "Unavailable" : "$" + n.toFixed(8);
@@ -184,7 +186,9 @@ export function IndexPanel({
   selectedModel?: EmbeddingModel;
   onModelChange?: (model: EmbeddingModel) => void;
 }) {
-  const [localModel, setLocalModel] = useState<EmbeddingModel>(defaultEmbeddingModel),
+  const [localModel, setLocalModel] = useState<EmbeddingModel>(
+      defaultEmbeddingModel,
+    ),
     [models, setModels] = useState<string[]>(),
     [state, setState] = useState<Snapshot>({ jobs: [], checks: {} }),
     [estimate, setEstimate] = useState<Quote>(),
@@ -194,12 +198,13 @@ export function IndexPanel({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const model = selectedModel ?? localModel;
+  const actionInFlight = useRef(false);
   const setModel = onModelChange ?? setLocalModel;
   const scoped = state.jobs.filter((j) => docIds.includes(j.document_id)),
     selected = scoped.filter(
       (j) => j.strategy === strategy && j.model === model,
     );
-  const active = state.jobs.some((j) => working(j.status)),
+  const active = state.jobs.some((j) => j.busy || working(j.status)),
     eligible = batches.filter(
       (b) =>
         b.active &&
@@ -274,6 +279,8 @@ export function IndexPanel({
     return () => ctrl.abort();
   }, [model, strategy, comparison, version, connectionCheck]);
   async function action(fn: () => Promise<void>) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setBusy(true);
     setError("");
     try {
@@ -281,26 +288,49 @@ export function IndexPanel({
       await refresh();
     } catch (e) {
       setError(msg(e));
+      // A failed remote operation still persists a recoverable partial result.
+      try {
+        await refresh();
+      } catch {
+        /* Keep the original actionable error. */
+      }
     } finally {
+      actionInFlight.current = false;
       setBusy(false);
     }
   }
   const tools = (
     <Stack direction="row" gap={1} flexWrap="wrap">
       <Button
-        disabled={busy || active}
-        onClick={() =>
-          void action(async () => {
-            await indexRequest("/reconcile", {});
-          })
-        }
+        disabled={busy || active || !docIds.length}
+        aria-busy={busy || active}
+        onClick={() => {
+          if (
+            window.confirm(
+              "Reconcile indexes for the selected documents and strategies? Remove obsolete owned points and restore approved points using cached embeddings only. Missing embeddings require explicit generation. No provider requests will be made.",
+            )
+          )
+            void action(async () => {
+              await indexRequest("/reconcile", {
+                confirm: true,
+                documents: docIds,
+                ...(comparison ? {} : { strategy }),
+              });
+            });
+        }}
       >
-        Verify stored indexes
+        Reconcile stored indexes
       </Button>
+      {Boolean(state.retiredCleanup?.retained) && (
+        <Typography variant="caption">
+          Retained cleanup receipts can be retried after delayed remote writes.
+        </Typography>
+      )}
       {state.jobs.some((j) => j.cleanup) && (
         <Typography color="warning.dark">Point cleanup pending.</Typography>
       )}
-      {state.jobs.some((j) => j.cleanup) && (
+      {(state.jobs.some((j) => j.cleanup) ||
+        Boolean(state.retiredCleanup?.retained)) && (
         <Button
           color="warning"
           disabled={busy || active}
@@ -518,6 +548,7 @@ export function IndexPanel({
                       : "Review the estimate before confirming indexing."}
         </Typography>
         {error && <Alert severity="error">{error}</Alert>}
+        <IndexResults jobs={selected} />
         <Box component="details">
           <Box component="summary">Technical maintenance</Box>
           <Button

@@ -1,3 +1,4 @@
+import { installLexicalIndex } from "./knowledge-lexical.mjs";
 import { Worker } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
 import {
@@ -56,6 +57,7 @@ export function createChunkStore(db, documents, run = workerJob, options = {}) {
       "CREATE VIEW IF NOT EXISTS kb_occurrences AS SELECT c.chunk_id,c.batch_id,c.content_hash,c.start_offset,c.end_offset,b.strategy,b.document_id FROM knowledge_chunks c JOIN knowledge_batches b USING(batch_id) JOIN knowledge_documents d USING(document_id) WHERE b.active=1 AND d.processing_status='Ready';" +
       "CREATE VIEW IF NOT EXISTS kb_duplicates AS WITH groupset AS (SELECT strategy,content_hash,MIN(document_id) AS first_doc,MAX(document_id) AS last_doc,MIN(end_offset) AS first_end,MAX(start_offset) AS last_start FROM kb_occurrences GROUP BY strategy,content_hash HAVING count(*)>1) SELECT o.chunk_id,o.batch_id,o.strategy||':'||o.content_hash AS duplicate_group FROM kb_occurrences o JOIN groupset g USING(strategy,content_hash) WHERE first_doc<>last_doc OR first_end<=o.start_offset OR last_start>=o.end_offset;",
   );
+  installLexicalIndex(db);
   const transaction = (fn) => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -269,7 +271,7 @@ export function createChunkStore(db, documents, run = workerJob, options = {}) {
     generate,
     approve,
     onRetire(callback) { retire = callback; },
-    approvedBatch(id) {
+    approvedBatch(id, {allowEmpty = false} = {}) {
       const b = activeBatch(id);
       if (b?.status !== "Approved" || b.integrity !== "Passed")
         throw new DocumentProblem(
@@ -280,7 +282,7 @@ export function createChunkStore(db, documents, run = workerJob, options = {}) {
       if(options.chunkApprovals){
         if(db.prepare('SELECT 1 FROM knowledge_chunks c LEFT JOIN knowledge_chunk_approval a USING(chunk_id) WHERE c.batch_id=? AND a.chunk_id IS NULL LIMIT 1').get(id)) throw new DocumentProblem('Chunk approval state is unavailable.',409);
         rows=db.prepare("SELECT c.payload,g.duplicate_group FROM knowledge_chunks c JOIN knowledge_chunk_approval a USING(chunk_id) LEFT JOIN kb_duplicates g USING(chunk_id) WHERE c.batch_id=? AND a.state='APPROVED' ORDER BY c.chunk_index").all(id);
-        if(!rows.length) throw new DocumentProblem('No approved chunks are available for indexing.',409);
+        if(!rows.length && !allowEmpty) throw new DocumentProblem('No approved chunks are available for indexing.',409);
       }
       return {
         batch_id: id,

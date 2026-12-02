@@ -15,6 +15,11 @@ import {
   historyPage,
   overviewMetrics,
 } from "./knowledge-statistics";
+it('labels persisted lexical candidate and source scores as BM25, never cosine similarity',()=>{
+  const row={id:'lexical',started_at:0,status:'completed',request:{question:'needle',enabled:true,retrievalMode:'lexical',strategy:'Fixed Size',provider:'openai',model:'mock'},result:{answer:'a',error:null,sources:[{chunk_id:'c',score:-1.7,rank:1,text:'needle'}],stats:{rawCandidates:[{chunk_id:'c',score:-1.7,rank:1,accepted:true}]}}} as unknown as Parameters<typeof QueryDetailBody>[0]['row'];
+  const html=renderToStaticMarkup(<QueryDetailBody row={row}/>);
+  expect(html).toContain('Lexical Search');expect(html).toContain('BM25');expect(html).toContain('Rank');expect(html).not.toContain('Rank / similarity');expect(html).not.toContain('Similarity is a vector score');
+});
 it("serializes the same filters for historical endpoints and UTC day bounds", () => {
   const params = historyParams({
     ...EMPTY_FILTERS,

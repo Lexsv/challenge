@@ -1,6 +1,7 @@
 import { QdrantClient } from "@qdrant/js-client-rest";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { vectorValid } from "./knowledge-embeddings.mjs";
+import { qdrantConnection } from './runtime-config.mjs';
 export const splitPages = (a, n = 64) =>
   Array.from({ length: Math.ceil(a.length / n) }, (_, i) =>
     a.slice(i * n, (i + 1) * n),
@@ -18,29 +19,12 @@ export class QdrantVectorStore {
     this.client = client;
   }
   static configured() {
-    const url = new URL(process.env.QDRANT_URL || "http://127.0.0.1:6333");
-    if (
-      ![
-        "127.0.0.1",
-        "localhost",
-        "qdrant",
-        "challenge-qdrant",
-        "host.docker.internal",
-      ].includes(url.hostname) ||
-      url.protocol !== "http:" ||
-      url.username ||
-      url.password ||
-      url.pathname !== "/" ||
-      url.search ||
-      url.hash
-    )
-      throw fail("Use an approved local Qdrant endpoint.");
-    if (!process.env.QDRANT_API_KEY)
-      throw fail("Qdrant local environment is unavailable.");
+    let connection;
+    try { connection=qdrantConnection(); } catch(error) { throw fail(error.message); }
     return new QdrantVectorStore(
       new QdrantClient({
-        url: url.origin,
-        headers: { "api-key": process.env.QDRANT_API_KEY },
+        url: connection.url,
+        headers: { "api-key": connection.apiKey },
         checkCompatibility: false,
         timeout: 12000,
       }),

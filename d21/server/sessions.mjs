@@ -1,6 +1,7 @@
 import { createQueryHistory, queryHistoryRoutes } from './knowledge-query-history.mjs';
 import { explorerRoute } from "./knowledge-explorer.mjs";
 import { RagService, conversationalAdapter, ragRoutes } from "./knowledge-rag.mjs";
+import { LexicalRetrievalService } from "./knowledge-lexical.mjs";
 import { RetrievalService } from "./knowledge-retrieval.mjs";
 import {createIndexService} from "./knowledge-index.mjs";
 import {indexRoutes} from "./knowledge-index-routes.mjs";
@@ -59,6 +60,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveRuntimeConfig, validateRuntimePaths, runtimeDiagnostics, RuntimeConfigError } from './runtime-config.mjs';
+import { createSafeStartupServer } from './safe-startup.mjs';
 
 function validateEvent(event, sessionId) {
   if (!event || typeof event.id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(event.id) || event.sessionId !== sessionId) return null;
@@ -118,7 +121,12 @@ function validateMeter(p, sessionId) {
   return Object.fromEntries(fields.filter((key) => Object.hasOwn(p, key)).map((key) => [key, p[key]]));
 }
 
-export function createSessionServer(databasePath = fileURLToPath(new URL('../data/sessions.sqlite', import.meta.url)), options = {}) {
+export function createSessionServer(databasePath, options = {}) {
+  const runtime = resolveRuntimeConfig(process.env, {databasePath, dataDir:options.dataDir, safeStartup:options.safeStartup});
+  validateRuntimePaths(runtime);
+  if (runtime.safeStartup) return createSafeStartupServer(runtime);
+  databasePath = runtime.databasePath;
+  options = {...options, mcpOptions:{tlsDirectory:process.env.DAY18_MCP_TLS_DIR || runtime.tlsDir,...options.mcpOptions}};
   if(options.mockModel && process.env.NODE_ENV==='production')throw new Error('The test model is unavailable in production.');
   const credentialRoutes = createCredentialRoutes(options.credentialStore, options.fetcher);
   mkdirSync(dirname(databasePath), { recursive: true });
@@ -297,7 +305,7 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
     });
   const invariants = createInvariantRoutes(db, invariantStore, compatibility, commands);
   const notificationRoutes = createNotificationRoutes(db, mcpManager.visibleWatchIds, mcpManager.subscriptionIds, mcpManager.unsubscribe);
-  const knowledge = createKnowledgeDocuments(db, join(dirname(databasePath), "knowledge-base", "originals"));
+  const knowledge = createKnowledgeDocuments(db, runtime.originalsDir);
   const chunkApprovals=options.chunkApprovals!==false;
   const chunkStore = createChunkStore(db,knowledge,undefined,{chunkApprovals});
   if(chunkApprovals) { try { migrateChunkApproval(db); } catch(error) { db.close(); throw error; } }
@@ -310,7 +318,7 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
   const queryHistory=createQueryHistory(db);
   const queryHistoryRoute=queryHistoryRoutes(queryHistory);
   const answerRoute=ragRoutes(new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility}),
-    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory));
+    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory, new LexicalRetrievalService(db)));
   const indexRoute=indexRoutes(indexService);
   const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore);
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);
@@ -331,6 +339,9 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
     const path = new URL(req.url, 'http://localhost').pathname;
     const match = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)$/);
     try {
+      if (path === '/api/health' && ['GET','HEAD'].includes(req.method)) {
+        reply(200,{status:'ready',mode:'application',applicationReady:true,...runtimeDiagnostics(runtime)}); return;
+      }
       if (path === serverTimePath && req.method === 'GET') { reply(200, serverClock()); return; }
       if (await invariants.route(req,path,reply)) return;
       protect=invariants.guard(req,path);
@@ -708,6 +719,7 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
       executeScheduledTurn(db, week4Execution, task, input, options.invariantAdapter ?? policyProvider.scheduledAdapter, !!options.invariantAdapter, log))),
   };
   const scheduler = startScheduler(scheduledTasks, server.scheduledTasks.executeOccurrence, {...options.schedulerOptions,log});
+  server.runtime = runtime;
   server.stopExecutions = async () => {
     await scheduler.close();
     week4Execution.service.shutdown();
@@ -724,23 +736,30 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
   // Approval-to-Qdrant synchronization remains opt-in until in-flight crash fencing is resolved.
-  const args=process.argv.slice(2);let databasePath;let options={};let port=localServer.apiPort;
+  const args=process.argv.slice(2);let databasePath;let options={safeStartup:args[0]==='--safe-startup'};let port=localServer.apiPort;
+  if(options.safeStartup) {
+    if(args.length!==1 && !(args.length===3 && args[1]==='--port')) throw new RuntimeConfigError('Usage: --safe-startup [--port <port>]');
+    if(args.length===3){port=Number(args[2]);if(!Number.isSafeInteger(port)||port<0||port>65535)throw new RuntimeConfigError('Invalid backend port.');}
+  }
+  const runtime=resolveRuntimeConfig(process.env,{safeStartup:options.safeStartup});
+  validateRuntimePaths(runtime);
   if (!args.length) {
-    const productionPath=fileURLToPath(new URL('../data/sessions.sqlite',import.meta.url));
+    const productionPath=runtime.databasePath;
     if(existsSync(productionPath)) {
       const current=new DatabaseSync(productionPath,{readOnly:true});let needsMigration;
       try {
         const table=current.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_chunk_approval'").get();
         needsMigration=!table || !current.prepare('PRAGMA table_info(knowledge_chunk_approval)').all().some(c=>c.name==='explicit');
       } finally { current.close(); }
-      if(needsMigration){const result=await prepareApprovalMigration(productionPath,join(dirname(productionPath),'backups'));console.log('Approval migration preflight passed; backup: '+result.backupPath);}
+      if(needsMigration){const result=await prepareApprovalMigration(productionPath,runtime.backupsDir);console.log('Approval migration preflight passed; backup: '+result.backupPath);}
     }
   }
-  if(args.length){
+  if(args.length && !options.safeStartup){
     if(![3,5].includes(args.length) || args[0]!=='--topic-mock' || args[1]!=='--db' || !args[2] || (args.length===5 && args[3]!=='--port'))throw new Error('Usage: node server/sessions.mjs [--topic-mock --db <temporary database path> [--port <port>]]');
     if(args.length===5){port=Number(args[4]);if(!Number.isSafeInteger(port) || port<0 || port>65535)throw new Error('Invalid backend port.');}
-    if(process.env.NODE_ENV==='production')throw new Error('The topic mock is unavailable in production.');
+    if(process.env.NODE_ENV==='production')throw new RuntimeConfigError('The topic mock is unavailable in production.');
     const { realpathSync, lstatSync, existsSync }=await import('node:fs');const { resolve, dirname, sep }=await import('node:path');const { tmpdir }=await import('node:os');
     databasePath=resolve(args[2]);const parent=realpathSync(dirname(databasePath));const roots=[realpathSync(tmpdir()),realpathSync('/tmp')];
     if(!roots.some(root=>parent===root || parent.startsWith(root+sep)) || (existsSync(databasePath) && lstatSync(databasePath).isSymbolicLink()))throw new Error('The topic mock requires an isolated database under a temporary directory.');
@@ -750,12 +769,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       credentialStore:{status:async()=>false,save:async()=>{throw new Error('Credentials are disabled in test mode.');},forget:async()=>{},read:async()=>{throw new Error('Credentials are disabled in test mode.');}},
       fetcher:async()=>{throw new Error('External provider requests are disabled in test mode.');}};
   }
-  const detectorStartup=createInstructionDetectorStartup(process.env.DAY18_INSTRUCTION_DETECTOR_PROVIDER,process.env.DAY18_INSTRUCTION_DETECTOR_MODEL);
-  options={...options,instructionDetector:detectorStartup.config,instructionDetectorEnabled:detectorStartup.isEnabled};
-  if (!args.length) options.schedulerOptions = {log:schedulerLogger(fileURLToPath(new URL("../data/logs/", import.meta.url)))};
+  const detectorStartup=options.safeStartup ? null : createInstructionDetectorStartup(process.env.DAY18_INSTRUCTION_DETECTOR_PROVIDER,process.env.DAY18_INSTRUCTION_DETECTOR_MODEL);
+  if(detectorStartup) options={...options,instructionDetector:detectorStartup.config,instructionDetectorEnabled:detectorStartup.isEnabled};
+  if (!args.length) options.schedulerOptions = {log:schedulerLogger(runtime.logsDir)};
   const server = createSessionServer(databasePath,options);
-  server.listen(port, localServer.host, () => console.log(`Session backend: http://127.0.0.1:${server.address().port}${args.length ? ' (synthetic topic mock)' : ''}`));
+  server.on('error',()=>{console.error('Backend listener failed; check the local port and permissions.');process.exitCode=1;server.close();});
+  server.listen(port, localServer.host, () => console.log(JSON.stringify({message:'Session backend ready',origin:`http://127.0.0.1:${server.address().port}`,mode:options.safeStartup?'safe-verification':'application',...runtimeDiagnostics(server.runtime)})));
   // SIGUSR2 disables admission of future detector calls; admitted operations finish normally.
-  process.on('SIGUSR2', () => { detectorStartup.disable(); console.log('Instruction detection disabled.'); });
+  if(detectorStartup) process.on('SIGUSR2', () => { detectorStartup.disable(); console.log('Instruction detection disabled.'); });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.stopExecutions(); server.close(); });
+  } catch(error) {
+    console.error(error instanceof RuntimeConfigError || error.code==='D21_SCHEMA_INCOMPATIBLE' ? error.message : 'Backend startup failed; inspect configuration and schema using an isolated environment.');
+    process.exitCode=1;
+  }
 }

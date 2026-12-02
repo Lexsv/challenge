@@ -19,9 +19,13 @@ import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { sha } from "./knowledge-chunk-integrity.mjs";
 import { createApprovalEligibility } from './knowledge-approval-retrieval.mjs';
 import { installApprovalSync, createApprovalSync } from './knowledge-approval-sync.mjs';
+import { reconcileIndexJob } from './knowledge-index-reconciliation.mjs';
+import { installVectorCleanup, rememberVectorPoints, protectedVector, invalidateVectorReceipts, refreshIndexAccounting } from './knowledge-vector-cleanup.mjs';
 const now = () => new Date().toISOString(),
   issue = (message, status = 409) => new DocumentProblem(message, status);
-const activeIndex = "SELECT j.id AS job,j.document_id,d.file_name,j.batch_id,j.collection,j.model,j.dimensions,j.strategy,j.source_hash FROM kb_index_jobs j JOIN knowledge_batches b USING(batch_id) JOIN knowledge_documents d USING(document_id) WHERE j.status='Indexed' AND j.verified=j.expected AND b.active=1 AND b.integrity='Passed' AND b.status='Approved' AND d.processing_status='Ready' AND b.source_hash=j.source_hash";
+const activeIndex = (allowPartial = false) => "SELECT j.id AS job,j.document_id,d.file_name,j.batch_id,j.collection,j.model,j.dimensions,j.strategy,j.source_hash FROM kb_index_jobs j JOIN knowledge_batches b USING(batch_id) JOIN knowledge_documents d USING(document_id) WHERE " +
+  (allowPartial ? "((j.status='Indexed' AND j.verified=j.expected) OR (j.status='Partially Indexed' AND j.verified>0))" : "j.status='Indexed' AND j.verified=j.expected") +
+  " AND b.active=1 AND b.integrity='Passed' AND b.status='Approved' AND d.processing_status='Ready' AND b.source_hash=j.source_hash";
 const ongoing =
   "('Ready for Indexing','Generating Embeddings','Uploading Vectors','Verifying Index')";
 function pointPayload(c, b, p, date) {
@@ -52,14 +56,17 @@ function pointPayload(c, b, p, date) {
     indexed_at: date,
   };
 }
-export function createRetrievalIndex(db) {
+export function createRetrievalIndex(db, {enforceChunkApproval = false} = {}) {
   const sql = s => db.prepare(s);
+  const perPoint = sql('PRAGMA table_info(kb_index_manifest)').all().some(c=>c.name==='verified');
+  const active = activeIndex(perPoint && enforceChunkApproval);
   return {
-    activeBatches: () => sql(activeIndex).all(),
+    activeBatches: () => sql(active).all(),
     retrievalChunk(id,collection,model) {
-      const row = sql(`SELECT c.payload FROM (${activeIndex}) a
+      const row = sql(`SELECT c.payload FROM (${active}) a
         JOIN kb_index_manifest m ON m.job=a.job JOIN knowledge_chunks c ON c.chunk_id=m.point AND c.batch_id=a.batch_id
-        WHERE c.chunk_id=? AND a.collection=? AND a.model=?`).get(id,collection,model);
+        WHERE c.chunk_id=? AND a.collection=? AND a.model=? ${perPoint?'AND m.verified=1':''}
+        ${enforceChunkApproval?"AND EXISTS(SELECT 1 FROM knowledge_chunk_approval approval WHERE approval.chunk_id=c.chunk_id AND approval.state='APPROVED')":''}`).get(id,collection,model);
       return row ? JSON.parse(row.payload) : null;
     },
   };
@@ -67,7 +74,7 @@ export function createRetrievalIndex(db) {
 export function createIndexService(db, chunks, provider, getStore, options = {}) {
   db.exec(`CREATE TABLE IF NOT EXISTS kb_embedding_cache(identity TEXT PRIMARY KEY,vector BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS kb_index_jobs(id TEXT PRIMARY KEY,batch_id TEXT NOT NULL,document_id TEXT NOT NULL,strategy TEXT NOT NULL,model TEXT NOT NULL,dimensions INTEGER NOT NULL,collection TEXT NOT NULL,source_hash TEXT NOT NULL,status TEXT NOT NULL,expected INTEGER NOT NULL,verified INTEGER NOT NULL DEFAULT 0,uploaded INTEGER NOT NULL DEFAULT 0,requests INTEGER NOT NULL DEFAULT 0,generated INTEGER NOT NULL DEFAULT 0,reused INTEGER NOT NULL DEFAULT 0,tokens INTEGER NOT NULL DEFAULT 0,unknown_usage INTEGER NOT NULL DEFAULT 0,request_ms INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL DEFAULT 0,rate REAL NOT NULL,created_at TEXT NOT NULL,indexed_at TEXT,error TEXT,owner INTEGER,cleanup INTEGER NOT NULL DEFAULT 0,UNIQUE(batch_id,model));
- CREATE TABLE IF NOT EXISTS kb_index_manifest(job TEXT NOT NULL REFERENCES kb_index_jobs(id) ON DELETE CASCADE,point TEXT NOT NULL,identity TEXT NOT NULL,PRIMARY KEY(job,point));
+ CREATE TABLE IF NOT EXISTS kb_index_manifest(job TEXT NOT NULL REFERENCES kb_index_jobs(id) ON DELETE CASCADE,point TEXT NOT NULL,identity TEXT NOT NULL,verified INTEGER NOT NULL DEFAULT 0 CHECK(verified IN (0,1)),PRIMARY KEY(job,point));
  CREATE TABLE IF NOT EXISTS kb_embedding_dispatch(job TEXT PRIMARY KEY REFERENCES kb_index_jobs ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS kb_index_estimates(job TEXT PRIMARY KEY REFERENCES kb_index_jobs ON DELETE CASCADE,estimated_tokens INTEGER NOT NULL,confirmed_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS kb_regeneration_cleanup(job TEXT PRIMARY KEY REFERENCES kb_index_jobs(id) ON DELETE CASCADE,new_batch TEXT NOT NULL);
@@ -113,10 +120,24 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         throw e;
       }
     };
+  if(!sql('PRAGMA table_info(kb_index_manifest)').all().some(c=>c.name==='verified')) tx(()=>{
+    sql('ALTER TABLE kb_index_manifest ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK(verified IN (0,1))').run();
+    // Preserve only complete legacy verification receipts; interrupted intents stay unverified.
+    sql("UPDATE kb_index_manifest SET verified=1 WHERE job IN (SELECT id FROM kb_index_jobs WHERE status='Indexed' AND verified=expected AND expected=(SELECT count(*) FROM kb_index_manifest m WHERE m.job=kb_index_jobs.id))").run();
+  });
+  tx(()=>installVectorCleanup(db));
+  const finalizations=new Map();
+  let activeReconciliation, activeCleanup;
+  function recoverFinalizations() {
+    if(activeReconciliation || activeCleanup)return;
+    for(const [id,finalize] of finalizations) {
+      try {finalize();finalizations.delete(id);} catch {throw issue('SQLite finalization is still pending. Restore database writability and retry.',503);}
+    }
+  }
   const jobs = () =>
     sql("SELECT * FROM kb_index_jobs ORDER BY created_at DESC").all();
   const state = (id) => sql("SELECT * FROM kb_index_jobs WHERE id=?").get(id);
-  const retrievalIndex=createRetrievalIndex(db);
+  const retrievalIndex=createRetrievalIndex(db,{enforceChunkApproval:options.enforceChunkApproval});
   let approvalSync;
   if(options.approvalSync) { installApprovalSync(db); approvalSync=createApprovalSync(db,getStore,pointPayload,options.approvalSyncOptions);approvalSync.start(); }
   const approvalEligibility=options.enforceChunkApproval ? createApprovalEligibility(db,retrievalIndex) : null;
@@ -134,9 +155,15 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     return approvalEligibility ? active.filter(batch=>explorerBatch(batch).chunks.length>0) : active;
   };
   const manifest = (id) =>
-    sql("SELECT point,identity FROM kb_index_manifest WHERE job=?").all(id);
-  const cached = (id) =>
-    sql("SELECT 1 FROM kb_embedding_cache WHERE identity=?").get(id);
+    sql("SELECT point,identity,verified FROM kb_index_manifest WHERE job=?").all(id);
+  const cached = (id) => {
+    const row=sql('SELECT vector FROM kb_embedding_cache WHERE identity=?').get(id);
+    if(!row)return false;
+    const dimensions=Number(id.split('/').at(-2)),bytes=Uint8Array.from(row.vector);
+    if(bytes.length!==dimensions*4 || !vectorValid(Array.from(new Float32Array(bytes.buffer)),dimensions))
+      throw issue('A cached embedding is invalid. Use explicit invalid-cache repair before indexing.');
+    return true;
+  };
   for (const lock of sql('SELECT identity,owner FROM kb_single_embedding_lock').all()) {
     try { process.kill(lock.owner, 0); } catch (e) { if (e.code === 'ESRCH') sql('DELETE FROM kb_single_embedding_lock WHERE identity=? AND owner=?').run(lock.identity,lock.owner); }
   }
@@ -217,8 +244,8 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       const j = sql(
         "SELECT * FROM kb_index_jobs WHERE batch_id=? AND model=?",
       ).get(b.batch_id, model);
-      if (j?.status === "Indexed") {
-        if(options.enforceChunkApproval){const points=new Set(manifest(j.id).map(m=>m.point));indexed+=b.chunks.filter(c=>points.has(c.chunk_id)).length;}
+      if (j && ["Indexed","Partially Indexed"].includes(j.status)) {
+        if(options.enforceChunkApproval){const points=new Set(manifest(j.id).filter(m=>m.verified===1).map(m=>m.point));indexed+=b.chunks.filter(c=>points.has(c.chunk_id)).length;}
         else indexed += j.verified;
       }
       for (const c of b.chunks) {
@@ -278,31 +305,111 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     )
       throw issue("Indexing batch is no longer current.");
   };
-  async function cleanup(documentId, oldBatchId) {
-    for (const j of jobs().filter(
-      (j) => j.cleanup && (!documentId || j.document_id === documentId) && (!oldBatchId || j.batch_id === oldBatchId),
-    )) {
-      const adapter = getStore(),
-        p = selectModel(j.model);
-      await adapter.collection(j.collection, p);
-      await adapter.removeOwned(
-        j.collection,
-        manifest(j.id).map((m) => m.point),
-        {
-          document_id: j.document_id,
-          batch_id: j.batch_id,
-          source_hash: j.source_hash,
-          embedding_model: j.model,
-        },
-      );
-      const retired = manifest(j.id).map(m=>m.identity);
-      tx(() => {
-        sql("DELETE FROM kb_index_jobs WHERE id=? AND cleanup=1").run(j.id);
-        const remove = sql("DELETE FROM kb_embedding_cache WHERE identity=? AND NOT EXISTS(SELECT 1 FROM kb_index_manifest m WHERE m.identity=kb_embedding_cache.identity) AND NOT EXISTS(SELECT 1 FROM knowledge_chunks c JOIN knowledge_batches b USING(batch_id) WHERE b.active=1 AND c.content_hash=substr(kb_embedding_cache.identity,-64))");
-        for (const id of retired) remove.run(id);
-        sql("UPDATE knowledge_batches SET error=NULL WHERE error='Vector cleanup pending. Retry cleanup if this persists.' AND NOT EXISTS(SELECT 1 FROM kb_regeneration_cleanup r WHERE r.new_batch=knowledge_batches.batch_id)").run();
-      });
+  function cleanupScope(input,oldBatchId) {
+    const scope=typeof input==='string'?{documents:[input],batch:oldBatchId}:input??{batch:oldBatchId};
+    if(scope.documents!==undefined && (!Array.isArray(scope.documents)||!scope.documents.length||scope.documents.length>500||scope.documents.some(id=>typeof id!=='string'||!id)||new Set(scope.documents).size!==scope.documents.length))throw issue('Select distinct document identifiers for cleanup.',400);
+    if(scope.strategy!==undefined&&!Object.hasOwn(collections,scope.strategy))throw issue('Unknown chunk strategy.',400);
+    return scope;
+  }
+  const inCleanupScope=(row,scope)=>(!scope.documents||scope.documents.includes(row.document_id))&&(!scope.strategy||scope.strategy===row.strategy)&&(!scope.batch||scope.batch===row.batch_id);
+  async function performCleanup(scope) {
+    // Prepare ALL groups atomically. No vector-store operation can precede this commit.
+    const prepared=tx(()=>{
+      const retiring=jobs().filter(j=>j.cleanup && inCleanupScope(j,scope));
+      for(const j of retiring) {
+        if(j.owner)throw issue('Wait for the active index operation before cleanup.');
+        rememberVectorPoints(db,j,manifest(j.id).map(m=>m.point));
+        invalidateVectorReceipts(db,j.id,manifest(j.id).map(m=>m.point));
+        sql("UPDATE kb_index_jobs SET status='Outdated',expected=0,verified=0,uploaded=0 WHERE id=?").run(j.id);
+      }
+      const filters=[],parameters=[];
+      if(scope.documents){filters.push('document_id IN ('+scope.documents.map(()=>'?').join(',')+')');parameters.push(...scope.documents);}
+      if(scope.strategy){filters.push('strategy=?');parameters.push(scope.strategy);}
+      if(scope.batch){filters.push('batch_id=?');parameters.push(scope.batch);}
+      const records=sql('SELECT * FROM kb_vector_cleanup'+(filters.length?' WHERE '+filters.join(' AND '):'')+' ORDER BY collection,point').all(...parameters);
+      const grouped=new Map(),owned=new Map();
+      for(const row of records) {
+        if(options.enforceChunkApproval && protectedVector(db,row))continue;
+        const batch=sql('SELECT active FROM knowledge_batches WHERE batch_id=?').get(row.batch_id);
+        if(!options.enforceChunkApproval && batch?.active)continue;
+        const profile=selectModel(row.model);
+        if(profile.dimensions!==row.dimensions || row.collection!==collections[row.strategy])throw issue('Cleanup embedding space is inconsistent. Review before deletion.');
+        const job=sql('SELECT * FROM kb_index_jobs WHERE batch_id=? AND model=?').get(row.batch_id,row.model);
+        if(batch?.active && !job)throw issue('An active cleanup receipt has no index job. Review before cleanup.');
+        if(job && ['document_id','batch_id','strategy','source_hash','collection','model','dimensions'].some(k=>job[k]!==row[k]))throw issue('Cleanup ownership is inconsistent. Review before deletion.');
+        const key=JSON.stringify([row.collection,row.document_id,row.batch_id,row.strategy,row.source_hash,row.model,row.dimensions]);
+        if(!grouped.has(key))grouped.set(key,{...row,job,ids:[],done:false});
+        grouped.get(key).ids.push(row.point);
+      }
+      const groups=[...grouped.values()];
+      for(const j of [...retiring,...groups.map(g=>g.job).filter(Boolean)])if(!owned.has(j.id)) {
+        if(sql('UPDATE kb_index_jobs SET owner=? WHERE id=? AND owner IS NULL').run(process.pid,j.id).changes!==1)throw issue('Index operation is busy.');
+        owned.set(j.id,j);
+      }
+      for(const group of groups) {
+        if(group.job) {
+          invalidateVectorReceipts(db,group.job.id,group.ids);
+          if(options.enforceChunkApproval && !group.job.cleanup)refreshIndexAccounting(db,group.job.id,'Vector cleanup is pending. Retry explicitly if interrupted.');
+        }
+        const mark=sql('UPDATE kb_vector_cleanup SET error=? WHERE collection=? AND point=?');
+        for(const point of group.ids)mark.run('Vector cleanup is pending. Retry explicitly if interrupted.',group.collection,point);
+      }
+      const retired=retiring.map(j=>({...j,identities:manifest(j.id).map(m=>m.identity),replacements:sql('SELECT new_batch FROM kb_regeneration_cleanup WHERE job=?').all(j.id).map(r=>r.new_batch)}));
+      return {groups,owned,retired,retained:records.length};
+    });
+    const assertGroup=group=>{
+      if(group.job && state(group.job.id)?.owner!==process.pid)throw issue('Cleanup ownership changed. Retry with the current scope.');
+      if(options.enforceChunkApproval && group.ids.some(point=>protectedVector(db,{...group,point})))throw issue('Approval changed during cleanup. Reconcile the approved points explicitly.');
+    };
+    const finish=error=>tx(()=>{
+      const update=sql('UPDATE kb_vector_cleanup SET error=? WHERE collection=? AND point=?');
+      for(const group of prepared.groups)if(!group.done)for(const point of group.ids)update.run(error,group.collection,point);
+      for(const [id,j] of prepared.owned) {
+        if(state(id)?.owner!==process.pid)throw issue('Cleanup ownership changed before finalization.');
+        const complete=prepared.groups.filter(g=>g.job?.id===id).every(g=>g.done);
+        if(options.enforceChunkApproval && !j.cleanup)refreshIndexAccounting(db,id,complete?null:error);
+        if(j.cleanup)sql('UPDATE kb_index_jobs SET error=? WHERE id=?').run(complete?null:error,id);
+        if(!j.cleanup || !complete)sql('UPDATE kb_index_jobs SET owner=NULL WHERE id=? AND owner=?').run(id,process.pid);
+      }
+      for(const j of prepared.retired)if(prepared.groups.filter(g=>g.job?.id===j.id).every(g=>g.done)) {
+        sql('DELETE FROM kb_index_jobs WHERE id=? AND owner=? AND cleanup=1').run(j.id,process.pid);
+        const remove=sql('DELETE FROM kb_embedding_cache WHERE identity=? AND NOT EXISTS(SELECT 1 FROM kb_index_manifest m WHERE m.identity=kb_embedding_cache.identity) AND NOT EXISTS(SELECT 1 FROM knowledge_chunks c JOIN knowledge_batches b USING(batch_id) WHERE b.active=1 AND c.content_hash=substr(kb_embedding_cache.identity,-64))');
+        for(const key of j.identities)remove.run(key);
+        for(const batch of j.replacements)sql("UPDATE knowledge_batches SET error=NULL WHERE batch_id=? AND error='Vector cleanup pending. Retry cleanup if this persists.' AND NOT EXISTS(SELECT 1 FROM kb_regeneration_cleanup WHERE new_batch=?)").run(batch,batch);
+      }
+    });
+    const operation='cleanup:'+randomUUID();
+    try {
+      const adapter=prepared.groups.length?getStore():null,contracts=new Set();
+      for(const group of prepared.groups) {
+        assertGroup(group);
+        const contract=JSON.stringify([group.collection,group.model,group.dimensions]);
+        if(!contracts.has(contract)){await adapter.collection(group.collection,selectModel(group.model));contracts.add(contract);}
+        assertGroup(group);
+        await adapter.removeOwned(group.collection,group.ids,{document_id:group.document_id,batch_id:group.batch_id,chunking_strategy:group.strategy,source_hash:group.source_hash,embedding_model:group.model});
+        tx(()=>{
+          assertGroup(group);
+          const update=sql('UPDATE kb_vector_cleanup SET checked_at=?,error=NULL WHERE collection=? AND point=?');
+          const remove=group.job && sql('DELETE FROM kb_index_manifest WHERE job=? AND point=? AND verified=0');
+          for(const point of group.ids){update.run(now(),group.collection,point);remove?.run(group.job.id,point);}
+        });
+        group.done=true;
+      }
+      const finalize=()=>finish(null);finalizations.set(operation,finalize);finalize();finalizations.delete(operation);
+      return {complete:true,checked:prepared.groups.reduce((n,g)=>n+g.ids.length,0),retained:prepared.retained};
+    } catch(error) {
+      const message=error instanceof DocumentProblem?error.message:'Recorded vector cleanup failed. Retry the same scope.';
+      const finalize=()=>finish(message);finalizations.set(operation,finalize);
+      try{finalize();finalizations.delete(operation);}catch{throw issue('SQLite cleanup finalization is pending. Restore writability and retry cleanup.',503);}
+      throw error instanceof DocumentProblem?error:issue(message,503);
     }
+  }
+  async function cleanup(input,oldBatchId) {
+    if(closed)throw issue('Backend is shutting down.');
+    if(activeCleanup || activeReconciliation)throw issue('Wait for the active vector operation before cleanup.');
+    recoverFinalizations();
+    activeCleanup=performCleanup(cleanupScope(input,oldBatchId));
+    try{return await activeCleanup;}finally{activeCleanup=null;}
   }
   chunks.onRetire?.(async oldBatchId => cleanup(undefined,oldBatchId));
   running = running.then(async () => {
@@ -363,6 +470,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
             vector: Array.from(new Float32Array(Uint8Array.from(bytes).buffer)),
           };
         });
+        tx(()=>rememberVectorPoints(db,j,page.map(point=>point.id)));
         await adapter.put(j.collection, vectors);
         uploaded += page.length;
         sql("UPDATE kb_index_jobs SET uploaded=? WHERE id=?").run(uploaded, id);
@@ -371,6 +479,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       await adapter.verify(j.collection, points, p, b.batch_id);
       tx(() => {
         chunks.approvedBatch(j.batch_id);
+        sql('UPDATE kb_index_manifest SET verified=1 WHERE job=?').run(id);
         sql(
           "UPDATE kb_index_jobs SET status='Indexed',verified=expected,indexed_at=?,error=NULL,owner=NULL WHERE id=?",
         ).run(now(), id);
@@ -379,7 +488,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         ).run(b.document_id, b.strategy, id);
       });
       try {
-        await cleanup(j.document_id);
+        await cleanup({documents:[j.document_id],strategy:j.strategy});
       } catch {
         sql("UPDATE kb_index_jobs SET error=? WHERE id=?").run(
           "Replacement verified. Superseded point cleanup is pending.",
@@ -394,12 +503,13 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       const row = state(id);
       if (row?.owner)
         sql(
-          "UPDATE kb_index_jobs SET status=?,verified=0,error=?,owner=NULL WHERE id=?",
+          "UPDATE kb_index_jobs SET status=?,verified=(SELECT count(*) FROM kb_index_manifest WHERE job=? AND verified=1),error=?,owner=NULL WHERE id=?",
         ).run(
           ["Uploading Vectors", "Verifying Index"].includes(row.status) ||
             row.uploaded
             ? "Partially Indexed"
             : "Failed",
+          id,
           e instanceof DocumentProblem
             ? e.message
             : "Indexing interrupted. Reconcile or confirm a retry.",
@@ -440,7 +550,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
             if(valid!==current.size || (j.status!=='Indexed' && saved.length!==current.size))
               throw issue('Chunk approval changed since the index job was created. Reconcile the index before retrying.');
           }
-          if (j?.status === "Indexed") return null;
+          if (j?.status === "Indexed" && (!options.enforceChunkApproval || b.chunks.every(c=>manifest(j.id).some(m=>m.point===c.chunk_id && m.verified===1)))) return null;
           if (!j) {
             const id = randomUUID();
             sql(
@@ -461,7 +571,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
               process.pid,
             );
             j = state(id);
-            const add = sql("INSERT INTO kb_index_manifest VALUES(?,?,?)");
+            const add = sql("INSERT INTO kb_index_manifest(job,point,identity) VALUES(?,?,?)");
             for (const c of b.chunks)
               add.run(
                 id,
@@ -492,13 +602,28 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     for (const id of ids) running = running.then(() => execute(id));
     return { jobs: ids };
   }
-  async function reconcile() {
+  async function reconcile(scope = {}) {
+    if(closed) throw issue('Backend is shutting down.');
+    if(activeReconciliation || activeCleanup) throw issue('Index reconciliation is already in progress.');
+    recoverFinalizations();
+    if(sql('SELECT 1 FROM kb_single_embedding_lock LIMIT 1').get()||sql("SELECT 1 FROM kb_embedding_batch_job WHERE status='Running' LIMIT 1").get())throw issue('Wait for explicit embedding operations before reconciliation.');
+    if(scope.documents !== undefined && (!Array.isArray(scope.documents) || !scope.documents.length || scope.documents.length>500 || new Set(scope.documents).size!==scope.documents.length || scope.documents.some(id=>typeof id!=='string')))
+      throw issue('Select distinct document identifiers for reconciliation.',400);
+    if(scope.strategy !== undefined && !Object.hasOwn(collections,scope.strategy)) throw issue('Unknown chunk strategy.',400);
     if (approvalSync?.status().pending) throw issue("Wait for approval synchronization before verifying indexes.");
     if (jobs().some((j) => j.owner))
       throw issue("Wait for indexing to finish before verifying indexes.");
-    for (const j of jobs().filter(
-      (j) => !j.owner && !j.cleanup && j.status !== "Outdated",
-    )) {
+    const selectedJobs=jobs().filter(j=>!j.owner && !j.cleanup && j.status!=='Outdated' &&
+      (!scope.documents || scope.documents.includes(j.document_id)) && (!scope.strategy || scope.strategy===j.strategy));
+    if(options.enforceChunkApproval) {
+      activeReconciliation=(async()=>{
+        const results=[];
+        for(const j of selectedJobs) results.push(await reconcileIndexJob({db,chunks,getStore,pointPayload,finalizations},j.id));
+        return {checked:true,complete:results.every(r=>r.complete),results};
+      })();
+      try {return await activeReconciliation;} finally {activeReconciliation=null;}
+    }
+    for (const j of selectedJobs) {
       let b;
       try {
         b = chunks.approvedBatch(j.batch_id);
@@ -539,6 +664,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       }
       tx(() => {
         chunks.approvedBatch(j.batch_id);
+        sql('UPDATE kb_index_manifest SET verified=1 WHERE job=?').run(j.id);
         sql(
           "UPDATE kb_index_jobs SET status='Indexed',verified=expected,uploaded=expected,indexed_at=coalesce(indexed_at,?),error=NULL WHERE id=? AND owner IS NULL AND status<>'Outdated'",
         ).run(now(), j.id);
@@ -570,10 +696,10 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
   };
   async function batchPlan(batchId,model) {
     selectModel(model);const rows=batchIds(batchId);if(!rows.length)throw issue('No chunks available.',400);
-    let available=0,missing=0,unknown=0,tokens=0,skipped=0;const hashes=new Set();
+    let available=0,missing=0,unknown=0,invalid=0,tokens=0,skipped=0;const hashes=new Set();
     for(let i=0;i<rows.length;i+=50){const page=rows.slice(i,i+50).filter(r=>{try{checkBatchEmbeddingApproval(batchId,r.chunk_id);return true}catch(e){if(!e.skipEmbedding)throw e;skipped++;return false}});if(!page.length)continue;const statuses=await service.inspectEmbeddings(batchId,page.map(r=>r.chunk_id),model);
-      for(const r of page){const v=statuses[r.chunk_id];if(v.status==='available')available++;else if(v.status==='unknown')unknown++;else {missing++;if(!hashes.has(r.content_hash)){hashes.add(r.content_hash);tokens+=v.estimatedTokens}}}}
-    return {total:rows.length,available,missing,unknown,...(options.enforceChunkApproval?{skipped}:{}),uniqueMissing:hashes.size,tokens,cost:estimatedEmbeddingCost(tokens,model)};
+      for(const r of page){const v=statuses[r.chunk_id];if(v.status==='available')available++;else if(v.status==='invalid')invalid++;else if(v.status==='unknown')unknown++;else {missing++;if(!hashes.has(r.content_hash)){hashes.add(r.content_hash);tokens+=v.estimatedTokens}}}}
+    return {total:rows.length,available,missing,unknown,invalid,...(options.enforceChunkApproval?{skipped}:{}),uniqueMissing:hashes.size,tokens,cost:estimatedEmbeddingCost(tokens,model)};
   }
   async function runEmbeddingBatch(id) {
     const started=performance.now(),job=sql('SELECT * FROM kb_embedding_batch_job WHERE id=?').get(id);
@@ -616,7 +742,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         if (entry) {
           const bytes = Uint8Array.from(entry.vector);
           const vector = bytes.byteLength === p.dimensions * 4 ? Array.from(new Float32Array(bytes.buffer)) : [];
-          if (!vectorValid(vector,p.dimensions)) { results[id]={status:'unknown',message:'Cached embedding is invalid.'}; continue; }
+          if (!vectorValid(vector,p.dimensions)) { results[id]={status:'invalid',message:'Cached embedding is invalid. Explicit repair is required.',model:p.model,dimensions:p.dimensions,estimatedTokens:inputTokens(c.text),estimatedCost:estimatedEmbeddingCost(inputTokens(c.text),model)}; continue; }
           results[id]={status:'available',provider:p.provider,model:p.model,dimensions:p.dimensions,source:'cache',...(includeVector?{vector}:{})};
         } else pending.push({id,c,row});
       }
@@ -660,8 +786,9 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       if (!vectorValid(vector,p.dimensions)) throw issue("Cached embedding is invalid.");
       return {cached:true,model:p.model,provider:p.provider,dimensions:p.dimensions,vector};
     },
-    async generateEmbedding(batchId, chunkId, model, batchJobId) {
+    async generateEmbedding(batchId, chunkId, model, batchJobId, repairInvalid=false) {
       if (closed) throw issue('Backend is shutting down.');
+      recoverFinalizations();
       const p=selectModel(model);
       const read=sql(`SELECT c.payload,c.content_hash AS stored_hash,b.source_hash,b.strategy,b.document_id FROM knowledge_chunks c JOIN knowledge_batches b USING(batch_id)
         JOIN knowledge_documents d USING(document_id) WHERE c.chunk_id=? AND c.batch_id=? AND b.active=1 AND b.integrity='Passed' AND d.processing_status='Ready'`);
@@ -670,6 +797,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       const c=JSON.parse(original.payload);
       if (c.content_hash!==sha(c.text)||c.content_hash!==original.stored_hash||c.chunk_id!==chunkId||c.batch_id!==batchId||c.document_id!==original.document_id||c.chunking_strategy!==original.strategy) throw issue('Chunk identity or content hash mismatch.');
       const key=identity(p,c.content_hash), revision=provider.revision;
+      const priorCache=sql('SELECT vector FROM kb_embedding_cache WHERE identity=?').get(key)?.vector;
       tx(()=>{
         if(sql('SELECT 1 FROM kb_index_jobs WHERE owner IS NOT NULL LIMIT 1').get()) throw issue('Wait for indexing to finish before generating an embedding.');
         const activeBatch=sql("SELECT id FROM kb_embedding_batch_job WHERE status='Running' LIMIT 1").get();
@@ -680,8 +808,14 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       try {
         const status=(await service.inspectEmbeddings(batchId,[chunkId],model,true))[chunkId];
         if(batchJobId) checkBatchEmbeddingApproval(batchId,chunkId);
-        if (status.status==='available') { if(approvalSync) tx(()=>approvalSync.enqueueApproved(chunkId)); return {...status,reused:true,tokens:0,cost:0}; }
-        if (status.status!=='missing') throw issue('Embedding availability is unknown. Verify the vector store and retry.');
+        if(repairInvalid) {
+          if(status.status!=='invalid')throw issue('Only an invalid cached embedding can be repaired. Refresh its availability.');
+          checkBatchEmbeddingApproval(batchId,chunkId);
+        } else {
+          if (status.status==='available') { if(approvalSync) tx(()=>approvalSync.enqueueApproved(chunkId)); return {...status,reused:true,tokens:0,cost:0}; }
+          if(status.status==='invalid')throw issue('Explicit invalid-cache repair confirmation is required.');
+          if (status.status!=='missing') throw issue('Embedding availability is unknown. Verify the vector store and retry.');
+        }
         embeddingGroups([{tokens:inputTokens(c.text)}]);
         if(batchJobId) checkBatchEmbeddingApproval(batchId,chunkId);
         const r=await provider.embedBatch(p,[c.text]);
@@ -692,12 +826,16 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
           if(batchJobId) checkBatchEmbeddingApproval(batchId,chunkId);
           const current=read.get(chunkId,batchId);
           if(!current||current.payload!==original.payload||current.stored_hash!==original.stored_hash||current.source_hash!==original.source_hash) throw issue('Chunk changed during generation; no vector was saved.');
-          sql('INSERT OR IGNORE INTO kb_embedding_cache VALUES(?,?)').run(key,Buffer.from(packed.buffer));
+          if(repairInvalid) {
+            checkBatchEmbeddingApproval(batchId,chunkId);
+            if(sql('UPDATE kb_embedding_cache SET vector=? WHERE identity=? AND vector=?').run(Buffer.from(packed.buffer),key,priorCache).changes!==1)throw issue('Cached embedding changed during repair. No replacement was saved.');
+          } else sql('INSERT OR IGNORE INTO kb_embedding_cache VALUES(?,?)').run(key,Buffer.from(packed.buffer));
           approvalSync?.enqueueApproved(chunkId);
         });
         return {...(await service.inspectEmbeddings(batchId,[chunkId],model,true))[chunkId],reused:false,tokens:r.tokens??null,cost:estimatedEmbeddingCost(r.tokens??null,model),durationMs:r.durationMs??null};
       } finally { sql('DELETE FROM kb_single_embedding_lock WHERE identity=? AND owner=?').run(key,process.pid); }
     },
+    repairEmbedding:(batch,chunk,model)=>service.generateEmbedding(batch,chunk,model,undefined,true),
     batchPlan,
     embeddingBatchStatus(batchId,model) {selectModel(model);const j=sql('SELECT id FROM kb_embedding_batch_job WHERE batch_id=? AND model=? ORDER BY rowid DESC LIMIT 1').get(batchId,model);return j?jobStatus(j.id):null;},
     startEmbeddingBatch(batchId,model,retryJob) {
@@ -724,9 +862,11 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     status: () => ({
       checks: currentChecks(),
       sync: approvalSync ? approvalSync.status() : undefined,
+      retiredCleanup: {retained:sql('SELECT count(*) n FROM kb_vector_cleanup').get().n,failed:sql('SELECT count(*) n FROM kb_vector_cleanup WHERE error IS NOT NULL').get().n},
       eligible: activeBatches(),
       jobs: jobs().map(({ owner, ...j }) => ({
         ...j,
+        busy: Boolean(owner),
         tokens: j.unknown_usage ? null : j.tokens,
         cost: j.unknown_usage ? null : (j.tokens * j.rate) / 1e6,
         averageMs: j.requests ? j.request_ms / j.requests : null,
@@ -737,8 +877,8 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         throw issue('Wait for vector synchronization before removing this document.');
       if (
         sql(
-          "SELECT 1 FROM kb_index_jobs WHERE document_id=? AND status IN " +
-            ongoing,
+          "SELECT 1 FROM kb_index_jobs WHERE document_id=? AND (owner IS NOT NULL OR status IN " +
+            ongoing + ")",
         ).get(id)
       )
         throw issue(
@@ -753,6 +893,8 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     async close() {
       closed = true;
       await approvalSync?.close();
+      await activeReconciliation?.catch(()=>{});
+      await activeCleanup?.catch(()=>{});
       await running;
       await Promise.allSettled([...batchWorkers]);
     },

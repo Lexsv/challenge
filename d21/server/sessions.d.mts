@@ -15,7 +15,14 @@ type Occurrence = {
   result:{answer:string; response:string|null}|null; error:string|null;
 };
 
+export function createSessionServer(databasePath: string | undefined, options: {
+  safeStartup: true;
+  dataDir?: string;
+}): import('node:http').Server & {stopExecutions():Promise<void>};
+
 export function createSessionServer(databasePath?: string, options?: {
+  dataDir?: string;
+  safeStartup?: boolean;
   schedulerOptions?: {pollMs?:number};
   credentialStore?: import('./credentials.mjs').CredentialStore;
   fetcher?: typeof fetch;

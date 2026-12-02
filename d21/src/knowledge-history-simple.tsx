@@ -4,12 +4,13 @@ import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import CancelOutlined from "@mui/icons-material/CancelOutlined";
 import HelpOutline from "@mui/icons-material/HelpOutline";
 import { AnswerMarkdown } from "./answer-markdown";
+import { retrievalModeLabel } from "./knowledge-rag-config";
 
 export type HistoryRecord = {
   id: string;
   started_at: number;
   status: string;
-  request: { question: string; enabled: boolean };
+  request: { question: string; enabled: boolean; retrievalMode?: "vector" | "lexical" | null };
   result?: { answer?: string | null; error?: string | null } | null;
 };
 const pageSize = 20;
@@ -37,7 +38,7 @@ export function HistoryTable({ rows, offset, expanded, onToggle }: {
       <TableHead><TableRow><TableCell>Number</TableCell><TableCell>Question</TableCell><TableCell>Answer</TableCell><TableCell align="center">RAG</TableCell></TableRow></TableHead>
       <TableBody>{rows.map((row,index) => {
         const known = row.request.enabled === true || row.request.enabled === false;
-        const title = !known ? "RAG state unavailable" : row.request.enabled ? "RAG enabled" : "RAG disabled";
+        const title = !known ? "RAG state unavailable" : row.request.enabled ? "RAG enabled · " + retrievalModeLabel(row.request) : "RAG disabled";
         const answer = row.result?.answer ?? "Unavailable";
         const isOpen = expanded === row.id;
         return <TableRow key={row.id} hover tabIndex={0} aria-label={`Toggle answer for request ${executionNumber(offset,index)}`} aria-expanded={isOpen} aria-controls={`history-answer-${row.id}`}
@@ -46,7 +47,7 @@ export function HistoryTable({ rows, offset, expanded, onToggle }: {
             <TableCell>{executionNumber(offset,index)}</TableCell>
             <TableCell><ExpandableCell text={row.request.question} open={isOpen} markdown/></TableCell>
             <TableCell><ExpandableCell id={`history-answer-${row.id}`} text={answer} open={isOpen} markdown/></TableCell>
-            <TableCell align="center"><Tooltip title={title}><Box component="span" role="img" aria-label={title} sx={{display:"inline-flex"}}>{!known ? <HelpOutline color="disabled" fontSize="small"/> : row.request.enabled ? <CheckCircleOutline color="success" fontSize="small"/> : <CancelOutlined color="error" fontSize="small"/>}</Box></Tooltip></TableCell>
+            <TableCell align="center"><Tooltip title={title}><Box component="span" role="img" aria-label={title} sx={{display:"inline-flex"}}>{!known ? <HelpOutline color="disabled" fontSize="small"/> : row.request.enabled ? <CheckCircleOutline color="success" fontSize="small"/> : <CancelOutlined color="error" fontSize="small"/>}</Box></Tooltip>{known && row.request.enabled && <Typography variant="caption" display="block">{retrievalModeLabel(row.request)}</Typography>}</TableCell>
           </TableRow>;
       })}</TableBody>
     </Table>

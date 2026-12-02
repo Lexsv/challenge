@@ -76,7 +76,8 @@ function validate(q) {
       !Number.isInteger(q.topK) ||
       q.topK < 1 ||
       q.topK > ragConfig.maxTopK ||
-      (q.threshold !== null &&
+      (q.retrievalMode !== undefined && !["vector","lexical"].includes(q.retrievalMode)) ||
+      (q.retrievalMode !== "lexical" && q.threshold !== null &&
         (!Number.isFinite(q.threshold) || Math.abs(q.threshold) > 1)))
   )
     throw new DocumentProblem(
@@ -112,13 +113,17 @@ function safeError(e) {
 }
 export class RagService {
   inFlight = new Set();
-  constructor(retrieval, adapter, context = new ContextBuilder(), history = null) {
-    Object.assign(this, { retrieval, adapter, context, history });
+  constructor(retrieval, adapter, context = new ContextBuilder(), history = null, lexical = null) {
+    Object.assign(this, { retrieval, adapter, context, history, lexical });
   }
-  async ask(q) {
-    validate(q);
+  async ask(input) {
+    validate(input);
+    const q={...input,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
+    const retrieval=q.enabled && q.retrievalMode==="lexical" ? this.lexical : this.retrieval;
+    if(q.enabled && !retrieval)throw new DocumentProblem("The selected retrieval mode is unavailable.",503);
     const started = performance.now();
     const stats = {
+      retrievalMode: q.enabled ? q.retrievalMode : null,
       enabled: q.enabled,
       strategy: q.enabled ? q.strategy : null,
       provider: q.provider,
@@ -143,7 +148,7 @@ export class RagService {
       q.provider,
       q.model,
       q.question.trim(),
-      q.enabled ? [q.strategy, q.topK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
+      q.enabled ? [q.retrievalMode, q.strategy, q.topK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
     ]);
     if (this.inFlight.has(requestKey))
       throw new DocumentProblem(
@@ -157,7 +162,7 @@ export class RagService {
       const adapter = await this.adapter(q.provider, q.model);
       stats.generationParameters=adapter.generationParameters??null;
       if (q.enabled) {
-        sources = await this.retrieval.retrieve(q, stats);
+        sources = await retrieval.retrieve(q, stats);
         stats.retrieved = sources.length;
         retrievedSnapshot = sources.map(source => ({...source}));
         stats.distinctSources = new Set(sources.map(s=>s.document_id)).size;
@@ -167,7 +172,9 @@ export class RagService {
             body: {
               answer: insufficient,
               insufficient: true,
-              detail: !stats.embeddingModel
+              detail: q.retrievalMode==="lexical"
+                ? "No approved chunks matched the lexical query in this scope."
+                : !stats.embeddingModel
                 ? "There are no eligible indexed batches for this strategy."
                 : q.threshold !== null
                   ? "No eligible chunk met the selected similarity threshold."
@@ -182,8 +189,8 @@ export class RagService {
         const contextStarted=performance.now();
         try { messages = await this.context.build(q, sources, adapter); }
         finally { stats.contextMs=(stats.contextMs ?? 0)+Math.round(performance.now()-contextStarted); }
-        if (!q.enabled || !this.retrieval.approvalEligibility) break;
-        const current=this.retrieval.filterCurrent(sources,stats);
+        if (!q.enabled || !retrieval.approvalEligibility) break;
+        const current=retrieval.filterCurrent(sources,stats);
         if (current.length===sources.length) break;
         sources=current;stats.retrieved=sources.length;stats.distinctSources=new Set(sources.map(s=>s.document_id)).size;
         if (!sources.length) return result = {status:200,body:{answer:insufficient,insufficient:true,detail:'No eligible knowledge base context remains.',sources,stats}};
@@ -191,7 +198,7 @@ export class RagService {
       }
       if (q.enabled) {
         try {
-          this.retrieval.checkCurrent(sources, stats);
+          retrieval.checkCurrent(sources, stats);
         } catch (error) {
           sources = [];
           stats.retrieved = 0;
@@ -202,7 +209,7 @@ export class RagService {
       stats.llmCost = null;
       let output;
       try {
-        const eligibility=q.enabled && this.retrieval.approvalEligibility;
+        const eligibility=q.enabled && retrieval.approvalEligibility;
         if (eligibility && adapter.dispatchGuardSupported !== true)
           throw new DocumentProblem('Guarded provider dispatch is unavailable.',503);
         output = await adapter.complete({
@@ -225,7 +232,7 @@ export class RagService {
       } finally {
         stats.llmMs = Math.round(performance.now() - start);
       }
-      if (!this.retrieval.approvalEligibility) dispatched=true;
+      if (!retrieval.approvalEligibility) dispatched=true;
       const answer = output.text?.trim();
       if (!answer || output.toolCalls?.length)
         throw new DocumentProblem(

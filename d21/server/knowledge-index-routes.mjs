@@ -43,6 +43,10 @@ export function indexRoutes(service) {
             if (b.confirm !== true) throw new DocumentProblem("Explicit embedding generation confirmation required.", 400);
             r = await service.generateEmbedding(b.batch, b.chunk, b.model);
             break;
+          case "/repair-embedding":
+            if(b.confirm!==true)throw new DocumentProblem('Explicit invalid-cache repair confirmation required.',400);
+            r=await service.repairEmbedding(b.batch,b.chunk,b.model);
+            break;
           case "/batch-embedding-plan":
             r = await service.batchPlan(b.batch, b.model);
             break;
@@ -62,7 +66,8 @@ export function indexRoutes(service) {
             r = service.confirm(b.ticket);
             break;
           case "/reconcile":
-            r = await service.reconcile();
+            if (b.confirm !== true) throw new DocumentProblem("Confirm cache-only index reconciliation and obsolete point cleanup.", 400);
+            r = await service.reconcile({documents:b.documents,strategy:b.strategy});
             break;
           case "/sync-reconcile":
             if (b.confirm !== true) throw new DocumentProblem("Explicit synchronization confirmation required.", 400);
@@ -75,8 +80,7 @@ export function indexRoutes(service) {
                 "Explicit cleanup confirmation required.",
                 400,
               );
-            await service.cleanup();
-            r = { complete: true };
+            r = await service.cleanup({documents:b.documents,strategy:b.strategy});
             break;
           default:
             throw new DocumentProblem("Unknown indexing action.", 404);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ragConfig } from '../src/knowledge-rag-config.ts';
 import { localUiRequest } from './mcp-routes.mjs';
 
-const SORTS={timestamp:'started_at',retrieved:"json_extract(result,'$.stats.retrieved')",similarity:"(SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources'))",tokens:"json_extract(result,'$.stats.totalLlmTokens')",cost:"CASE WHEN json_extract(result,'$.stats.currency')='USD' THEN json_extract(result,'$.stats.totalCost') END",duration:"json_extract(result,'$.stats.totalMs')"};
+const SORTS={timestamp:'started_at',retrieved:"json_extract(result,'$.stats.retrieved')",similarity:"CASE WHEN coalesce(json_extract(request,'$.retrievalMode'),'vector')='vector' THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END",tokens:"json_extract(result,'$.stats.totalLlmTokens')",cost:"CASE WHEN json_extract(result,'$.stats.currency')='USD' THEN json_extract(result,'$.stats.totalCost') END",duration:"json_extract(result,'$.stats.totalMs')"};
 function filters(input={}) {
   const conditions=[],args=[];
   const add=(condition,value)=>{conditions.push(condition);args.push(value);};
@@ -47,14 +47,14 @@ export function createQueryHistory(db) {
   return {
     begin(q) {
       const id=randomUUID();
-      const request={question:q.question,provider:q.provider,model:q.model,enabled:q.enabled,strategy:q.enabled?q.strategy:null,topK:q.enabled?q.topK:null,threshold:q.enabled?q.threshold:null,documentIds:q.enabled?(q.documentIds??null):null,generationParameters:{configuredMaxOutputTokens:ragConfig.maxOutputTokens}};
+      const request={retrievalMode:q.enabled?(q.retrievalMode??"vector"):null,question:q.question,provider:q.provider,model:q.model,enabled:q.enabled,strategy:q.enabled?q.strategy:null,topK:q.enabled?q.topK:null,threshold:q.enabled?q.threshold:null,documentIds:q.enabled?(q.documentIds??null):null,generationParameters:{configuredMaxOutputTokens:ragConfig.maxOutputTokens}};
       insert.run(id,Date.now(),process.pid,'running',JSON.stringify(request));return id;
     },
     finish(id,body) {
       const original=body.stats??{};
       const stats={...original,
         totalLlmTokens:original.inputTokens != null && original.outputTokens != null ? original.inputTokens+original.outputTokens : null,
-        embeddingCost:original.enabled && original.embeddingTokens == null ? null : original.enabled ? original.embeddingCost??null : null,
+        embeddingCost:original.retrievalMode==='lexical' ? 0 : original.enabled && original.embeddingTokens == null ? null : original.enabled ? original.embeddingCost??null : null,
         llmCost:original.llmMs == null ? null : original.llmCost??null,
         totalCost:original.totalCost??null,
         pricingSnapshot:original.pricingSnapshot ?? null, currency:original.totalCost == null ? null : (original.currency ?? original.pricingSnapshot?.llm?.currency ?? original.pricingSnapshot?.embedding?.currency ?? 'USD'),
@@ -100,7 +100,7 @@ export function createQueryHistory(db) {
         avg(json_extract(result,'$.stats.llmMs')) AS average_llm_ms,
         count(json_extract(result,'$.stats.llmMs')) AS measured_llm_ms
         FROM knowledge_query_history ${where}`).get(...args);
-      const mode="CASE WHEN json_extract(request,'$.enabled')=0 THEN 'Without RAG' ELSE json_extract(request,'$.strategy') END";
+      const mode="CASE WHEN json_extract(request,'$.enabled')=0 THEN 'Without RAG' WHEN json_extract(request,'$.retrievalMode')='lexical' THEN 'Lexical · '||json_extract(request,'$.strategy') ELSE json_extract(request,'$.strategy') END";
       const modes=db.prepare(`SELECT ${mode} AS mode,count(*) AS executions,
         sum(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS successful,
         sum(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
@@ -118,8 +118,8 @@ export function createQueryHistory(db) {
         count(json_extract(result,'$.stats.retrievalMs')) AS measured_retrieval_ms,
         avg(CASE WHEN json_extract(request,'$.enabled')=1 THEN json_extract(result,'$.stats.contextIncluded') END) AS average_context,
         count(CASE WHEN json_extract(request,'$.enabled')=1 THEN json_extract(result,'$.stats.contextIncluded') END) AS measured_context,
-        avg(CASE WHEN json_extract(request,'$.enabled')=1 THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END) AS average_similarity,
-        count(CASE WHEN json_extract(request,'$.enabled')=1 THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END) AS measured_similarity,
+        avg(CASE WHEN json_extract(request,'$.enabled')=1 AND coalesce(json_extract(request,'$.retrievalMode'),'vector')='vector' THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END) AS average_similarity,
+        count(CASE WHEN json_extract(request,'$.enabled')=1 AND coalesce(json_extract(request,'$.retrievalMode'),'vector')='vector' THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END) AS measured_similarity,
         avg(json_extract(result,'$.stats.totalMs')) AS average_ms,
         count(json_extract(result,'$.stats.totalMs')) AS measured_total_ms,
         avg(json_extract(result,'$.stats.llmMs')) AS average_llm_ms,
@@ -146,7 +146,7 @@ export function createQueryHistory(db) {
       for(const row of records) {
         const request=JSON.parse(row.request),result=row.result?JSON.parse(row.result):null,stats=result?.stats;
         if(row.status==='completed'&&stats?.generationParameters&&typeof request.question==='string') {
-          const manualKey=JSON.stringify([request.question,request.provider,request.model,stats.generationParameters]);
+          const manualKey=JSON.stringify([request.question,request.provider,request.model,stats.generationParameters,request.retrievalMode??'vector']);
           if(!manual.has(manualKey))manual.set(manualKey,{direct:[],fixed:[],structured:[]});
           const target=!request.enabled?'direct':request.strategy==='Fixed Size'?'fixed':request.strategy==='Structure-based'?'structured':null;
           if(target)manual.get(manualKey)[target].push(row.id);

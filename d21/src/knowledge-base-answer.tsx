@@ -2,6 +2,7 @@ import { DocumentPicker } from "./knowledge-document-picker";
 import {
   emptyIndex,
   lifecycle,
+  lexicalAvailable,
   type IndexState,
 } from "./knowledge-document-state";
 import type { DocumentRecord } from "./knowledge-ingestion";
@@ -38,7 +39,7 @@ const time = (v: number | null) =>
   v === null ? "—" : v.toLocaleString() + " ms";
 function Statistics({ s }: { s: RagStats }) {
   const rows = [
-    ["Mode", s.enabled ? "RAG · " + s.strategy : "Direct answer"],
+    ["Mode", s.enabled ? "RAG · " + (s.retrievalMode === "lexical" ? "Lexical · " : "Vector · ") + s.strategy : "Direct answer"],
     ["Conversational model", s.provider + " / " + (s.returnedModel ?? s.model)],
     ["Embedding model", s.embeddingModel],
     ["Scope", s.selectionMode],
@@ -62,7 +63,7 @@ function Statistics({ s }: { s: RagStats }) {
     ["Conversational input tokens", s.inputTokens],
     ["Conversational output tokens", s.outputTokens],
     ["Question embedding", time(s.embeddingMs)],
-    ["Vector search", time(s.retrievalMs)],
+    [s.retrievalMode === "lexical" ? "Lexical search" : "Vector search", time(s.retrievalMs)],
     ["LLM request", time(s.llmMs)],
     ["Total time", time(s.totalMs)],
     [
@@ -166,7 +167,7 @@ export function AnswerContent({
                     [{s.ref}] {s.file_name}
                   </Typography>
                   {" · "}
-                  {s.score.toFixed(4)}
+                  {s.search_source === "lexical" ? `Lexical · rank ${s.rank} · BM25 ${s.score.toPrecision(6)}` : s.score.toFixed(4)}
                 </Box>
                 <Typography variant="caption">
                   {[
@@ -205,7 +206,7 @@ export function AnswerContent({
           )}
           {!!result?.sources?.length && (
             <Typography variant="caption" color="text.secondary">
-              Ranked by Cosine similarity.
+              {result.sources[0].search_source === "lexical" ? "Ranked by BM25: lower scores are better. Scores are not comparable with vector similarity." : "Ranked by Cosine similarity."}
             </Typography>
           )}
         </Stack>
@@ -228,8 +229,10 @@ export function KnowledgeAnswer({
 }) {
   const [question, setQuestion] = useState(""),
     [enabled, setEnabled] = useState(ragConfig.enabled),
+    [retrievalMode, setRetrievalMode] = useState<"vector" | "lexical">(ragConfig.retrievalMode),
     [strategy, setStrategy] = useState<Strategy>(ragConfig.strategy),
     [k, setK] = useState(String(ragConfig.topK)),
+    [lexicalK, setLexicalK] = useState(String(ragConfig.topK)),
     [threshold, setThreshold] = useState(0.30),
     [thresholdEnabled, setThresholdEnabled] = useState(false),
     [provider, setProvider] = useState("openai"),
@@ -245,7 +248,7 @@ export function KnowledgeAnswer({
   const selectedIds = docs
     .filter(
       (d) =>
-        lifecycle(d, strategy, batches, index).available &&
+        (retrievalMode === "lexical" ? lexicalAvailable(d,strategy,batches) : lifecycle(d, strategy, batches, index).available) &&
         (selection === null || selection.includes(d.document_id)),
     )
     .map((d) => d.document_id);
@@ -255,9 +258,9 @@ export function KnowledgeAnswer({
     registry.endpointFor(provider) === registry.originalEndpointFor(provider);
   const invalidK =
     enabled &&
-    (!Number.isInteger(Number(k)) ||
-      Number(k) < 1 ||
-      Number(k) > ragConfig.maxTopK);
+    (!Number.isInteger(Number(retrievalMode === "lexical" ? lexicalK : k)) ||
+      Number(retrievalMode === "lexical" ? lexicalK : k) < 1 ||
+      Number(retrievalMode === "lexical" ? lexicalK : k) > ragConfig.maxTopK);
   async function ask() {
     if (
       lock.current ||
@@ -279,10 +282,11 @@ export function KnowledgeAnswer({
         await answerRequest({
           question: question.trim(),
           enabled,
+          retrievalMode,
           strategy,
           documentIds: enabled && selection !== null ? selectedIds : null,
-          topK: Number(k),
-          threshold: enabled && thresholdEnabled ? threshold : null,
+          topK: Number(retrievalMode === "lexical" ? lexicalK : k),
+          threshold: enabled && retrievalMode === "vector" && thresholdEnabled ? threshold : null,
           provider,
           model,
         }),
@@ -326,6 +330,7 @@ export function KnowledgeAnswer({
             />
             <DocumentPicker
               docs={docs}
+              retrievalMode={retrievalMode}
               strategy={strategy}
               index={index}
               batches={batches}
@@ -427,6 +432,11 @@ export function KnowledgeAnswer({
         </KnowledgeCard>
         <KnowledgeCard title="Retrieval Settings" icon={<TuneOutlined />}>
           <Stack spacing={1}>
+            <TextField select label="Retrieval mode" value={retrievalMode} disabled={!enabled || busy}
+              onChange={e => {setRetrievalMode(e.target.value as "vector" | "lexical");setResult(null);}}>
+              <MenuItem value="vector">Vector Search</MenuItem>
+              <MenuItem value="lexical">Lexical Search</MenuItem>
+            </TextField>
             <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
               <StrategyField
                 label="Index"
@@ -441,21 +451,21 @@ export function KnowledgeAnswer({
               <TextField
                 fullWidth
                 type="number"
-                label="Top K"
+                label={retrievalMode === "lexical" ? "Lexical Top K" : "Top K"}
                 disabled={!enabled || busy}
-                value={k}
+                value={retrievalMode === "lexical" ? lexicalK : k}
                 error={invalidK}
                 helperText={
                   invalidK ? "Choose 1–" + ragConfig.maxTopK : undefined
                 }
                 onChange={(e) => {
-                  setK(e.target.value);
+                  (retrievalMode === "lexical" ? setLexicalK : setK)(e.target.value);
                   setResult(null);
                 }}
               />
             </Stack>
-            <FormControlLabel control={<Switch checked={thresholdEnabled} disabled={!enabled || busy} onChange={(_,v)=>setThresholdEnabled(v)}/>} label="Enable Similarity Threshold" />
-            <Tooltip title="Cosine similarity measures vector similarity. It is not an answer confidence percentage."><Box><Typography>Similarity threshold · {threshold.toFixed(2)}</Typography><Slider aria-label="Similarity threshold" disabled={!enabled || busy || !thresholdEnabled} value={threshold} onChange={(_,v)=>setThreshold(v as number)} min={0} max={1} step={0.01} marks={[{value:0,label:"0.00 Low"},{value:.25,label:"0.25"},{value:.5,label:"0.50"},{value:.75,label:"0.75"},{value:1,label:"1.00 High"}]} /></Box></Tooltip>
+            {retrievalMode === "vector" && <><FormControlLabel control={<Switch checked={thresholdEnabled} disabled={!enabled || busy} onChange={(_,v)=>setThresholdEnabled(v)}/>} label="Enable Similarity Threshold" />
+            <Tooltip title="Cosine similarity measures vector similarity. It is not an answer confidence percentage."><Box><Typography>Similarity threshold · {threshold.toFixed(2)}</Typography><Slider aria-label="Similarity threshold" disabled={!enabled || busy || !thresholdEnabled} value={threshold} onChange={(_,v)=>setThreshold(v as number)} min={0} max={1} step={0.01} marks={[{value:0,label:"0.00 Low"},{value:.25,label:"0.25"},{value:.5,label:"0.50"},{value:.75,label:"0.75"},{value:1,label:"1.00 High"}]} /></Box></Tooltip></>}
           </Stack>
         </KnowledgeCard>
       </Stack>

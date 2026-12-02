@@ -6,6 +6,7 @@ import { identity } from './knowledge-embedding-service.mjs';
 // Isolated implementation: this module is not registered by the normal backend.
 // The existing index remains responsible for active batch and manifest checks.
 export function createApprovalEligibility(db, index, options = {}) {
+  const perPoint=db.prepare('PRAGMA table_info(kb_index_manifest)').all().some(c=>c.name==='verified');
   const service = {
     validate(ids, collection, model) {
       if (!Array.isArray(ids) || ids.length > 200 || ids.some(id => typeof id !== 'string'))
@@ -21,7 +22,7 @@ export function createApprovalEligibility(db, index, options = {}) {
         JOIN kb_index_jobs j ON j.batch_id=b.batch_id AND j.document_id=b.document_id AND j.strategy=b.strategy
         JOIN kb_index_manifest m ON m.job=j.id AND m.point=c.chunk_id
         WHERE c.chunk_id IN (${unique.map(()=>'?').join(',')}) AND j.collection=? AND j.model=? AND j.dimensions=?
-          AND j.status='Indexed' AND j.verified=j.expected AND b.active=1 AND b.integrity='Passed'
+          AND ${perPoint ? "((j.status='Indexed' AND j.verified=j.expected) OR (j.status='Partially Indexed' AND j.verified>0)) AND m.verified=1" : "j.status='Indexed' AND j.verified=j.expected"} AND b.active=1 AND b.integrity='Passed'
           AND b.status='Approved' AND d.processing_status='Ready' AND b.source_hash=j.source_hash`).all(...unique,collection,model,dimensions);
       for (const row of rows) {
         const id=row.chunk_id;

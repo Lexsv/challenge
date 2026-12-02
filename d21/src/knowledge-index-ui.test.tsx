@@ -38,6 +38,7 @@ describe("independent embedding configuration", () => {
     expect(html).toContain("Test embedding connection");
     expect(html).not.toContain(collections["Fixed Size"]);
     expect(html).toContain("Chunk approval required.");
+    expect(html).toMatch(/<button[^>]+disabled[^>]*>Reconcile stored indexes/);
     expect(html).toMatch(/<button[^>]+disabled[^>]*>Generate Embeddings/);
   });
   it("renders both logical collections in the existing comparison", () => {
@@ -62,7 +63,7 @@ describe("independent embedding configuration", () => {
             collection: collections["Fixed Size"],
             status: "Partially Indexed",
             expected: 2,
-            verified: 0,
+            verified: 1,
             uploaded: 1,
             requests: 1,
             generated: 2,
@@ -80,7 +81,7 @@ describe("independent embedding configuration", () => {
     );
     for (const text of [
       "Partially Indexed",
-      "0/2 verified",
+      "1/2 verified",
       "Unavailable",
       "Retry required",
     ])

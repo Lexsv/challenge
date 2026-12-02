@@ -83,25 +83,23 @@ export function createKnowledgeDocuments(
       )
       .run(message, now(), id);
   const original = (id) => join(directory, id + ".original");
+  const removalTransaction=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(error){db.exec('ROLLBACK');throw error;}};
   function remove(id) {
-    const row = metadata(id);
-    if (!row) throw new DocumentProblem("Document not found.", 404);
-    if (!["Ready", "Failed", "Deleting"].includes(row.processing_status))
-      throw new DocumentProblem(
-        "Wait for processing to finish before removing this document.",
-        409,
-      );
-    // Durable deletion intent. If interrupted, startup completes the same removal.
-    db.prepare(
-      "UPDATE knowledge_documents SET processing_status='Deleting',owner_pid=?,error=NULL WHERE document_id=?",
-    ).run(process.pid, id);
+    removalTransaction(()=>{
+      const row = metadata(id);
+      if (!row) throw new DocumentProblem("Document not found.", 404);
+      if (!["Ready", "Failed", "Deleting"].includes(row.processing_status))throw new DocumentProblem("Wait for processing to finish before removing this document.",409);
+      // Retirement triggers invalidate receipts and journal identifiers in this
+      // same transaction, before filesystem removal or any Qdrant deletion.
+      db.prepare("UPDATE knowledge_documents SET processing_status='Deleting',owner_pid=?,error=NULL WHERE document_id=?").run(process.pid,id);
+    });
     try {
       try {
         unlinkSync(original(id));
       } catch (e) {
         if (e.code !== "ENOENT") throw e;
       }
-      db.prepare("DELETE FROM knowledge_documents WHERE document_id=?").run(id);
+      removalTransaction(()=>db.prepare("DELETE FROM knowledge_documents WHERE document_id=?").run(id));
     } catch {
       const message =
         "Removal is incomplete. Check local storage permissions and retry removal.";

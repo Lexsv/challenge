@@ -8,7 +8,7 @@ Week 4 lets a chat use tools from several MCP servers in one conversation. Regis
 
 Open **Labs → Week 5 → Add Documents** to ingest Markdown, README, text, source code or text-based PDFs. Each file is validated separately. Originals live under `data/knowledge-base/originals/`, with metadata and separate extracted and normalized representations in the application SQLite database. Expand a file in **Documents** to see processing status, technical preflight, read-only previews and PDF page references. A Ready document is eligible for chunk generation. **Add Document** prepares a file. **Add & Generate Chunks** also queues either or both strategies, with separate approval and indexing. **Generate missing chunks** skips existing valid batches.
 
-Text and code support UTF-8 and BOM-marked UTF-16. PDF extraction requires MuPDF’s `mutool` executable on the backend PATH. The backend container recipe includes `mupdf-tools`. Upload limits are 8 MiB and one million extracted or normalized Unicode characters. In **Chunks**, select a Ready document or All Documents, choose Fixed Size or Structure-based, and generate a batch. The experimental defaults are 500 Unicode characters and 75 characters of overlap. Expand a chunk to inspect source offsets, warnings and exact duplicates. Review and approve each document and strategy independently. **Statistics** compares persisted results. In **Embeddings and indexing**, verify the OpenAI embedding connection, review the token and cost estimate, and confirm to index an approved batch. Fixed Size and Structure-based use separate persistent local Qdrant collections. **Verify stored indexes** reconciles their points with SQLite. In **Answer**, choose a conversational provider and model and submit one question at a time. **Searchable documents** selects all verified documents or a filename-filtered subset for the chosen strategy. An empty selection disables RAG submission. **Enable RAG** searches the selected active, approved index and shows ranked chunks, citations, usage and cost estimates. Switching it off sends only the question to the conversational provider. The initial search uses the Structure-based index, Top K 5 and no minimum Cosine score. See the Local Qdrant section for setup and copy-forward instructions. The reusable [synthetic retail corpus](examples/knowledge-base/README.md) is separate from the live collection.
+Text and code support UTF-8 and BOM-marked UTF-16. PDF extraction requires MuPDF’s `mutool` executable on the backend PATH. The backend container recipe includes `mupdf-tools`. Upload limits are 8 MiB and one million extracted or normalized Unicode characters. In **Chunks**, select a Ready document or All Documents, choose Fixed Size or Structure-based, and generate a batch. The experimental defaults are 500 Unicode characters and 75 characters of overlap. Expand a chunk to inspect source offsets, warnings and exact duplicates. Review and approve each document and strategy independently. **Statistics** compares persisted results. In **Embeddings and indexing**, verify the OpenAI embedding connection, review the token and cost estimate, and confirm to index an approved batch. Fixed Size and Structure-based use separate persistent local Qdrant collections. **Reconcile stored indexes** repairs their points using SQLite approval and cached embeddings. In **Answer**, choose a conversational provider and model and submit one question at a time. **Searchable documents** selects all verified documents or a filename-filtered subset for the chosen strategy. An empty selection disables RAG submission. **Enable RAG** searches the selected active, approved index and shows ranked chunks, citations, usage and cost estimates. Switching it off sends only the question to the conversational provider. The initial search uses the Structure-based index, Top K 5 and no minimum Cosine score. See the Local Qdrant section for setup and copy-forward instructions. The reusable [synthetic retail corpus](examples/knowledge-base/README.md) is separate from the live collection.
 
 ## RAG architecture and processing
 
@@ -35,7 +35,37 @@ Fixed Size uses deterministic Unicode character windows and exact overlap. Struc
 
 The default embedding model is OpenAI `text-embedding-3-small` with 1,536 dimensions and Cosine distance. Exact matching content can reuse cached embeddings while retaining separate point IDs. The fixed and structured indexes use `challenge_kb_fixed` and `challenge_kb_structured`. Existing incompatible collection contracts require explicit migration. Keep the SQLite database, original files and Qdrant volume together when moving an installation.
 
+### Approval and manual index reconciliation
+
+SQLite owns chunk eligibility. Pending and excluded chunks are filtered from retrieval immediately, even before their physical points are removed. **Reconcile stored indexes** requires confirmation and operates on the selected documents and strategy (both strategies in comparison mode). It removes only known obsolete points with matching ownership, verifies approved points, and restores missing points from valid cached embeddings. It makes no provider requests. Missing embeddings require explicit generation or confirmed indexing, followed by reconciliation.
+
+Each `kb_index_manifest` row records a point intent and a `verified` receipt. Normal initialization adds this column to legacy databases transactionally and retains receipts only for complete legacy manifests. Safe verification startup requires the upgraded schema and performs no migration. No migration has been applied to existing application data as part of this development task.
+
+`kb_vector_cleanup` retains point identifiers and ownership independently of documents, batches and jobs. Write intents are recorded before upsert; retirement triggers also capture old chunk and manifest IDs. Successful cleanup keeps these receipts because a timed-out request may complete later. **Retry confirmed cleanup** explicitly retries recorded points; `POST /api/knowledge/index/cleanup` also accepts `documents` (including deleted document IDs) and `strategy`, with `confirm: true`. Current approved points are protected. Receipts are intentionally retained without automatic expiration; their growth requires a future explicit retention decision.
+
+Vector removal is SQLite-first. Approval changes invalidate the affected per-point receipt, update job counts and retain its cleanup identifier in the same transaction. Reapproval stays unindexed until explicitly verified. Direct cleanup claims the affected jobs, invalidates targeted receipts and commits all selected ownership groups before making any vector-store request. A failed preparation rolls back without remote deletion; failed or timed-out Qdrant deletions retain the committed SQLite eligibility and journal for explicit retry. Confirmed groups retire obsolete manifest entries, while other verified chunks remain usable.
+
+Cleanup groups identifiers by document, batch, strategy, source and embedding space. Each collection/profile is validated once per pass, and deletions reuse the existing 64-point paging. The isolated 2,000-receipt regression uses two ownership groups: 98 mock Qdrant requests with populated points, versus 10,000 in the previous per-point implementation; an empty retry takes 66. Retention still means work grows with historical identifiers, so use the available document/strategy scope for targeted retries.
+
+Invalid cached embeddings have a separate `invalid` inspection status. Open the Vector Inspector and choose **Repair invalid embedding**, then confirm the OpenAI request and displayed estimate. Repair updates the shared cache entry only after validating a successful replacement and confirming that the previous entry and source are unchanged. Failed requests preserve the previous bytes. Indexing never silently consumes or regenerates invalid cache entries.
+
+Verified approved points remain searchable when another point requires repair. An all-excluded batch has zero eligible points and is not searchable. Failed remote operations retain intents and a retryable partial status; rerun reconciliation for the same selection. Concurrent application approval changes are blocked while a job is owned, and its approval/content snapshot is rechecked before remote mutations and publication. Unknown point IDs or ownership conflicts require review; reconciliation never broadly deletes a collection. Automatic approval synchronization remains disabled by default. A timed-out remote request may finish later, so rerun manual reconciliation after the service stabilizes; SQLite approval filtering remains authoritative throughout.
+
+If SQLite cannot persist reconciliation completion, the job remains owned and is not reported successful. The running service retains its finalization recipe; after restoring database writability, retry reconciliation or cleanup to finish the stopped operation before starting another one. Active operations retain their locks. Process crashes use the existing interrupted-owner recovery on the next normal startup.
+
+Regeneration prepares and validates the replacement before retiring the previous active batch. New chunks start Pending, old point cleanup retains durable retry markers, and shared cached embeddings remain available. Failed preparation preserves the previous batch. No embedding generation is automatic.
+
 In Answer, the selected strategy, document scope, Top K and optional threshold restrict Qdrant results to current, approved and verified batches. The context builder assigns source references and treats document text as untrusted data. It checks the model input budget and verifies citation identifiers. With RAG disabled, the question is sent independently without retrieval. Similarity is not answer confidence, and a valid citation does not guarantee that a claim is supported by the cited passage.
+
+### Lexical Search (Day 23)
+
+Answer defaults to **Vector Search**. Choose **Lexical Search** for SQLite FTS5 retrieval without embeddings or Qdrant. Select the chunking strategy, approved documents and **Lexical Top K** (1–20). Similarity controls are hidden. Answer generation still uses the selected conversational provider and existing confirmation/credential controls; lexical retrieval itself makes no provider requests.
+
+`kb_chunk_fts` is an external-content index over original chunk text exposed through `kb_lexical_content`. `kb_lexical_rows` maps stable integer index IDs to existing Chunk IDs; no second text copy is stored. Chunk insert/update/delete triggers maintain postings in the same transaction. Initialization and legacy backfill are transactional and idempotent. Approval changes require no posting rewrite: search joins current approval, active batch, strategy and document readiness. Pending, Excluded, retired and deleted chunks are never eligible. Regeneration rollback preserves old postings; new chunks remain Pending. Safe startup requires these schema objects but never creates them. Both startup paths share the complete lexical DDL contract: FTS5 external content, row-ID/tokenizer settings, mapping constraints, view and trigger bodies. Read-only startup rejects missing or incompatible definitions. Normal initialization atomically restores missing derived objects and backfills all chunks, and upgrades the recognized previous update triggers without changing mapping IDs. Unknown definitions are rejected for review; failed initialization rolls back schema and postings. Payload-only updates retain the existing mapping ID, including after rollback.
+
+Queries accept up to 8,000 characters and 64 terms/phrases. Unquoted whitespace terms use OR; double-quoted phrases are required, combined with the OR term group using AND. FTS operators are treated literally, control characters become spaces, and SQL values are bound parameters. `unicode61` folds case and Latin accents; underscores, hyphens and dots separate tokens. Thus `get_user`, `ERR_CACHE-409`, `SKU-AB_42` and `v1.2.3` match adjacent token sequences, but punctuation variants may match too. English/Russian use the same tokenizer without stemming, transliteration, substring matching or morphological expansion. Quoted phrases require adjacent tokens within one chunk.
+
+Results use SQLite `bm25()` ascending, with Chunk ID as the deterministic tie-breaker. Lower (usually negative) scores rank better; BM25 scores are never cosine similarities. Statistics use the stored-chunk corpus, including Pending/Excluded chunks, so approval filtering and document scope do not recompute corpus frequencies. Existing history snapshots retain mode, lexical rank and scores independently of active chunks. Lexical scores are excluded from cosine-similarity history statistics. History, Statistics and comparison details use the persisted retrieval mode, label BM25 with result rank, and leave lexical cosine similarity unavailable. Legacy RAG records without a mode retain vector presentation.
 
 ### 3D Explorer
 
@@ -121,6 +151,58 @@ pnpm server
 ```
 
 In a second terminal in the same directory, run `pnpm dev` and open [the application](http://127.0.0.1:5185). Vite forwards API requests to the loopback backend on port 3021. The backend creates `data/sessions.sqlite` on first start. Native credential storage uses macOS Keychain. An existing deployment with a custom Keychain service prefix can set `DAY18_KEYCHAIN_NAMESPACE` to that prefix.
+
+### External data and safe verification startup
+
+Runtime paths are resolved centrally in `server/runtime-config.mjs`:
+
+| Variable | Behavior |
+|---|---|
+| `D21_DATA_DIR` | Absolute existing application-data directory. Defaults to this project's `data/`. Originals, logs, backups and MCP TLS files derive from it. |
+| `D21_DATABASE_PATH` | Absolute existing SQLite file; defaults to `D21_DATA_DIR/sessions.sqlite`. An invalid explicit override fails without falling back or creating a database. |
+| `QDRANT_URL` | Existing local endpoint setting; defaults to `http://127.0.0.1:6333`. Existing local-host restrictions remain enforced. |
+| `QDRANT_API_KEY` | Existing private authentication setting, required only when connecting to Qdrant; never included in diagnostics. |
+
+With no overrides, normal startup retains its existing initialization, migration,
+recovery and background behavior. The programmatic factory still supports creating
+temporary databases and `:memory:` for isolated tests. Its explicit database
+argument takes precedence over the environment; an explicit data root overrides
+the legacy factory behavior of storing originals beside that database.
+
+For verification of an existing installation, use the explicit `--safe-startup`
+option. Load a user-managed environment file with Node's `--env-file` option;
+there is no need to copy it into the source checkout or print its contents:
+
+```sh
+D21_DATA_DIR=/absolute/path/existing-data \
+D21_DATABASE_PATH=/absolute/path/existing-data/sessions.sqlite \
+node --env-file=/absolute/path/private-environment-file \
+  server/sessions.mjs --safe-startup
+```
+
+Safe startup requires existing directories and an existing database file. It opens
+SQLite read-only and validates required D21/D22 tables, columns, triggers, views
+and selected migration markers, then closes the connection before listening.
+Missing schema objects cause a clear failure; nothing is initialized or migrated.
+This is structural compatibility validation, not a full data-integrity audit.
+Critical batch/index uniqueness and cleanup-scope indexes are checked for their
+table, uniqueness, ordered columns, collation and required partial predicate.
+
+Only `GET`/`HEAD /api/health` is enabled. It reports `mode: safe-verification`,
+`applicationReady: false`, resolved nonsecret paths and Qdrant connectivity as
+`not-checked`. All application routes and write methods return HTTP 503. No
+application service constructors run: migrations, recovery writes, document queues,
+vector maintenance, schedulers, MCP activity and provider requests remain disabled.
+Startup logs go to stdout. `--port <port>` can override the default 3021 for
+isolated verification; port 0 requests an ephemeral port.
+
+SQLite's normal read-only WAL handling preserves visibility of committed WAL
+records. It may create empty WAL/SHM coordination sidecars and update shared-memory
+read marks; it does not write application records or checkpoint the database.
+The reported readiness is a startup schema snapshot, not ongoing database or
+Qdrant health. Stop the verification server before starting the full application.
+
+The isolated startup suite is `node --test server/runtime-config.node-test.mjs`.
 
 ## Configure and run a task
 

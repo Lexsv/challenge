@@ -15,7 +15,7 @@ import CodeOutlined from "@mui/icons-material/CodeOutlined";
 import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
 import type { DocumentRecord } from "./knowledge-ingestion";
 import type { Strategy, ChunkBatch } from "./knowledge-chunk-config";
-import { lifecycle, type IndexState } from "./knowledge-document-state";
+import { lifecycle, lexicalAvailable, type IndexState } from "./knowledge-document-state";
 export function FileIcon({ doc }: { doc: DocumentRecord }) {
   const Icon =
     doc.file_type === "PDF"
@@ -35,6 +35,7 @@ export function DocumentPicker({
   selection,
   change,
   disabled,
+  retrievalMode = "vector",
 }: {
   docs: DocumentRecord[];
   strategy: Strategy;
@@ -43,6 +44,7 @@ export function DocumentPicker({
   selection: string[] | null;
   change: (s: string[] | null) => void;
   disabled: boolean;
+  retrievalMode?: "vector" | "lexical";
 }) {
   const [search, setSearch] = useState("");
   const changeRef = useRef(change);
@@ -51,7 +53,9 @@ export function DocumentPicker({
     const controls = <Stack direction="row" onMouseDown={e=>e.preventDefault()}><Button onClick={()=>changeRef.current(null)}>Select all</Button><Button onClick={()=>changeRef.current([])}>Clear selection</Button></Stack>;
     return <Paper {...props}>{controls}{children}{controls}</Paper>;
   }, []);
-  const life = (d: DocumentRecord) => lifecycle(d, strategy, batches, index);
+  const life = (d: DocumentRecord) => retrievalMode === "lexical"
+    ? {available: lexicalAvailable(d,strategy,batches),state: lexicalAvailable(d,strategy,batches) ? "Approved for lexical search" : lifecycle(d,strategy,batches,index).state}
+    : lifecycle(d, strategy, batches, index);
   const available = docs.filter((d) => life(d).available);
   const selected = available.filter(
     (d) => selection === null || selection.includes(d.document_id),
@@ -83,7 +87,7 @@ export function DocumentPicker({
         renderTags={() => (
           <Typography variant="body2" sx={{ mx: 0.5 }}>
             {selection === null
-              ? "All indexed documents"
+              ? retrievalMode === "lexical" ? "All approved documents" : "All indexed documents"
               : selected.length + " selected"}
           </Typography>
         )}
@@ -116,7 +120,7 @@ export function DocumentPicker({
       />
       <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
         <Typography variant="caption">
-          {docs.length} total · {available.length} indexed · {selected.length}{" "}
+          {docs.length} total · {available.length} {retrievalMode === "lexical" ? "approved" : "indexed"} · {selected.length}{" "}
           selected
         </Typography>
       </Stack>

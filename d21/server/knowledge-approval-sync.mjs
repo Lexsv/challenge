@@ -3,6 +3,7 @@ import { selectModel, vectorValid } from './knowledge-embeddings.mjs';
 import { samePayload } from './knowledge-vector-store.mjs';
 import { sha } from './knowledge-chunk-integrity.mjs';
 import { collections } from '../src/embedding-config.ts';
+import { rememberVectorPoints, invalidateVectorReceipts, refreshIndexAccounting } from './knowledge-vector-cleanup.mjs';
 export const DEFAULT_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 
 // SQLite owns intent and approval. Qdrant operations are performed only after
@@ -63,6 +64,8 @@ export function installApprovalSync(db) {
 
 export function createApprovalSync(db, getStore, pointPayload, options = {}) {
   const sql=s=>db.prepare(s);
+  const perPoint=sql('PRAGMA table_info(kb_index_manifest)').all().some(c=>c.name==='verified');
+  const journal=perPoint && !!sql("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='kb_vector_cleanup'").get();
   const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}};
   const interval=options.reconcileIntervalMs ?? DEFAULT_RECONCILE_INTERVAL_MS;
   const tickMs=options.tickMs ?? 1000;
@@ -101,6 +104,12 @@ export function createApprovalSync(db, getStore, pointPayload, options = {}) {
   }
   async function apply(row) {
     const c=current(row.chunk_id); if(!c)return;
+    const prepareRemoval=j=>{if(journal)tx(()=>{
+      if(!stillCurrent(row,c))throw Error('Approval changed before removal. Retry the current intent.');
+      rememberVectorPoints(db,j,[c.chunk_id]);
+      if(j.id){invalidateVectorReceipts(db,j.id,[c.chunk_id]);refreshIndexAccounting(db,j.id,'Vector cleanup pending.');Object.assign(j,sql('SELECT * FROM kb_index_jobs WHERE id=?').get(j.id));}
+    });};
+    const removed=collection=>{if(journal)sql('UPDATE kb_vector_cleanup SET checked_at=?,error=NULL WHERE collection=? AND point=?').run(new Date().toISOString(),collection,c.chunk_id);};
     if(!stillCurrent(row,c))return;
     if(!['PENDING_APPROVAL','APPROVED','EXCLUDED'].includes(c.state))throw Error('Approval state is unavailable.');
     let chunk;try{chunk=JSON.parse(c.payload);}catch{throw Error('Chunk metadata is invalid.');}
@@ -119,7 +128,9 @@ export function createApprovalSync(db, getStore, pointPayload, options = {}) {
         const key=identity(profile,c.content_hash);
         if(!vectorFromCache(key,profile.dimensions))tx(()=>sql('INSERT OR IGNORE INTO kb_embedding_cache(identity,vector) VALUES(?,?)').run(key,Buffer.from(Float32Array.from(existing.vector).buffer)));
         if(!stillCurrent(row,c))return;
+        prepareRemoval({collection,document_id:c.document_id,batch_id:c.batch_id,strategy:c.strategy,source_hash:c.source_hash,...profile});
         await store.removeOwned(collection,[c.chunk_id],owner);
+        removed(collection);
       }
     }
     for(const j of jobs) {
@@ -136,13 +147,14 @@ export function createApprovalSync(db, getStore, pointPayload, options = {}) {
         vector=existing.vector;
         tx(()=>sql('INSERT OR IGNORE INTO kb_embedding_cache(identity,vector) VALUES(?,?)').run(key,Buffer.from(Float32Array.from(vector).buffer)));
       }
-      const wanted=c.state==='APPROVED' && c.active===1 && c.integrity==='Passed' && c.batch_status==='Approved' && c.processing_status==='Ready' && j.status==='Indexed' && j.verified===j.expected;
+      const wanted=c.state==='APPROVED' && c.active===1 && c.integrity==='Passed' && c.batch_status==='Approved' && c.processing_status==='Ready' &&
+        (journal?['Indexed','Partially Indexed'].includes(j.status):j.status==='Indexed' && j.verified===j.expected);
       if(!wanted) {
         if(existing && !vector)throw Error('Existing vector could not be preserved.');
-        if(existing) { if(!stillCurrent(row,c))return; ensureJobCurrent(j); await store.removeOwned(j.collection,[c.chunk_id],owner); }
+        if(existing) { if(!stillCurrent(row,c))return; ensureJobCurrent(j); prepareRemoval(j); await store.removeOwned(j.collection,[c.chunk_id],owner);removed(j.collection); }
       } else if(vector) {
         const expected={id:c.chunk_id,payload:{...pointPayload(chunk,{source_hash:c.source_hash},profile,j.created_at),sync_revision:row.version}};
-        if(!existing || !samePayload(expected.payload,existing.payload) || !vectorValid(existing.vector,profile.dimensions)) { if(!stillCurrent(row,c))return; ensureJobCurrent(j); await store.put(j.collection,[{...expected,vector}]); }
+        if(!existing || !samePayload(expected.payload,existing.payload) || !vectorValid(existing.vector,profile.dimensions)) { if(!stillCurrent(row,c))return; ensureJobCurrent(j); if(journal)tx(()=>rememberVectorPoints(db,j,[c.chunk_id])); await store.put(j.collection,[{...expected,vector}]); }
         const verified=(await store.get(j.collection,[c.chunk_id],true))[0];
         if(!verified || !samePayload(expected.payload,verified.payload) || !vectorValid(verified.vector,profile.dimensions))throw Error('Vector verification failed.');
       } else if(existing) throw Error('Existing vector is invalid.');
@@ -150,9 +162,13 @@ export function createApprovalSync(db, getStore, pointPayload, options = {}) {
       tx(()=>{
         const pending=sql('SELECT version FROM kb_approval_sync WHERE chunk_id=? AND owner=?').get(c.chunk_id,process.pid), fresh=current(c.chunk_id);
         if(!pending || pending.version!==row.version || !fresh || fresh.state!==c.state || fresh.revision!==row.version || fresh.batch_id!==c.batch_id)return;
-        if(wanted && vector)sql('INSERT OR REPLACE INTO kb_index_manifest(job,point,identity) VALUES(?,?,?)').run(j.id,c.chunk_id,key);
+        if(wanted && vector) {
+          sql('INSERT OR REPLACE INTO kb_index_manifest(job,point,identity) VALUES(?,?,?)').run(j.id,c.chunk_id,key);
+          if(perPoint)sql('UPDATE kb_index_manifest SET verified=1 WHERE job=? AND point=?').run(j.id,c.chunk_id);
+        }
         else if(c.state!=='APPROVED' || (j.status==='Indexed' && !vector)) sql('DELETE FROM kb_index_manifest WHERE job=? AND point=?').run(j.id,c.chunk_id);
-        if(j.status==='Indexed') sql("UPDATE kb_index_jobs SET expected=(SELECT count(*) FROM kb_index_manifest WHERE job=?),verified=(SELECT count(*) FROM kb_index_manifest WHERE job=?),uploaded=(SELECT count(*) FROM kb_index_manifest WHERE job=?) WHERE id=? AND owner IS NULL AND status='Indexed'").run(j.id,j.id,j.id,j.id);
+        if(journal)refreshIndexAccounting(db,j.id);
+        else if(j.status==='Indexed') sql("UPDATE kb_index_jobs SET expected=(SELECT count(*) FROM kb_index_manifest WHERE job=?),verified=(SELECT count(*) FROM kb_index_manifest WHERE job=?),uploaded=(SELECT count(*) FROM kb_index_manifest WHERE job=?) WHERE id=? AND owner IS NULL AND status='Indexed'").run(j.id,j.id,j.id,j.id);
         else sql("UPDATE kb_index_jobs SET expected=(SELECT count(*) FROM kb_index_manifest WHERE job=?),verified=0,uploaded=min(uploaded,(SELECT count(*) FROM kb_index_manifest WHERE job=?)) WHERE id=? AND owner IS NULL AND status<>'Indexed'").run(j.id,j.id,j.id);
       });
     }

@@ -24,6 +24,9 @@ export type IndexState = {
   }[];
 };
 export const emptyIndex: IndexState = { eligible: [], jobs: [] };
+export function lexicalAvailable(d: DocumentRecord, strategy: Strategy, batches: ChunkBatch[]) {
+  return d.processing_status === "Ready" && batches.some(b => b.document_id === d.document_id && b.strategy === strategy && b.active && b.integrity === "Passed" && b.status === "Approved");
+}
 export const indexing = (status: string) =>
   [
     "Ready for Indexing",
