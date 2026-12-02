@@ -10,7 +10,7 @@ describe("application shell", () => {
       html.indexOf('aria-label="Primary navigation"'),
       html.indexOf('id="panel-lab"'),
     );
-    expect(html).toContain(appConfig.edition);
+    expect(html).toContain(appConfig.dayLabel);
     expect(html).not.toContain("Week 4 / Day 18");
     expect(
       Array.from(
@@ -22,10 +22,9 @@ describe("application shell", () => {
     expect(primaryTabs).toContain('aria-label="Plugins"');
     expect(primaryTabs).toContain('aria-orientation="vertical"');
     const labsTabs = renderToStaticMarkup(<LabsWeekTabs value="week1" onChange={() => {}} />);
-    expect(Array.from(labsTabs.matchAll(/id="labs-week(\d)-tab"/g), match => match[1]))
-      .toEqual(["1", "2", "3", "4", "5"]);
-    for (const week of [1, 2, 3, 4, 5]) expect(labsTabs).toContain(`aria-label="Week ${week}"`);
-    expect(labsTabs.match(/aria-controls="labs-chat-panel"/g)).toHaveLength(2);
+    expect(labsTabs).toContain('id="labs-week1-tab"');
+    expect(labsTabs).toContain('aria-label="Labs week: Week 1"');
+    expect(labsTabs).toContain('aria-haspopup="menu"');
     expect(html.match(/id="labs-chat-panel"/g)).toHaveLength(1);
     expect(html).toContain("Agent Tool Lab");
     expect(html).toContain("Sessions");
@@ -35,6 +34,9 @@ describe("application shell", () => {
     expect(html).toContain("Run Mode");
     expect(html).toContain("Open Full Report");
     expect(html).toContain("Clear Results");
+    const setup = html.slice(html.lastIndexOf("<section", html.indexOf("Experiment Setup")), html.indexOf("</section>", html.indexOf("Experiment Setup")));
+    expect(setup.indexOf("Open Full Report")).toBeGreaterThan(setup.indexOf("Experiment Setup"));
+    expect(setup.indexOf("Clear Results")).toBeGreaterThan(setup.indexOf("Open Full Report"));
     expect(html).not.toContain("Experiment Studio");
   });
 

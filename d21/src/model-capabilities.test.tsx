@@ -40,8 +40,8 @@ it('uses Refresh Models metadata independently of structured output and replaces
  const features=registry.get('opencode-console')!.modelFeatures!('multimodal');
  expect(modelCapabilityRows(features)).toHaveLength(7);
  const html=renderToStaticMarkup(<ProviderModelTable ids={['multimodal','three','missing']} provider="opencode-console" selectedModel="three" view="models" registry={registry} onConfigure={()=>{}}/>);
- expect(html.indexOf('Structured output')).toBeLessThan(html.indexOf('Capabilities</th>'));
- expect(html.indexOf('Capabilities</th>')).toBeLessThan(html.indexOf('Options</th>'));
+ expect(html).not.toContain('Structured output');expect(html).not.toContain('Capabilities</th>');
+ expect(html.indexOf('Type</th>')).toBeLessThan(html.indexOf('Options</th>'));
  expect(html).toContain('+5');expect(html).toContain('Capabilities for multimodal: Video, Audio, Image, PDF, Text, Reasoning, Tools');
  expect(html).toContain('Capabilities for three: Text, Reasoning, Tools');
  expect(html).toContain('Configure model three');

@@ -1,3 +1,4 @@
+import { createQueryHistory, queryHistoryRoutes } from './knowledge-query-history.mjs';
 import { explorerRoute } from "./knowledge-explorer.mjs";
 import { RagService, conversationalAdapter, ragRoutes } from "./knowledge-rag.mjs";
 import { RetrievalService } from "./knowledge-retrieval.mjs";
@@ -6,6 +7,10 @@ import {indexRoutes} from "./knowledge-index-routes.mjs";
 import {QdrantVectorStore} from "./knowledge-vector-store.mjs";
 import {OpenAIEmbeddingProvider} from "./knowledge-embeddings.mjs";
 import {createChunkStore,chunkRoutes} from "./knowledge-chunk-store.mjs";
+import { migrateChunkApproval } from './knowledge-chunk-approval.mjs';
+import { createChunkApprovalService, chunkApprovalRoutes } from './knowledge-chunk-approval-service.mjs';
+import { createApprovalEligibility } from './knowledge-approval-retrieval.mjs';
+import { prepareApprovalMigration } from './knowledge-approval-backup.mjs';
 import { createKnowledgeDocuments, knowledgeRoutes } from "./knowledge-documents.mjs";
 import { localServer } from "../src/app-config.ts";
 import {aggregateSessionStats} from "./session-usage.ts";
@@ -51,7 +56,7 @@ import { createProviderRegistry } from '../src/provider-registry.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -293,22 +298,28 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
   const invariants = createInvariantRoutes(db, invariantStore, compatibility, commands);
   const notificationRoutes = createNotificationRoutes(db, mcpManager.visibleWatchIds, mcpManager.subscriptionIds, mcpManager.unsubscribe);
   const knowledge = createKnowledgeDocuments(db, join(dirname(databasePath), "knowledge-base", "originals"));
-  const chunkStore = createChunkStore(db,knowledge);
+  const chunkApprovals=options.chunkApprovals!==false;
+  const chunkStore = createChunkStore(db,knowledge,undefined,{chunkApprovals});
+  if(chunkApprovals) { try { migrateChunkApproval(db); } catch(error) { db.close(); throw error; } }
+  const approvalRoute=chunkApprovals ? chunkApprovalRoutes(createChunkApprovalService(db)) : null;
   const chunkRoute = chunkRoutes(chunkStore);
   const embeddingProvider=options.embeddingProvider??new OpenAIEmbeddingProvider(credentialRoutes);
   const vectorStore=options.vectorStore??QdrantVectorStore.configured;
-  const indexService=createIndexService(db,chunkStore,embeddingProvider,vectorStore);
-  const answerRoute=ragRoutes(new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore),
-    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover)));
+  const indexService=createIndexService(db,chunkStore,embeddingProvider,vectorStore,{enforceChunkApproval:chunkApprovals,approvalSync:chunkApprovals && options.approvalSync===true,approvalSyncOptions:options.approvalSyncOptions});
+  const eligibility=chunkApprovals ? createApprovalEligibility(db,indexService) : null;
+  const queryHistory=createQueryHistory(db);
+  const queryHistoryRoute=queryHistoryRoutes(queryHistory);
+  const answerRoute=ragRoutes(new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility}),
+    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory));
   const indexRoute=indexRoutes(indexService);
   const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore);
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);
   const server = createServer(async (req, res) => {
     let protect;
-    const reply = (status, body) => {
+    const reply = (status, body, options) => {
       if(protect && status>=200 && status<300)body=protect(body);
-      res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(body));
+      res.writeHead(status, { 'Content-Type': options?.contentType ?? 'application/json', 'Cache-Control': 'no-store' });
+      res.end(options?.contentType ? body : JSON.stringify(body));
     };
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "")) {
       reply(403, { error: "Host not allowed." }); return;
@@ -341,8 +352,10 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
         return;
       }
       if (await answerRoute(req,path,reply)) return;
+      if (await queryHistoryRoute(req,path,reply)) return;
       if (await vectorExplorerRoute(req,path,reply)) return;
       if (await indexRoute(req,path,reply)) return;
+      if (approvalRoute && await approvalRoute(req,path,reply)) return;
       if (await chunkRoute(req,path,reply)) return;
       if (await knowledgeRoute(req,path,reply)) return;
       if (await workerRoutes(req, path, reply)) return;
@@ -711,7 +724,19 @@ export function createSessionServer(databasePath = fileURLToPath(new URL('../dat
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // Approval-to-Qdrant synchronization remains opt-in until in-flight crash fencing is resolved.
   const args=process.argv.slice(2);let databasePath;let options={};let port=localServer.apiPort;
+  if (!args.length) {
+    const productionPath=fileURLToPath(new URL('../data/sessions.sqlite',import.meta.url));
+    if(existsSync(productionPath)) {
+      const current=new DatabaseSync(productionPath,{readOnly:true});let needsMigration;
+      try {
+        const table=current.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_chunk_approval'").get();
+        needsMigration=!table || !current.prepare('PRAGMA table_info(knowledge_chunk_approval)').all().some(c=>c.name==='explicit');
+      } finally { current.close(); }
+      if(needsMigration){const result=await prepareApprovalMigration(productionPath,join(dirname(productionPath),'backups'));console.log('Approval migration preflight passed; backup: '+result.backupPath);}
+    }
+  }
   if(args.length){
     if(![3,5].includes(args.length) || args[0]!=='--topic-mock' || args[1]!=='--db' || !args[2] || (args.length===5 && args[3]!=='--port'))throw new Error('Usage: node server/sessions.mjs [--topic-mock --db <temporary database path> [--port <port>]]');
     if(args.length===5){port=Number(args[4]);if(!Number.isSafeInteger(port) || port<0 || port>65535)throw new Error('Invalid backend port.');}

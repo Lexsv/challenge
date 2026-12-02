@@ -152,3 +152,15 @@ it.each<[SavedCredentialStatus, boolean]>([
     expect(positions).toEqual([...positions].sort((a,b)=>a-b));
   } finally { snapshot.mockRestore(); }
 });
+it('uses the same unique model identities for Models and Pricing with explicit types only in Models',()=>{
+ const registry=createProviderRegistry(),ids=['gpt-5.6-terra','text-embedding-3-small','gpt-5.6-terra'];
+ const render=(view:'models'|'pricing')=>renderToStaticMarkup(<ThemeProvider theme={theme}><ProviderModelTable ids={ids} provider="openai" selectedModel="gpt-5.6-terra" view={view} registry={registry} onConfigure={()=>{}}/></ThemeProvider>);
+ const models=render('models'),pricing=render('pricing');
+ for(const html of [models,pricing]){const rows=Array.from(html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs),([,row])=>row).slice(1);expect(rows).toHaveLength(2);expect(rows.filter(r=>r.includes('gpt-5.6-terra'))).toHaveLength(1);expect(rows.filter(r=>r.includes('text-embedding-3-small'))).toHaveLength(1);}
+ expect(models).toContain('>Type<');expect(models).toContain('>Conversational<');expect(models).toContain('>Embedding<');expect(models).not.toContain('>Structured output<');
+ expect(pricing).not.toContain('>Type<');expect(pricing).not.toContain('>Conversational<');expect(pricing).not.toContain('>Embedding<');
+});
+it('does not draw misleading pricing bars for unavailable rates',()=>{
+ const html=renderToStaticMarkup(<ProviderModelTable ids={['unknown-model']} provider="openai" selectedModel="" view="pricing" registry={createProviderRegistry()} onConfigure={()=>{}}/>);
+ expect(html.match(/Unavailable/g)?.length).toBe(3);expect(html).not.toContain('role="progressbar"');expect(html).toContain('Pricing source for unknown-model');
+});

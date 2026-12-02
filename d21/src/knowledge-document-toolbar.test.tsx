@@ -35,6 +35,10 @@ describe("document toolbar", () => {
     expect(html).not.toContain("Add Documents");
     expect(html).not.toContain("Documents (1)");
   });
+  it("shows All Documents as the actual Statistics selector value", () => {
+    const html = renderToStaticMarkup(<DocumentToolbar docs={documents} id="all" select={noop} showAllValue />);
+    expect(html).toContain('value="All Documents"');
+  });
   it("renders the missing-chunks action only when supplied", () => {
     const toolbar = (action?: React.ReactNode) =>
       renderToStaticMarkup(

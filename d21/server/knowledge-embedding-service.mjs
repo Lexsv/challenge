@@ -86,6 +86,7 @@ export async function embedQuestion(provider, profile, question, stats) {
   try {
     const result = await provider.embedOne(profile, question);
     stats.embeddingTokens = result.tokens ?? null;
+    stats.embeddingTokenSource = result.tokens == null ? null : 'provider-reported';
     if (result.model !== profile.model || result.vectors.length !== 1 || !vectorValid(result.vectors[0],profile.dimensions))
       throw new DocumentProblem("Question embedding does not match the index.",502);
     return result.vectors[0];

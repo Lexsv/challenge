@@ -20,6 +20,8 @@ import {
 } from "../src/knowledge-chunk-config.ts";
 import { ingestionConfig } from "../src/knowledge-ingestion.ts";
 import { normalizeDocument } from "./knowledge-extraction.mjs";
+import { migrateChunkApproval } from './knowledge-chunk-approval.mjs';
+import { createChunkApprovalService } from './knowledge-chunk-approval-service.mjs';
 import { compareBatches } from "../src/knowledge-comparison-data.ts";
 const source = (text, type = "Text", name = "sample.txt") => ({
   document_id: "fixture",
@@ -37,14 +39,14 @@ const run = (doc, strategy, settings = {}) =>
     batch_id: "test",
     created_at: "2026-01-01T00:00:00Z",
   });
-async function fixture(t, runner) {
+async function fixture(t, runner, chunkOptions = {}) {
   const dir = await mkdtemp(join(tmpdir(), "day21-chunk-test-"));
   const path = join(dir, "kb.sqlite");
   let db, documents, batches;
   function open() {
     db = new DatabaseSync(path);
     documents = createKnowledgeDocuments(db, join(dir, "originals"));
-    batches = createChunkStore(db, documents, runner);
+    batches = createChunkStore(db, documents, runner, chunkOptions);
   }
   async function close() {
     await batches.close();
@@ -81,6 +83,26 @@ async function fixture(t, runner) {
     },
   };
 }
+test('isolated coordinated legacy approval preserves explicit chunk choices and fences indexing',async t=>{
+  const f=await fixture(t,undefined,{chunkApprovals:true});migrateChunkApproval(f.db);
+  const doc=await f.add('synthetic.txt','Synthetic content. '.repeat(180));
+  const batch=f.store.generate(doc,'Fixed Size',defaults['Fixed Size']).batch_id;await f.store.idle();
+  const rows=f.store.read(batch).chunks;assert(rows.length>=3);
+  const scope={document_id:doc,batch_id:batch,strategy:'Fixed Size'},approval=createChunkApprovalService(f.db);
+  approval.update({...scope,chunk_id:rows[0].chunk_id,state:'EXCLUDED'});
+  approval.update({...scope,chunk_id:rows[1].chunk_id,state:'PENDING_APPROVAL'});
+  f.store.approve(batch);
+  assert.equal(approval.read({...scope,chunk_id:rows[0].chunk_id}).state,'EXCLUDED');
+  assert.equal(approval.read({...scope,chunk_id:rows[1].chunk_id}).state,'PENDING_APPROVAL');
+  assert.equal(approval.read({...scope,chunk_id:rows[2].chunk_id}).state,'APPROVED');
+  const indexed=f.store.approvedBatch(batch).chunks.map(c=>c.chunk_id);
+  assert(!indexed.includes(rows[0].chunk_id));assert(!indexed.includes(rows[1].chunk_id));assert(indexed.includes(rows[2].chunk_id));
+  f.db.exec('CREATE TABLE kb_index_jobs(id TEXT PRIMARY KEY,batch_id TEXT,owner INTEGER)');
+  f.db.prepare('INSERT INTO kb_index_jobs VALUES(?,?,?)').run('job',batch,process.pid);
+  assert.throws(()=>approval.update({...scope,chunk_id:rows[2].chunk_id,state:'EXCLUDED'}),/Indexing is in progress/);
+  await f.reopen();const reopened=createChunkApprovalService(f.db);
+  assert.equal(reopened.read({...scope,chunk_id:rows[0].chunk_id}).state,'EXCLUDED');
+});
 test("exact fixed windows, Unicode offsets, coverage, defaults and settings", async () => {
   const doc = source("🌿é日本".repeat(250));
   for (const strategy of strategies) {
@@ -421,6 +443,45 @@ test("chunk HTTP routes enforce local access, method, readiness and real persist
   );
 });
 
+test('isolated coordinated backend migrates and exposes scoped approval only with safeguards enabled',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'day21-coordinated-')),path=join(dir,'sessions.sqlite');
+  const points=new Map(),vec=()=>Array(1536).fill(.01);let embeddingCalls=0,llmCalls=0,lastPayload;
+  const provider={revision:1,verify:async p=>({...p,actualTokens:0}),embedBatch:async(p,inputs)=>{embeddingCalls++;return {model:p.model,vectors:inputs.map(vec),tokens:1,durationMs:1}},embedOne:async p=>({model:p.model,vectors:[vec()],tokens:1})};
+  const store={collection:async()=>({}),get:async(n,ids)=>ids.map(id=>points.get(n+id)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(n+p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(n+p.id).payload,p.payload)),search:async(n,v,batches,limit,threshold,docs)=>[...points.entries()].filter(([key,p])=>key.startsWith(n)&&batches.includes(p.payload.batch_id)&&docs.includes(p.payload.document_id)).slice(0,limit).map(([,p])=>({id:p.id,score:.8}))};
+  const opts={chunkApprovals:true,embeddingProvider:provider,vectorStore:()=>store,credentialStore:{status:async()=>true,read:async()=> 'fixture-only',save:async()=>{},forget:async()=>{}},fetcher:async(_url,init)=>{llmCalls++;lastPayload=JSON.parse(init.body);return new Response(JSON.stringify({model:'gpt-5.6-luna',output:[{type:'message',content:[{type:'output_text',text:'Synthetic answer [S1]'}]}]}),{status:200});}};
+  let app=createSessionServer(path,opts);async function open(){app.listen(0,'127.0.0.1');await once(app,'listening');return 'http://127.0.0.1:'+app.address().port;}
+  async function close(){const done=once(app,'close');app.close();await done;}
+  t.after(async()=>{if(app.listening)await close();await rm(dir,{recursive:true,force:true});});
+  let base=await open();const h={'X-Day18-UI':'knowledge'};
+  const get=async(path,options={})=>fetch(base+path,{...options,headers:{...h,...options.headers}});
+  const post=(path,data)=>get(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+  const doc=await (await get(ingestionConfig.route,{method:'POST',headers:{'content-type':'application/octet-stream','x-document-name':'fixture.txt'},body:'Synthetic text. '.repeat(120)})).json();
+  for(let i=0;i<300;i++){if((await (await get(ingestionConfig.route+'/'+doc.document_id)).json()).processing_status==='Ready')break;await new Promise(r=>setTimeout(r,10));}
+  const batch=await (await post(chunkRoute,{document_id:doc.document_id,strategy:'Fixed Size',settings:defaults['Fixed Size']})).json();
+  for(let i=0;i<300;i++){if((await (await get(chunkRoute)).json()).some(x=>x.batch_id===batch.batch_id&&x.active))break;await new Promise(r=>setTimeout(r,10));}
+  const scope={document_id:doc.document_id,batch_id:batch.batch_id,strategy:'Fixed Size'},route='/api/knowledge/chunk-approval/';
+  let list=await (await post(route+'list',scope)).json();assert(list.length>2);assert(list.every(x=>x.state==='PENDING_APPROVAL'));
+  assert.equal((await post(route+'update',{...scope,chunk_id:list[0].chunk_id,state:'EXCLUDED'})).status,200);
+  assert.equal((await post(chunkRoute+'/'+batch.batch_id+'/approve',{})).status,200);
+  list=await (await post(route+'list',scope)).json();assert.equal(list[0].state,'EXCLUDED');assert(list.slice(1).every(x=>x.state==='APPROVED'));
+  assert.equal(embeddingCalls,0);assert.equal(points.size,0);
+  const model='text-embedding-3-small';assert.equal((await post('/api/knowledge/index/verify',{model,confirm:true})).status,200);
+  const quote=await (await post('/api/knowledge/index/quote',{model,strategy:'Fixed Size',batches:[batch.batch_id]})).json();
+  assert.equal(quote.total,list.length-1);assert.equal((await post('/api/knowledge/index/confirm',{ticket:quote.ticket,confirm:true})).status,202);
+  for(let i=0;i<300;i++){const state=await (await get('/api/knowledge/index')).json();if(state.jobs.some(j=>j.batch_id===batch.batch_id&&j.status==='Indexed'))break;await new Promise(r=>setTimeout(r,10));}
+  const q={question:'Synthetic?',enabled:true,strategy:'Fixed Size',topK:1,threshold:null,provider:'openai',model:'gpt-5.6-luna'};
+  const response=await post('/api/knowledge/answer',q),answer=await response.json();assert.equal(response.status,200);assert.equal(llmCalls,1);assert.notEqual(answer.sources[0].chunk_id,list[0].chunk_id);assert(JSON.stringify(lastPayload).includes('Synthetic text'));
+  const physical=points.size;assert.equal((await post(route+'update',{...scope,chunk_id:list[1].chunk_id,state:'EXCLUDED'})).status,200);
+  const explorer=await get('/api/knowledge/explorer');assert.equal(explorer.status,200);assert.equal((await explorer.json()).points.length,list.length-2);assert.equal(points.size,physical);
+  await close();app=createSessionServer(path,opts);base=await open();
+  assert.equal((await (await post(route+'read',{...scope,chunk_id:list[0].chunk_id})).json()).state,'EXCLUDED');
+  const again=await post('/api/knowledge/answer',q);assert.equal(again.status,200);assert.equal(llmCalls,2);
+  assert.equal((await post(route+'bulk',{...scope,state:'EXCLUDED'})).status,200);
+  const status=await (await get('/api/knowledge/index')).json();assert(!status.eligible.some(x=>x.batch_id===batch.batch_id));
+  const empty=await (await post('/api/knowledge/answer',q)).json();assert.equal(empty.insufficient,true);assert.equal(llmCalls,2);
+  const noPoints=await (await get('/api/knowledge/explorer')).json();assert.equal(noPoints.points.length,0);assert.equal(points.size,physical);
+});
+
 test("a newly ingested document becomes searchable independently after each verified index in the same running services", async t=>{
   const {createIndexService}=await import("./knowledge-index.mjs");
   const {RetrievalService}=await import("./knowledge-retrieval.mjs");
@@ -451,4 +512,102 @@ test("a newly ingested document becomes searchable independently after each veri
     assert.equal(index.activeBatches().some(a=>a.batch_id===b.batch_id),true);
   }
   await index.close();
+});
+
+test('regeneration uses changed settings, atomically replaces only the selected batch and stays pending across restart', async t => {
+ const f=await fixture(t), text='Retail policy sentence. '.repeat(100);
+ const a=await f.add('one.txt',text), b=await f.add('two.txt',text+'independent');
+ const initial={...defaults['Fixed Size'],size:500,overlap:50};
+ const first=f.store.generate(a,'Fixed Size',initial).batch_id;
+ const other=f.store.generate(a,'Structure-based',{...defaults['Structure-based'],size:400,overlap:20}).batch_id;
+ const independent=f.store.generate(b,'Fixed Size',initial).batch_id;
+ await f.store.idle();f.store.approve(first);
+ const old=f.store.read(first).chunks;
+ const updated={...initial,size:300,overlap:20};
+ const next=f.store.generate(a,'Fixed Size',updated).batch_id;
+ await f.store.idle();
+ const batch=f.store.list().find(x=>x.batch_id===next), replacement=f.store.read(next).chunks;
+ assert.equal(batch.settings.size,300);assert.equal(batch.settings.overlap,20);assert.equal(batch.status,'Pending Approval');
+ assert.equal(old.length,6);assert.equal(replacement.length,9);
+ assert.ok(replacement.length>old.length);assert.ok(replacement.every(c=>!old.some(x=>x.chunk_id===c.chunk_id)));
+ assert.ok(replacement.slice(1).every(c=>c.actual_overlap===20));assert.ok(replacement.every(c=>c.content_hash===sha(c.text)));
+ assert.equal(f.db.prepare('SELECT count(*) n FROM knowledge_chunks WHERE batch_id=?').get(first).n,0);
+ assert.equal(f.store.read(other).chunks.length>0,true);assert.equal(f.store.read(independent).chunks.length>0,true);
+ await f.reopen();assert.equal(f.store.list().find(x=>x.batch_id===next).status,'Pending Approval');assert.equal(f.store.read(next).chunks.length,replacement.length);
+});
+
+test('replaced chunks are fenced from retrieval and regeneration makes no embedding calls', async t => {
+ const {createIndexService}=await import('./knowledge-index.mjs');
+ const {RetrievalService}=await import('./knowledge-retrieval.mjs');
+ const {defaultEmbeddingModel:model}=await import('../src/embedding-config.ts');
+ const f=await fixture(t),points=new Map();let calls=0;
+ const provider={revision:1,verify:async()=>({model}),embedBatch:async(p,inputs)=>{calls++;return {vectors:inputs.map(()=>Array(1536).fill(.01)),tokens:inputs.length,durationMs:1}},embedOne:async()=>({vectors:[Array(1536).fill(.01)],tokens:1,model})};
+ const store={collection:async()=>{},get:async(n,ids)=>ids.map(id=>points.get(id)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(p.id).payload,p.payload)),search:async(n,v,bs)=>[...points.values()].filter(p=>bs.includes(p.payload.batch_id)).map(p=>({id:p.id,score:.7}))};
+ const index=createIndexService(f.db,f.store,provider,()=>store),retrieval=new RetrievalService(index,provider,()=>store);
+ const doc=await f.add('isolated.txt','retail policy. '.repeat(80)),cfg={...defaults['Fixed Size'],size:500,overlap:50};
+ const old=f.store.generate(doc,'Fixed Size',cfg).batch_id;await f.store.idle();f.store.approve(old);await index.verify(model);
+ const q=await index.quote('Fixed Size',[old],model);index.confirm(q.ticket);await index.idle();const callsBefore=calls;
+ const newer=f.store.generate(doc,'Fixed Size',{...cfg,size:300,overlap:20}).batch_id;await f.store.idle();
+ assert.equal(calls,callsBefore);assert.equal(f.store.list().find(x=>x.batch_id===newer).status,'Pending Approval');
+ assert.equal(index.activeBatches().length,0);
+ assert.deepEqual(await retrieval.retrieve({question:'policy?',strategy:'Fixed Size',topK:5,threshold:null},{}),[]);
+ await index.close();
+});
+
+test('regeneration cleanup persists on Qdrant failure, recovers after restart and preserves shared embeddings', async t=>{
+ const {createIndexService}=await import('./knowledge-index.mjs');
+ const {identity}=await import('./knowledge-embedding-service.mjs');
+ const {selectModel}=await import('./knowledge-embeddings.mjs');
+ const {defaultEmbeddingModel:model}=await import('../src/embedding-config.ts');
+ const f=await fixture(t),points=new Map(),vec=()=>Array(1536).fill(.01);let calls=0,fail=true;
+ const provider={revision:1,verify:async()=>({model}),embedBatch:async(p,inputs)=>{calls++;return {vectors:inputs.map(vec),tokens:inputs.length,durationMs:1}}};
+ const store={collection:async()=>{},get:async(n,ids)=>ids.map(id=>points.get(n+id)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(n+p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(n+p.id).payload,p.payload)),removeOwned:async(n,ids,owner)=>{if(fail)throw Error('offline');for(const id of ids){const p=points.get(n+id);if(p){assert.equal(p.payload.batch_id,owner.batch_id);points.delete(n+id)}}}};
+ let index=createIndexService(f.db,f.store,provider,()=>store);await index.idle();
+ const cfg={...defaults['Fixed Size'],size:500,overlap:0},a=await f.add('a.txt','a'.repeat(500)+'b'.repeat(500)),b=await f.add('b.txt','a'.repeat(500));
+ const first=f.store.generate(a,'Fixed Size',cfg).batch_id,other=f.store.generate(b,'Fixed Size',cfg).batch_id;await f.store.idle();f.store.approve(first);f.store.approve(other);await index.verify(model);
+ for(const id of [first,other]){const q=await index.quote('Fixed Size',[id],model);index.confirm(q.ticket);await index.idle();}
+ const old=f.store.read(first).chunks,otherChunks=f.store.read(other).chunks,profile=selectModel(model),shared=identity(profile,old[0].content_hash),unshared=identity(profile,old[1].content_hash),before=calls;
+ t.diagnostic(JSON.stringify({phase:'before',batch:first,parameters:{size:500,overlap:0},chunkIds:old.map(c=>c.chunk_id),pointIds:old.map(c=>c.chunk_id),sharedHash:old[0].content_hash,unsharedHash:old[1].content_hash,otherBatch:other}));
+ assert.ok(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(shared));
+ const replacement=f.store.generate(a,'Fixed Size',{...cfg,size:300,overlap:20}).batch_id;await f.store.idle();
+ let batch=f.store.list().find(x=>x.batch_id===replacement);assert.equal(batch.status,'Pending Approval');assert.match(batch.error,/cleanup pending/i);assert.throws(()=>f.store.approve(replacement));assert.throws(()=>f.store.generate(a,'Fixed Size',cfg),/cleanup is pending/);assert.equal(calls,before);
+ assert.equal(f.db.prepare('SELECT count(*) n FROM kb_regeneration_cleanup').get().n,1);assert.equal(index.activeBatches().some(x=>x.batch_id===first),false);
+ await index.close();await f.reopen();fail=false;index=createIndexService(f.db,f.store,provider,()=>store);await index.idle();
+ batch=f.store.list().find(x=>x.batch_id===replacement);assert.equal(batch.error,null);assert.equal(batch.status,'Pending Approval');assert.equal(f.db.prepare('SELECT count(*) n FROM kb_regeneration_cleanup').get().n,0);
+ assert.ok(old.every(c=>![...points.values()].some(p=>p.id===c.chunk_id)));assert.ok(otherChunks.every(c=>[...points.values()].some(p=>p.id===c.chunk_id)));
+ assert.ok(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(shared));assert.equal(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(unshared),undefined);assert.equal(calls,before);
+ t.diagnostic(JSON.stringify({phase:'after',batch:replacement,parameters:{size:300,overlap:20},chunkIds:f.store.read(replacement).chunks.map(c=>c.chunk_id),oldPointCount:old.filter(c=>[...points.values()].some(p=>p.id===c.chunk_id)).length,otherPointCount:otherChunks.filter(c=>[...points.values()].some(p=>p.id===c.chunk_id)).length,sharedCached:true,unsharedCached:false,providerCalls:calls,status:batch.status}));
+ const immediate=f.store.generate(b,'Fixed Size',{...cfg,size:300,overlap:20}).batch_id;await f.store.idle();
+ assert.equal(f.store.list().find(x=>x.batch_id===immediate).error,null);assert.ok(otherChunks.every(c=>![...points.values()].some(p=>p.id===c.chunk_id)));assert.equal(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(shared),undefined);assert.equal(calls,before);
+ await index.cleanup();await index.close();
+});
+
+test('regeneration removes unindexed single-chunk cache entries while preserving shared content', async t=>{
+ const {createIndexService}=await import('./knowledge-index.mjs');
+ const {identity}=await import('./knowledge-embedding-service.mjs');
+ const {selectModel}=await import('./knowledge-embeddings.mjs');
+ const {defaultEmbeddingModel:model}=await import('../src/embedding-config.ts');
+ const f=await fixture(t),provider={revision:1,embedBatch:async(p,inputs)=>({model:p.model,vectors:inputs.map(()=>Array(p.dimensions).fill(.01)),tokens:1})};
+ const remote={collection:async()=>{},get:async()=>[]};
+ const index=createIndexService(f.db,f.store,provider,()=>remote);
+ const cfg={...defaults['Fixed Size'],size:500,overlap:0};
+ const a=await f.add('single-a.txt','a'.repeat(500)+'b'.repeat(500)),b=await f.add('single-b.txt','a'.repeat(500));
+ const first=f.store.generate(a,'Fixed Size',cfg).batch_id;f.store.generate(b,'Fixed Size',cfg);await f.store.idle();
+ const chunks=f.store.read(first).chunks;
+ for(const c of chunks)await index.generateEmbedding(first,c.chunk_id,model);
+ const shared=identity(selectModel(model),chunks[0].content_hash),unique=identity(selectModel(model),chunks[1].content_hash);
+ f.store.generate(a,'Fixed Size',{...cfg,size:300,overlap:20});await f.store.idle();
+ assert.ok(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(shared));
+ assert.equal(f.db.prepare('SELECT 1 FROM kb_embedding_cache WHERE identity=?').get(unique),undefined);
+ assert.equal(f.db.prepare('SELECT count(*) n FROM kb_retired_cache_hash').get().n,0);
+ await index.close();
+});
+test('regeneration during an embedding batch rejects the in-flight stale result',async t=>{
+ const {createIndexService}=await import('./knowledge-index.mjs');const {defaultEmbeddingModel:model}=await import('../src/embedding-config.ts');
+ const f=await fixture(t);let release,requests=0;const provider={revision:1,embedBatch:async(p,inputs)=>{requests++;await new Promise(r=>{release=r});return {model:p.model,vectors:inputs.map(()=>Array(p.dimensions).fill(.01)),tokens:1}}};
+ const remote={collection:async()=>{},get:async()=>[]};const index=createIndexService(f.db,f.store,provider,()=>remote);
+ const doc=await f.add('stale-batch.txt','synthetic sentence. '.repeat(40)),cfg={...defaults['Fixed Size'],size:500,overlap:50};const old=f.store.generate(doc,'Fixed Size',cfg).batch_id;await f.store.idle();
+ index.startEmbeddingBatch(old,model);while(!release)await new Promise(r=>setTimeout(r,1));const next=f.store.generate(doc,'Fixed Size',{...cfg,size:300,overlap:20}).batch_id;await f.store.idle();release();
+ let status;for(let n=0;n<200;n++){status=index.embeddingBatchStatus(old,model);if(status.status!=='Running')break;await new Promise(r=>setTimeout(r,5))}
+ assert.equal(status.status,'Partial');assert.ok(status.failed>0);assert.equal(f.db.prepare('SELECT count(*) n FROM kb_embedding_cache').get().n,0);assert.equal(f.store.list().find(b=>b.batch_id===next).status,'Pending Approval');assert.equal(requests,1);await index.close();
 });

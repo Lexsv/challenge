@@ -1,16 +1,16 @@
 // Challenge weeks contain five project days. Lab identifiers are historical workspaces.
 const day = 21;
 const week = Math.ceil(day / 5);
-const name = "AI Engineering Challenge";
+const name = "RAG Knowledge Base Laboratory";
 export const weekLabel = (number: number) => `Week ${number}`;
-const edition = `${weekLabel(week)} · Day ${day}`;
+const dayLabel = "Day 21–22";
 
 export const appConfig = Object.freeze({
   day,
   week,
   name,
-  edition,
-  displayTitle: `${name} — ${edition}`,
+  dayLabel,
+  displayTitle: `${dayLabel} — ${name}`,
   id: `day${day}`,
 });
 

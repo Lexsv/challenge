@@ -134,6 +134,7 @@ export function AnswerContent({
                   {result.answer}
                 </Typography>
               )}
+              {result.historyWarning && <Alert severity="warning">{result.historyWarning}</Alert>}
               {result.stats && <Statistics s={result.stats} />}
             </>
           ) : (
@@ -303,15 +304,15 @@ export function KnowledgeAnswer({
         display: "grid",
         gridTemplateColumns: {
           xs: "1fr",
-          md: "minmax(0,.85fr) minmax(0,1.15fr)",
+          md: "minmax(270px,.5fr) minmax(0,1.5fr)",
         },
         gap: 2,
         alignItems: "start",
       }}
     >
-      <Stack spacing={2}>
+      <Stack spacing={1}>
         <KnowledgeCard title="Question" icon={<ChatBubbleOutline />}>
-          <Stack spacing={1.5}>
+          <Stack spacing={1}>
             <TextField
               disabled={busy}
               multiline
@@ -371,14 +372,14 @@ export function KnowledgeAnswer({
           </Stack>
         </KnowledgeCard>
         <KnowledgeCard title="Model Settings" icon={<TuneOutlined />}>
-          <Stack spacing={1.5}>
+          <Stack spacing={1}>
             {!endpointSupported && (
               <Alert severity="warning">
                 The saved conversational connection requires the provider’s
                 standard endpoint.
               </Alert>
             )}
-            <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
+            <Stack direction="column" gap={1}>
               <TextField
                 select
                 fullWidth
@@ -425,7 +426,7 @@ export function KnowledgeAnswer({
           </Stack>
         </KnowledgeCard>
         <KnowledgeCard title="Retrieval Settings" icon={<TuneOutlined />}>
-          <Stack spacing={1.5}>
+          <Stack spacing={1}>
             <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
               <StrategyField
                 label="Index"

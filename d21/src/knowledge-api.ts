@@ -21,6 +21,7 @@ export function chunkRequest<T>(
   });
 }
 export function indexRequest<T>(suffix="",body?:object,signal?:AbortSignal){return apiRequest<T>(indexRoute+suffix,{method:body?"POST":"GET",body:body?JSON.stringify(body):undefined,signal});}
+export function approvalRequest<T>(action:string,body:object,signal?:AbortSignal){return apiRequest<T>("/api/knowledge/chunk-approval/"+action,{method:"POST",body:JSON.stringify(body),signal});}
 async function apiRequest<T>(url: string, options: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...options,

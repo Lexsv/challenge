@@ -40,7 +40,7 @@ export class MacKeychainStore {
 
 // Internal transport; its result contains only sanitized response data or errors.
 export function createSavedProviderTransport(store = new MacKeychainStore(), fetcher = fetch, waitForPending = async () => {}, clock = serverClock) {
-  return async (provider, value, isCurrent = () => true, signal) => {
+  return async (provider, value, isCurrent = () => true, signal, dispatchGuard) => {
     if (typeof provider !== 'string' || !Object.hasOwn(endpoints, provider)) return { status: 404, body: { error: 'Unsupported saved-key provider.' } };
     try {
       await waitForPending(provider);
@@ -56,7 +56,9 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
       const payload = provider === 'openai'
         ? { ...extra, model: value.model, store: false, input: value.input, ...(value.reasoning && typeof value.reasoning === 'object' ? {reasoning:value.reasoning} : {}), ...(typeof value.instructions === 'string' ? {instructions:value.instructions} : {}), ...(value.text && typeof value.text === 'object' ? {text:value.text} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_output_tokens) && value.max_output_tokens > 0 ? { max_output_tokens: value.max_output_tokens } : {}) }
         : { ...extra, model: value.model, messages: value.messages, ...(value.response_format && typeof value.response_format === 'object' ? {response_format:value.response_format} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_completion_tokens) && value.max_completion_tokens > 0 ? { max_completion_tokens: value.max_completion_tokens } : {}) };
-      const response = await fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:JSON.stringify(withServerTime(payload, clock())) });
+      const requestBody=JSON.stringify(withServerTime(payload, clock()));
+      const dispatch=()=>fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
+      const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
       if (!response.ok) { const data = await response.json().catch(() => null); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data)} }; }
       const serialized=JSON.stringify(await response.json());
       return {status:200,body:JSON.parse(serialized.split(JSON.stringify(key).slice(1,-1)).join('[redacted]'))};

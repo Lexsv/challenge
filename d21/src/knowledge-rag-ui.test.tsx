@@ -7,6 +7,7 @@ it("shows retrieval settings with structured retrieval selected and no generated
     <KnowledgeAnswer
       registry={createProviderRegistry()}
       defaultModel="gpt-5.6-luna"
+
     />,
   );
   for (const s of [

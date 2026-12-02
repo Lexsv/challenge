@@ -23,9 +23,11 @@ type Row = { label: string; values: (number | null)[] };
 export function ComparisonChart({
   title,
   rows,
+  compact = false,
 }: {
   title: string;
   rows: Row[];
+  compact?: boolean;
 }) {
   const maximum = Math.max(
     1,
@@ -36,12 +38,12 @@ export function ComparisonChart({
       component="figure"
       aria-label={title}
       variant="outlined"
-      sx={{ m: 0, p: 2.5, minWidth: 0 }}
+      sx={{ m: 0, p: compact ? 1.5 : 2.5, minWidth: 0 }}
     >
-      <Typography component="figcaption" variant="h6" mb={2}>
+      <Typography component="figcaption" variant="h6" mb={compact ? 0.5 : 2}>
         {title}
       </Typography>
-      <Stack spacing={1.4}>
+      <Stack spacing={compact ? 0.3 : 1.4}>
         {rows.map((row) => (
           <Box key={row.label}>
             <Typography variant="caption" color="text.secondary">

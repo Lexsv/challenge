@@ -32,6 +32,7 @@ describe("Knowledge Base ingestion workspace and isolated Phase 2 fixtures", () 
     );
     for (const tab of ["Answer", "Chunks", "Statistics"])
       expect(html).toContain('id="kb-tab-' + tab + '"');
+    expect(html).toContain("Q&amp;A");
     expect(html).not.toContain("Add Documents");
     expect(html).not.toContain("Northline Retail");
   });

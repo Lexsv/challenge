@@ -240,7 +240,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     ? selectedCustom.models[0]?.id ?? ""
     : selectedId === "openai" ? model : savedModels[selectedId] ?? "";
   const modelIds = selectedBuiltin ? (selectedId === "openai" ? [...new Set([...(registry.get("openai")?.catalog()??[]),...(registry.get("openai")?.embeddingCatalog?.()??[])])] : registry.modelOptionsFor(selectedId)) : selectedCustom?.models.map((entry) => entry.id) ?? [];
-  const supportedModelIds = modelIds.filter(id => registry.modelKinds(selectedId, id).length);
+  const supportedModelIds = [...new Set(modelIds.filter(id => registry.modelKinds(selectedId, id).length))];
   const openSelected = (requestedModel?: string) => {
     if (selectedBuiltin) openBuiltin(selectedBuiltin.id, requestedModel);
     else if (selectedCustom) openCustom(selectedCustom, requestedModel);
@@ -395,7 +395,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
                 templates={templates}
                 onSave={saveParameterTemplate}
               />
-            ) : <ProviderModelTable ids={view === "models" ? supportedModelIds : modelIds} provider={selectedId} selectedModel={selectedModel} view={view} registry={registry} onConfigure={openSelected} />}
+            ) : <ProviderModelTable ids={view === "models" || view === "pricing" ? supportedModelIds : modelIds} provider={selectedId} selectedModel={selectedModel} view={view} registry={registry} onConfigure={openSelected} />}
           </Box>
         </Paper>}
       </Stack>

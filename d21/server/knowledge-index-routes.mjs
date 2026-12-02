@@ -33,6 +33,26 @@ export function indexRoutes(service) {
           case "/estimate":
             r = service.plan(b.strategy, b.batches, b.model);
             break;
+          case "/inspect-embedding":
+            r = service.inspectEmbedding(b.batch, b.chunk, b.model);
+            break;
+          case "/inspect-embeddings":
+            r = await service.inspectEmbeddings(b.batch, b.chunks, b.model, b.includeVector === true);
+            break;
+          case "/generate-embedding":
+            if (b.confirm !== true) throw new DocumentProblem("Explicit embedding generation confirmation required.", 400);
+            r = await service.generateEmbedding(b.batch, b.chunk, b.model);
+            break;
+          case "/batch-embedding-plan":
+            r = await service.batchPlan(b.batch, b.model);
+            break;
+          case "/batch-embedding-status":
+            r = { job: service.embeddingBatchStatus(b.batch, b.model) };
+            break;
+          case "/batch-embedding-start":
+            if (b.confirm !== true) throw new DocumentProblem("Explicit batch embedding confirmation required.", 400);
+            r = service.startEmbeddingBatch(b.batch, b.model, b.retryJob);
+            break;
           case "/quote":
             r = await service.quote(b.strategy, b.batches, b.model);
             break;
@@ -43,6 +63,11 @@ export function indexRoutes(service) {
             break;
           case "/reconcile":
             r = await service.reconcile();
+            break;
+          case "/sync-reconcile":
+            if (b.confirm !== true) throw new DocumentProblem("Explicit synchronization confirmation required.", 400);
+            if (!service.queueApprovalReconciliation) throw new DocumentProblem("Approval synchronization is unavailable.", 503);
+            r = service.queueApprovalReconciliation();
             break;
           case "/cleanup":
             if (b.confirm !== true)

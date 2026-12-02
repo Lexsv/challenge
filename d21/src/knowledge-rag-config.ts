@@ -55,6 +55,7 @@ export interface RagStats {
   totalCost: number | null;
 }
 export interface RagResult {
+  historyWarning?: string;
   answer?: string;
   error?: string;
   insufficient?: boolean;

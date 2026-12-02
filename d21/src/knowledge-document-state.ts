@@ -5,6 +5,7 @@ import {
 } from "./knowledge-chunk-config";
 import type { DocumentRecord } from "./knowledge-ingestion";
 export type IndexState = {
+  sync?: { pending: number; failed: number | null; synchronized?: boolean; last_reconciled_at?: number | null };
   eligible: { document_id: string; batch_id: string; strategy: Strategy }[];
   jobs: {
     document_id: string;
@@ -13,6 +14,13 @@ export type IndexState = {
     status: string;
     indexed_at: string | null;
     error: string | null;
+    model?: string;
+    verified?: number;
+    collection?: string;
+    dimensions?: number;
+    tokens?: number | null;
+    cost?: number | null;
+    duration_ms?: number | null;
   }[];
 };
 export const emptyIndex: IndexState = { eligible: [], jobs: [] };

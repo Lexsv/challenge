@@ -174,13 +174,17 @@ export function IndexPanel({
   docIds,
   strategy,
   comparison,
+  selectedModel,
+  onModelChange,
 }: {
   batches: ChunkBatch[];
   docIds: string[];
   strategy: Strategy;
   comparison: boolean;
+  selectedModel?: EmbeddingModel;
+  onModelChange?: (model: EmbeddingModel) => void;
 }) {
-  const [model, setModel] = useState<EmbeddingModel>(defaultEmbeddingModel),
+  const [localModel, setLocalModel] = useState<EmbeddingModel>(defaultEmbeddingModel),
     [models, setModels] = useState<string[]>(),
     [state, setState] = useState<Snapshot>({ jobs: [], checks: {} }),
     [estimate, setEstimate] = useState<Quote>(),
@@ -189,6 +193,8 @@ export function IndexPanel({
     [connection, setConnection] = useState<{ ok: boolean; label: string }>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const model = selectedModel ?? localModel;
+  const setModel = onModelChange ?? setLocalModel;
   const scoped = state.jobs.filter((j) => docIds.includes(j.document_id)),
     selected = scoped.filter(
       (j) => j.strategy === strategy && j.model === model,

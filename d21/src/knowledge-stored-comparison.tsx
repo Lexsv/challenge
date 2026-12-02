@@ -75,11 +75,11 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
   ];
   const grid = {
     display: "grid",
-    gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" },
-    gap: 2,
+    gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))", lg: "repeat(4,minmax(0,1fr))" },
+    gap: 1,
   };
   return (
-    <Stack spacing={2}>
+    <Stack spacing={1}>
       {mismatchedSources && (
         <Alert severity="warning">
           The strategies cover different documents or normalized sources.
@@ -98,7 +98,7 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
             key={i}
             variant="outlined"
             sx={{
-              p: 2,
+              p: 1.5,
               borderTop: 3,
               borderTopColor: i ? "success.main" : "primary.main",
             }}
@@ -117,10 +117,9 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
             ))}
           </Paper>
         ))}
-      </Box>
-      <Box sx={grid}>
         <ComparisonChart
           title="Chunk count"
+          compact
           rows={[
             {
               label: "Total chunks",
@@ -130,6 +129,7 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
         />
         <ComparisonChart
           title="Size distribution"
+          compact
           rows={[
             "1–300 characters",
             "301–500 characters",
@@ -137,20 +137,6 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
           ].map((label, i) => ({
             label,
             values: summaries.map((s) => (s.count ? s.distribution[i] : null)),
-          }))}
-        />
-        <ComparisonChart
-          title="Structural violations"
-          rows={structuralMetrics.map((label) => ({
-            label,
-            values: summaries.map((s) => s.metrics.get(label)?.value ?? null),
-          }))}
-        />
-        <ComparisonChart
-          title="Context loss"
-          rows={contextMetrics.map((label) => ({
-            label,
-            values: summaries.map((s) => s.metrics.get(label)?.value ?? null),
           }))}
         />
       </Box>

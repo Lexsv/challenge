@@ -14,10 +14,11 @@ export async function explorerData(index, chunks, getStore) {
   if (!active.length) return { points: [], revision: 'empty', profile: null };
   const profile = selectModel(contract.model);
   if (profile.dimensions !== contract.dimensions) throw new DocumentProblem('Index dimensions are incompatible.',409);
-  const store = getStore(), points = [];
+  const store = getStore(), points = [], approvalSnapshots=[];
   for (const name of [...new Set(active.map(b=>b.collection))]) await store.collection(name,profile);
   for (const batch of active) {
-    const approved = chunks.approvedBatch(batch.batch_id);
+    const approved = index.explorerBatch ? index.explorerBatch(batch) : chunks.approvedBatch(batch.batch_id);
+    if(index.explorerBatch) approvalSnapshots.push([batch,approved.chunks.map(c=>c.chunk_id)]);
     if (points.length + approved.chunks.length > 5000) throw new DocumentProblem('The active index exceeds the 5,000-point explorer limit.',413);
     for (const page of splitPages(approved.chunks)) {
       const results = await store.get(batch.collection,page.map(c=>c.chunk_id),true);
@@ -34,6 +35,8 @@ export async function explorerData(index, chunks, getStore) {
   const revision=createHash('sha256').update(JSON.stringify({profile,points})).digest('hex');
   const current=index.activeBatches();
   if (JSON.stringify(active)!==JSON.stringify(current)) throw new DocumentProblem('Index changed during loading. Retry.',409);
+  if(index.explorerBatch && approvalSnapshots.some(([batch,ids])=>JSON.stringify(ids)!==JSON.stringify(index.explorerBatch(batch).chunks.map(c=>c.chunk_id))))
+    throw new DocumentProblem('Chunk approval changed during loading. Retry.',409);
   return { points, revision, profile };
 }
 export function explorerRoute(index,chunks,getStore) {

@@ -1,4 +1,4 @@
-import { separatorProfiles } from "./knowledge-chunk-config";
+import { separatorProfiles, type ChunkBatch } from "./knowledge-chunk-config";
 import type { DocumentRecord } from "./knowledge-ingestion";
 import {
   Accordion,
@@ -40,10 +40,12 @@ export function DocumentToolbar({
   action,
   manage,
   add,
+  showAllValue = false,
 }: {
   action?: React.ReactNode;
   manage?: () => void;
   add?: () => void;
+  showAllValue?: boolean;
   docs: DocumentRecord[];
   id: string;
   select: (v: string) => void;
@@ -53,11 +55,10 @@ export function DocumentToolbar({
       <Stack direction="row" flexWrap="wrap" gap={2} alignItems="center">
         <Autocomplete
           sx={{ width: { xs: "100%", sm: 350 }, minWidth: 0 }}
-          options={docs}
-          value={docs.find((d) => d.document_id === id) ?? null}
-          isOptionEqualToValue={(a, b) => a.document_id === b.document_id}
-          getOptionLabel={(d) => d.file_name}
-          onChange={(_, value) => select(value?.document_id ?? "all")}
+          options={showAllValue ? ["all", ...docs.map((d) => d.document_id)] : docs.map((d) => d.document_id)}
+          value={id === "all" ? (showAllValue ? "all" : null) : (docs.some(d => d.document_id === id) ? id : null)}
+          getOptionLabel={(value) => value === "all" ? "All Documents" : (docs.find(d => d.document_id === value)?.file_name ?? "")}
+          onChange={(_, value) => select(value ?? "all")}
           renderInput={(params) => (
             <TextField
               {...params}
@@ -107,6 +108,9 @@ export function ChunkingSettings({
   change,
   generate,
   canGenerate,
+  hasExisting = false,
+  storedBatch,
+  missingAction,
 }: {
   strategy: Strategy;
   changeStrategy: (s: Strategy) => void;
@@ -114,12 +118,20 @@ export function ChunkingSettings({
   change: (s: ChunkSettings) => void;
   generate: () => void;
   canGenerate: boolean;
+  hasExisting?: boolean;
+  storedBatch?: ChunkBatch;
+  missingAction?: React.ReactNode;
 }) {
   const issue = settingsIssue(value, strategy);
   return (
     <KnowledgeCard title="Chunking settings" icon={<TuneOutlined />}>
       <Stack spacing={2}>
         <StrategyField value={strategy} change={changeStrategy} />
+        {storedBatch && <Box sx={{p:1.25,border:1,borderColor:"divider",borderRadius:1,bgcolor:"background.default"}}>
+          <Typography variant="subtitle2">Stored batch settings</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{overflowWrap:"anywhere"}}>{storedBatch.file_name} · {storedBatch.strategy}<br/>Chunk size: {storedBatch.settings.size} characters · Overlap: {storedBatch.settings.overlap} characters<br/>Max input: {storedBatch.settings.maxInput} characters{storedBatch.settings.separators ? ` · Separators: ${storedBatch.settings.separators}` : ""}</Typography>
+        </Box>}
+        <Typography variant="subtitle2">Settings for future generation</Typography>
         {(
           [
             ["maxInput", "Max input size"],
@@ -169,12 +181,13 @@ export function ChunkingSettings({
             disabled={!!issue || !canGenerate}
             onClick={generate}
           >
-            Generate Chunks
+            {hasExisting ? "Regenerate" : "Generate"}
           </Button>
           <Button onClick={() => change({ ...defaults[strategy] })}>
             Restore defaults
           </Button>
         </Stack>
+        {missingAction}
       </Stack>
     </KnowledgeCard>
   );

@@ -1,5 +1,7 @@
 import { weekLabel } from "./app-config";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
+import ExpandMore from "@mui/icons-material/ExpandMore";
+import Check from "@mui/icons-material/Check";
 import { KnowledgeBaseWorkspace } from "./knowledge-base-workspace";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
 import AssessmentOutlined from "@mui/icons-material/AssessmentOutlined";
@@ -43,6 +45,7 @@ import {
   ListItemText,
   TextField,
   MenuItem,
+  Menu,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -114,18 +117,32 @@ type LabsWeek = "week1" | "week2" | "week3" | "week4" | "week5";
 type Page = (typeof navigation)[number]["id"];
 
 export function LabsWeekTabs({ value, onChange }: { value: LabsWeek; onChange: (value: LabsWeek) => void }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const weeks = [
+    { value: "week1", icon: ScienceOutlined },
+    { value: "week2", icon: BuildOutlined },
+    { value: "week3", icon: ForumOutlined },
+    { value: "week4", icon: HubOutlined },
+    { value: "week5", icon: MenuBookOutlined },
+  ] as const;
+  const current = weeks.find((week) => week.value === value)!;
+  const Icon = current.icon;
   return (
-    <WorkspaceTabs
-      value={value}
-      onChange={(_, next: LabsWeek) => onChange(next)}
-      aria-label="Labs weeks"
-    >
-      <WorkspaceTab icon={<ScienceOutlined fontSize="small" />} label={weekLabel(1)} value="week1" id="labs-week1-tab" />
-      <WorkspaceTab icon={<BuildOutlined fontSize="small" />} label={weekLabel(2)} value="week2" id="labs-week2-tab" />
-      <WorkspaceTab icon={<ForumOutlined fontSize="small" />} label={weekLabel(3)} value="week3" id="labs-week3-tab" aria-controls="labs-chat-panel" />
-      <WorkspaceTab icon={<HubOutlined fontSize="small" />} label={weekLabel(4)} value="week4" id="labs-week4-tab" aria-controls="labs-chat-panel" />
-      <WorkspaceTab icon={<MenuBookOutlined fontSize="small" />} label={weekLabel(5)} value="week5" id="labs-week5-tab" aria-controls="labs-knowledge-panel" />
-    </WorkspaceTabs>
+    <>
+      <Button id={`labs-${value}-tab`} variant="outlined" startIcon={<Icon />} endIcon={<ExpandMore />} aria-label={`Labs week: ${weekLabel(weeks.indexOf(current) + 1)}`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? "labs-week-menu" : undefined} onClick={(event) => setAnchor(event.currentTarget)} sx={{ whiteSpace: "nowrap" }}>
+        {weekLabel(weeks.indexOf(current) + 1)}
+      </Button>
+      <Menu id="labs-week-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} MenuListProps={{ "aria-label": "Labs weeks" }}>
+        {weeks.map((week, index) => {
+          const WeekIcon = week.icon;
+          return <MenuItem key={week.value} selected={value === week.value} onClick={() => { onChange(week.value); setAnchor(null); }}>
+            <ListItemIcon><WeekIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>{weekLabel(index + 1)}</ListItemText>
+            {value === week.value && <Check color="primary" fontSize="small" aria-label="Selected" />}
+          </MenuItem>;
+        })}
+      </Menu>
+    </>
   );
 }
 
@@ -149,10 +166,12 @@ export function hasUnsavedAgentChanges(
 function Section({
   title,
   children,
+  actions,
   tinted = false,
 }: {
   title: string;
   children: React.ReactNode;
+  actions?: React.ReactNode;
   tinted?: boolean;
 }) {
   return (
@@ -167,9 +186,14 @@ function Section({
         borderColor: "divider",
       }}
     >
-      <Typography variant="h5" component="h2" mb={2}>
-        {title}
-      </Typography>
+      {actions ? (
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={2}>
+          <Typography variant="h5" component="h2">{title}</Typography>
+          <Stack direction="row" flexWrap="wrap" gap={1}>{actions}</Stack>
+        </Stack>
+      ) : (
+        <Typography variant="h5" component="h2" mb={2}>{title}</Typography>
+      )}
       {children}
     </Paper>
   );
@@ -480,7 +504,7 @@ export function App({
         providerProblem={Object.values(credentialStates).some(configuredProviderProblem)}>
         <Box role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden={tab !== "lab"}>
           <Stack spacing={2} useFlexGap>
-            <WorkspaceHeaderSlot module="lab" area="navigation">
+            <WorkspaceHeaderSlot module="lab" area="selector">
               <LabsWeekTabs value={labsTab} onChange={week => {
                 if (week === "week5") setKnowledgeOpened(true);
                 setLabsTab(week);
@@ -492,18 +516,6 @@ export function App({
               hidden={labsTab !== "week1"}
             >
               <Stack spacing={2}>
-                <Stack direction="row" justifyContent="flex-end" flexWrap="wrap" gap={1}>
-                  <ComparisonReport runs={runs} buttonLabel="Open Full Report" />
-                  <Button
-                    variant="outlined"
-                    color="error"
-                    startIcon={<DeleteOutline />}
-                    disabled={active || !runs.length}
-                    onClick={() => setClearOpen(true)}
-                  >
-                    Clear Results
-                  </Button>
-                </Stack>
                 <Box
                   sx={{
                     display: "grid",
@@ -587,7 +599,18 @@ export function App({
                     </Section>
                   </Stack>
                   <Stack spacing={2} sx={{ minWidth: 0 }}>
-                    <Section title="Experiment Setup">
+                    <Section title="Experiment Setup" actions={<>
+                      <ComparisonReport runs={runs} buttonLabel="Open Full Report" />
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<DeleteOutline />}
+                        disabled={active || !runs.length}
+                        onClick={() => setClearOpen(true)}
+                      >
+                        Clear Results
+                      </Button>
+                    </>}>
                       <Typography color="text.secondary" sx={{ mb: 1 }}>
                         Select the agents to run the chosen tasks.
                       </Typography>
@@ -749,7 +772,7 @@ export function App({
               />
             </Box>
             <Box role="tabpanel" id="labs-knowledge-panel" aria-labelledby="labs-week5-tab" hidden={labsTab !== "week5"}>
-              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} />}
+              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} />}
             </Box>
             <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
               Week 2 conversation history is saved locally. Agents, Week 1 history, and built-in credentials reset on reload.

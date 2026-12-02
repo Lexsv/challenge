@@ -340,7 +340,8 @@ export function createManagerLlmAdapter(input: {
   proposalFormat?:()=>Promise<object>;
   registry: ProviderRegistry;
   fetcher?: typeof fetch;
-  transport?: (providerId:ProviderId, body:Record<string,unknown>)=>Promise<{status:number;body:unknown}>;
+  transport?: (providerId:ProviderId, body:Record<string,unknown>, guard?: <T>(dispatch:()=>T)=>T)=>Promise<{status:number;body:unknown}>;
+  transportSupportsDispatchGuard?: boolean;
   maxOutputTokens?: number;
   requestTokenLimit?: number;
 }): ManagerLlmAdapter {
@@ -350,19 +351,22 @@ export function createManagerLlmAdapter(input: {
     throw new Error(`Endpoint is not configured for provider: ${input.providerId}`);
   }
 
-  const providerFetch = async (body: Record<string, unknown>, meteredBody: Record<string, unknown>, target: string) => {
+  const providerFetch = async (body: Record<string, unknown>, meteredBody: Record<string, unknown>, target: string, guard?: <T>(dispatch:()=>T)=>T) => {
     if (input.transport) {
-      const result=await input.transport(input.providerId,body as Record<string,unknown>);
+      if (guard && !input.transportSupportsDispatchGuard) throw new Error('Guarded dispatch is unavailable.');
+      const result=await input.transport(input.providerId,body as Record<string,unknown>,guard);
       return new Response(JSON.stringify(result.body),{status:result.status,headers:{'Content-Type':'application/json'}});
     }
     if (input.useSavedKey) {
+      if (guard) throw new Error('Guarded saved-key dispatch is unavailable.');
       return fetcher(`/api/credentials/${input.providerId}/request`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
     }
-    return fetcher(target, {
+    const dispatch=()=>fetcher(target, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.apiKey}` }, body: JSON.stringify(meteredBody),
     });
+    return guard ? guard(dispatch) : dispatch();
   };
 
   const outputTokens = managerContextBudget(input).replyTokens;
@@ -374,7 +378,7 @@ export function createManagerLlmAdapter(input: {
     const estimate = await estimateManagerRequest({ ...input, messages, tools });
     return { tokens: estimate.estimatedInputTokens, modelInputBudget: estimate.inputBudget, limit: estimate.inputBudget, target: estimate.requestTokenLimit };
   };
-  const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false) => {
+  const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false, guard?: <T>(dispatch:()=>T)=>T) => {
     if (!input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
     const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.() : {})};
     const meteredBody = withServerTime(body, await requestClock());
@@ -391,7 +395,7 @@ export function createManagerLlmAdapter(input: {
     };
     let data: unknown;
     try {
-      const response = await providerFetch(body, meteredBody, input.providerId === 'openai' ? endpoint : consoleTransportUrl(endpoint));
+      const response = await providerFetch(body, meteredBody, input.providerId === 'openai' ? endpoint : consoleTransportUrl(endpoint),guard);
       if (!response.ok) {
         data = await response.json().catch(() => null);
         throw new ManagerProviderError(providerError(response.status, data));
@@ -431,7 +435,8 @@ export function createManagerLlmAdapter(input: {
     return input.providerId === 'openai' ? parseOpenAIResponses(data, map) : parseOpenAIChatCompletions(data, map);
   };
   return {
-    complete: ({ messages, tools, onMeter, memoryProposal, scopedToolNames }) => request(messages, tools, onMeter, outputTokens, "answer", false, memoryProposal, scopedToolNames),
+    dispatchGuardSupported: input.transport ? input.transportSupportsDispatchGuard === true : !input.useSavedKey,
+    complete: ({ messages, tools, onMeter, memoryProposal, scopedToolNames, dispatchGuard }) => request(messages, tools, onMeter, outputTokens, "answer", false, memoryProposal, scopedToolNames, dispatchGuard),
     context: {
       assess,
       summarize: async (text, onMeter, maxTokens = 1024, requireComplete = false, policyInstruction?: string) => {

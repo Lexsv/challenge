@@ -1,5 +1,10 @@
+import { StatisticsViewSelector } from './knowledge-statistics';
+import { SimpleQueryHistory } from './knowledge-history-simple';
 import { KnowledgeExplorer } from "./knowledge-explorer";
+import { defaultEmbeddingModel, type EmbeddingModel } from "./embedding-config";
 import ScatterPlotOutlined from "@mui/icons-material/ScatterPlotOutlined";
+import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
+import UploadFileOutlined from "@mui/icons-material/UploadFileOutlined";
 import {
   emptyIndex,
   indexing,
@@ -14,7 +19,7 @@ import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import ChatBubbleOutline from "@mui/icons-material/ChatBubbleOutline";
 import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
-import { WorkspaceTab, WorkspaceTabs } from "./workspace-navigation";
+import { WorkspaceHeaderSlot, WorkspaceTab, WorkspaceTabs } from "./workspace-navigation";
 import { KnowledgeAnswer } from "./knowledge-base-answer";
 import { DocumentToolbar, ChunkingSettings } from "./knowledge-base-chunks";
 import { DocumentManager, UploadDocuments } from "./knowledge-base-documents";
@@ -29,26 +34,35 @@ import type { ProviderRegistry } from "./provider-registry";
 const tabs = ["Answer", "Chunks", "Statistics", "3D Explorer"] as const;
 const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />, <ScatterPlotOutlined />];
 type Tab = (typeof tabs)[number];
+export function confirmRegeneration(strategy: Strategy, hasExisting: boolean, confirm: (message: string) => boolean) {
+  return !hasExisting || confirm(
+    "Regenerate existing " + strategy + " batches in this scope? A successful replacement removes the previous chunks and approval, retires their index, and removes obsolete vectors and unreferenced cached embeddings. If vector cleanup fails, it remains pending for retry. New chunks require review and approval and may require new embedding and indexing costs.",
+  );
+}
 export function KnowledgeBaseWorkspace({
   registry,
   defaultModel,
+  active = true,
 }: {
   registry: ProviderRegistry;
   defaultModel: string;
+  active?: boolean;
 }) {
+  const [statsView,setStatsView]=useState<"index"|"history">("index");
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTab] = useState<Tab>("Answer"),
-    [id, setId] = useState("all");
+  const [tab, setTab] = useState<Tab>("Answer");
   const [statsDoc, setStatsDoc] = useState<DocumentRecord | null>(null);
   const [dialog, setDialog] = useState<"upload" | "manage" | null>(null);
   const [strategy, setStrategy] = useState<Strategy>("Fixed Size"),
     [settings, setSettings] = useState(defaults);
+  const [inspectedDocument, setInspectedDocument] = useState("all");
   const [batches, setBatches] = useState<ChunkBatch[]>([]),
     [busy, setBusy] = useState(false),
     [actionError, setActionError] = useState("");
   const [index, setIndex] = useState<IndexState>(emptyIndex);
+  const [embeddingModel, setEmbeddingModel] = useState<EmbeddingModel>(defaultEmbeddingModel);
   const pendingDocs = pendingChunks(docs, batches);
   const workspace = useRef<HTMLDivElement>(null);
   const request = useRef(0);
@@ -66,7 +80,7 @@ export function KnowledgeBaseWorkspace({
       setBatches(results);
       setLoaded(true);
       setError("");
-      setId((v) =>
+      setInspectedDocument((v) =>
         v === "all" || rows.some((d) => d.document_id === v) ? v : "all",
       );
     } catch (e) {
@@ -93,12 +107,13 @@ export function KnowledgeBaseWorkspace({
     );
     return () => clearInterval(t);
   }, [pending, refresh, index.jobs.some((j) => indexing(j.status))]);
-  const scope = docs.filter((d) => id === "all" || d.document_id === id);
+  const scope = docs.filter((d) => inspectedDocument === "all" || d.document_id === inspectedDocument);
   const ready = scope.filter((d) => d.processing_status === "Ready");
   const scoped = batches.filter((b) =>
     scope.some((d) => d.document_id === b.document_id),
   );
   const selected = scoped.filter((b) => b.strategy === strategy);
+  const inspectedBatch = inspectedDocument === "all" ? undefined : selected.find(b => b.active && b.document_id === inspectedDocument);
   const generating = selected.some((b) => workingBatch(b.status));
   async function generateMissing(ids: string[], selected: readonly Strategy[]) {
     const errors: string[] = [];
@@ -143,14 +158,7 @@ export function KnowledgeBaseWorkspace({
           settings: retry.settings,
         });
       else {
-        if (
-          selected.some((b) => b.active) &&
-          !window.confirm(
-            "Replace existing " +
-              strategy +
-              " batches in this scope? Successful replacements require new approval and indexing.",
-          )
-        )
+        if (!confirmRegeneration(strategy, selected.some((b) => b.active), (message) => window.confirm(message)))
           return;
         const issues: string[] = [];
         for (const d of ready) {
@@ -196,7 +204,9 @@ export function KnowledgeBaseWorkspace({
           {error}
         </Alert>
       )}
-      <WorkspaceTabs
+      {!!index.sync?.pending && <Alert severity={index.sync.failed ? "error" : "warning"}>Vector synchronization {index.sync.failed ? "has failures and will retry" : "is pending"}: {index.sync.pending} chunk(s){index.sync.failed ? ` · ${index.sync.failed} failed` : ""}. SQLite approval remains authoritative.</Alert>}
+      {index.sync?.synchronized === false && !index.sync.pending && <Alert severity="warning">Vector synchronization has not completed its latest verification. SQLite approval remains authoritative.</Alert>}
+      {active && <WorkspaceHeaderSlot module="lab" area="navigation"><WorkspaceTabs
         value={tab}
         onChange={(_, t: Tab) => setTab(t)}
         aria-label="Knowledge Base views"
@@ -207,7 +217,7 @@ export function KnowledgeBaseWorkspace({
             label={
               t === "Chunks" && pendingDocs.count
                 ? t + " (" + pendingDocs.count + ")"
-                : t
+                : t === "Answer" ? "Q&A" : t
             }
             value={t}
             icon={icons[i]}
@@ -215,90 +225,21 @@ export function KnowledgeBaseWorkspace({
             aria-controls={"kb-panel-" + t}
           />
         ))}
-      </WorkspaceTabs>
-      {(tab === "Chunks" || tab === "Statistics") && (
+      </WorkspaceTabs></WorkspaceHeaderSlot>}
+      {tab === "Statistics" && <StatisticsViewSelector value={statsView} onChange={setStatsView}/>}
+      {tab === "Statistics" && statsView === "index" && (
         <DocumentToolbar
           docs={docs}
-          id={tab === "Chunks" ? id : (statsDoc?.document_id ?? "all")}
-          select={(value) =>
-            tab === "Chunks"
-              ? setId(value)
-              : setStatsDoc(docs.find((d) => d.document_id === value) ?? null)
-          }
-          manage={
-            tab === "Chunks"
-              ? () => {
-                  setDialog("manage");
-                  void refresh();
-                }
-              : undefined
-          }
-          add={tab === "Chunks" ? () => setDialog("upload") : undefined}
-          action={
-            tab === "Chunks" &&
-            ready.some((d) => pendingChunks([d], batches).count) ? (
-              <Button
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setActionError("");
-                  try {
-                    await generateMissing(
-                      ready.map((d) => d.document_id),
-                      strategies,
-                    );
-                  } catch (e) {
-                    setActionError(String(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Generate missing chunks (
-                {ready.filter((d) => pendingChunks([d], batches).count).length})
-              </Button>
-            ) : undefined
-          }
+          id={statsDoc?.document_id ?? "all"}
+          showAllValue
+          select={(value) => setStatsDoc(docs.find((d) => d.document_id === value) ?? null)}
         />
-      )}
-      {tab === "Statistics" && (
-        <Typography variant="body2">
-          {
-            (statsDoc
-              ? docs.filter((d) => d.document_id === statsDoc.document_id)
-              : docs
-            ).length
-          }{" "}
-          documents ·{" "}
-          {
-            (statsDoc
-              ? docs.filter((d) => d.document_id === statsDoc.document_id)
-              : docs
-            ).filter((d) => d.processing_status === "Ready").length
-          }{" "}
-          prepared ·{" "}
-          {
-            (statsDoc
-              ? docs.filter((d) => d.document_id === statsDoc.document_id)
-              : docs
-            ).filter((d) => d.processing_status === "Failed").length
-          }{" "}
-          failed ·{" "}
-          {
-            pendingChunks(
-              statsDoc
-                ? docs.filter((d) => d.document_id === statsDoc.document_id)
-                : docs,
-              batches,
-            ).count
-          }{" "}
-          awaiting chunks
-        </Typography>
       )}
       <Box
         role="tabpanel"
         id={"kb-panel-" + tab}
         aria-labelledby={"kb-tab-" + tab}
+        sx={tab === "Statistics" ? {"& .MuiTableCell-head":{fontWeight:700,bgcolor:"action.hover"},"& .MuiTableCell-root":{py:.75,borderColor:"divider"},"& .MuiTableContainer-root":{overflowX:"auto"}} : undefined}
       >
         <Box hidden={tab !== "Answer"}>
           <KnowledgeAnswer
@@ -310,7 +251,8 @@ export function KnowledgeBaseWorkspace({
           />
         </Box>
         {tab === "3D Explorer" && <KnowledgeExplorer indexRevision={JSON.stringify(index.eligible)} />}
-        {(tab === "Chunks" || tab === "Statistics") && (
+        {tab === "Statistics" && statsView === "history" && <SimpleQueryHistory/>}
+        {(tab === "Chunks" || (tab === "Statistics" && statsView === "index")) && (
           <Stack spacing={2}>
             {actionError && <Alert severity="error">{actionError}</Alert>}
             {tab === "Chunks" ? (
@@ -319,13 +261,17 @@ export function KnowledgeBaseWorkspace({
                   display: "grid",
                   gridTemplateColumns: {
                     xs: "1fr",
-                    md: "minmax(270px,.65fr) minmax(0,1.35fr)",
+                    md: "minmax(270px,.5fr) minmax(0,1.5fr)",
                   },
                   gap: 2,
                   alignItems: "start",
                 }}
               >
                 <Stack spacing={2}>
+                  <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
+                    <Button variant="outlined" startIcon={<FolderOpenOutlined />} onClick={() => { setDialog("manage"); void refresh(); }}>Documents ({docs.length})</Button>
+                    <Button variant="contained" startIcon={<UploadFileOutlined />} onClick={() => setDialog("upload")}>Add</Button>
+                  </Stack>
                   <ChunkingSettings
                     strategy={strategy}
                     changeStrategy={setStrategy}
@@ -334,6 +280,14 @@ export function KnowledgeBaseWorkspace({
                       setSettings((p) => ({ ...p, [strategy]: v }))
                     }
                     canGenerate={ready.length > 0 && !busy && !generating}
+                    hasExisting={selected.some(b => b.active)}
+                    storedBatch={inspectedBatch}
+                    missingAction={ready.some((d) => pendingChunks([d], batches).count) ? <Button sx={{alignSelf:"start"}} disabled={busy} onClick={async () => {
+                      setBusy(true);setActionError("");
+                      try { await generateMissing(ready.map((d) => d.document_id), strategies); }
+                      catch (e) { setActionError(String(e)); }
+                      finally { setBusy(false); }
+                    }}>Generate missing chunks ({ready.filter((d) => pendingChunks([d], batches).count).length})</Button> : undefined}
                     generate={() => void act()}
                   />
                   <IndexPanel
@@ -341,18 +295,24 @@ export function KnowledgeBaseWorkspace({
                     docIds={scope.map((d) => d.document_id)}
                     strategy={strategy}
                     comparison={false}
+                    selectedModel={embeddingModel}
+                    onModelChange={setEmbeddingModel}
                   />
                 </Stack>
                 <StoredChunks
-                  batches={selected}
+                  batches={batches.filter((b) => b.strategy === strategy)}
+                  documents={docs}
                   ready={ready.length}
                   approve={(id) => void act(id)}
                   retry={(b) => void act(undefined, b)}
                   busy={busy || generating}
+                  embeddingModel={embeddingModel}
+                  inspectedDocument={inspectedDocument}
+                  onInspectDocument={setInspectedDocument}
                   revision={batches
                     .filter((b) => b.active)
                     .map((b) => b.batch_id)
-                    .join(",")}
+                    .join(",") + JSON.stringify(index.jobs.map(j=>[j.batch_id,j.status,j.indexed_at])) + JSON.stringify(index.sync)}
                 />
               </Box>
             ) : (
@@ -364,24 +324,6 @@ export function KnowledgeBaseWorkspace({
                       )
                     : batches
                 }
-              />
-            )}
-            {tab === "Statistics" && (
-              <IndexPanel
-                batches={
-                  statsDoc
-                    ? batches.filter(
-                        (b) => b.document_id === statsDoc.document_id,
-                      )
-                    : batches
-                }
-                docIds={
-                  statsDoc
-                    ? [statsDoc.document_id]
-                    : docs.map((d) => d.document_id)
-                }
-                strategy={strategy}
-                comparison={true}
               />
             )}
           </Stack>

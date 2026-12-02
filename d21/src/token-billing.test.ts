@@ -209,29 +209,13 @@ it("declines an estimate when a necessary counter, retention price or service-ti
   ).toBeUndefined();
 });
 
-it("displays four independently priced buckets for the configured provider", () => {
+it("displays three requested pricing bars and preserves cache-write metadata", () => {
   const registry = new ProviderRegistry();
-  const html = renderToStaticMarkup(
-    createElement(ProviderModelTable, {
-      registry,
-      ids: [model],
-      selectedModel: model,
-      view: "pricing",
-      provider: consoleId,
-      onConfigure: () => {},
-    }),
-  );
-  for (const text of [
-    "Input",
-    "Output",
-    "Cache Read",
-    "Cache Write",
-    "$10",
-    "$50",
-    "$1",
-    "$12.5",
-  ])
-    expect(html).toContain(">" + text + "<");
+  const html = renderToStaticMarkup(createElement(ProviderModelTable, {registry,ids:[model],selectedModel:model,view:"pricing",provider:consoleId,onConfigure:()=>{}}));
+  for(const text of ["Input", "Output", "Cache Read", "$10", "$50", "$1"]) expect(html).toContain(text);
+  expect(html).toContain('Cache write: $12.5');
+  expect(html.match(/role="progressbar"/g)).toHaveLength(3);
+  expect(html).not.toContain('>Cache Write<');
 });
 
 it("prefers official prices, identifies external fallback estimates and respects account endpoint boundaries",()=>{
@@ -256,8 +240,16 @@ it("sorts each pricing bucket numerically in both directions with missing prices
   }));
   expect(html).toContain('aria-sort="ascending"');
   const headers = html.match(/<thead\b[\s\S]*?<\/thead>/)?.[0] ?? "";
-  expect(headers.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, "")).toBe("ModelInputOutputCache ReadCache WriteRate Base");
-  expect(headers.match(/data-testid="ArrowDropDownIcon"/g)).toHaveLength(6);
+  const headerText=headers.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, "");
+  expect(headerText).toContain("ModelPrice");expect(headerText).toContain("Input");expect(headerText).toContain("Cache Read");
+  expect(html).toContain('aria-label="Sort pricing by"');expect(html).toContain('aria-label="Toggle pricing sort direction"');
   expect(html).toContain("$0.05 / min");
-  expect(html).toContain("Rate Base");
+  expect(html).toContain("Pricing source for");
+});
+it('normalizes all comparable price bars on the same scale and exposes rate sources',()=>{
+ const registry=new ProviderRegistry(),ids=['gpt-6-astra','gpt-5.6-luna'];const rows=sortedPricingRows(ids,consoleId,registry,'id','asc');
+ const html=renderToStaticMarkup(createElement(ProviderModelTable,{registry,ids,selectedModel:ids[0],view:'pricing',provider:consoleId,onConfigure:()=>{}}));
+ const buckets=['input','output','cacheRead'] as const;const max=Math.max(...rows.flatMap(row=>buckets.map(bucket=>row[bucket]??0)));
+ for(const bucket of buckets)for(const row of rows){if(row[bucket]==null)continue;const expected=100*row[bucket]!/max;const tags=html.match(/<span[^>]*role="progressbar"[^>]*>/g)??[];const tag=tags.find(t=>t.includes(`aria-label="${row.id} ${bucket} price"`));expect(tag).toBeDefined();expect(Number(tag!.match(/aria-valuenow="([^"]+)"/)?.[1])).toBeCloseTo(expected);}
+ expect(html).toContain('Pricing source for');expect(html).toContain('USD / 1M tokens');
 });

@@ -1,4 +1,6 @@
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
+import { embeddingPricing } from "../src/embedding-config.ts";
+import { inputTokens } from "./knowledge-embeddings.mjs";
 import { strategies } from "../src/knowledge-chunk-config.ts";
 import {
   createManagerLlmAdapter,
@@ -9,7 +11,7 @@ import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { ContextBuilder, insufficient } from "./knowledge-context.mjs";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 
-export function conversationalAdapter(registry, transport, discover) {
+export function conversationalAdapter(registry, transport, discover, options = {}) {
   return async (providerId, model) => {
     if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
       throw new DocumentProblem(
@@ -33,18 +35,20 @@ export function conversationalAdapter(registry, transport, discover) {
       throw new DocumentProblem(
         "Context limits are unavailable for this model. Refresh the provider catalog or choose another model.",
       );
-    return createManagerLlmAdapter({
+    const adapter=createManagerLlmAdapter({
       ...config,
       apiKey: "",
-      transport: (id, body) => {
+      transportSupportsDispatchGuard: options.guardedTransport === true,
+      transport: (id, body, guard) => {
         const { tools, tool_choice, ...request } = body; // Single-turn text only.
         const bound =
           id === "openai"
             ? { max_output_tokens: replyTokens }
             : { max_completion_tokens: replyTokens };
-        return transport(id, { ...request, ...bound });
+        return transport(id, { ...request, ...bound }, undefined, undefined, guard);
       },
     });
+    return {...adapter,generationParameters:{maxOutputTokens:replyTokens}};
   };
 }
 function validate(q) {
@@ -108,8 +112,8 @@ function safeError(e) {
 }
 export class RagService {
   inFlight = new Set();
-  constructor(retrieval, adapter, context = new ContextBuilder()) {
-    Object.assign(this, { retrieval, adapter, context });
+  constructor(retrieval, adapter, context = new ContextBuilder(), history = null) {
+    Object.assign(this, { retrieval, adapter, context, history });
   }
   async ask(q) {
     validate(q);
@@ -122,13 +126,14 @@ export class RagService {
       returnedModel: null,
       embeddingModel: null,
       collection: null,
-      retrieved: 0, distinctSources:0, selectedDocuments:[], selectedCount:0, eligibleDocuments:null, selectionMode:"off",topK:null,threshold:null,
+      rawCandidates: q.enabled ? null : [], rawCandidateCount:q.enabled ? null : 0, acceptedCandidateCount:q.enabled ? null : 0, contextIncluded: q.enabled ? null : 0, retrieved: 0, distinctSources:0, selectedDocuments:[], selectedCount:0, eligibleDocuments:null, selectionMode:"off",topK:null,threshold:null,
       embeddingTokens: null,
       inputTokens: null,
       outputTokens: null,
       embeddingMs: null,
       retrievalMs: null,
       llmMs: null,
+      contextMs: null,
       totalMs: 0,
       embeddingCost: 0,
       llmCost: 0,
@@ -146,15 +151,18 @@ export class RagService {
         409,
       );
     this.inFlight.add(requestKey);
-    let sources = [];
+    let sources = [], retrievedSnapshot = [], dispatched = false, result, historyId;
+    try { historyId=this.history?.begin(q); } catch { this.inFlight.delete(requestKey); throw new DocumentProblem("Query history is unavailable; the question was not sent.",503); }
     try {
       const adapter = await this.adapter(q.provider, q.model);
+      stats.generationParameters=adapter.generationParameters??null;
       if (q.enabled) {
         sources = await this.retrieval.retrieve(q, stats);
         stats.retrieved = sources.length;
+        retrievedSnapshot = sources.map(source => ({...source}));
         stats.distinctSources = new Set(sources.map(s=>s.document_id)).size;
         if (!sources.length)
-          return {
+          return result = {
             status: 200,
             body: {
               answer: insufficient,
@@ -169,7 +177,18 @@ export class RagService {
             },
           };
       }
-      const messages = await this.context.build(q, sources, adapter);
+      let messages;
+      for (let attempt=0; ; attempt++) {
+        const contextStarted=performance.now();
+        try { messages = await this.context.build(q, sources, adapter); }
+        finally { stats.contextMs=(stats.contextMs ?? 0)+Math.round(performance.now()-contextStarted); }
+        if (!q.enabled || !this.retrieval.approvalEligibility) break;
+        const current=this.retrieval.filterCurrent(sources,stats);
+        if (current.length===sources.length) break;
+        sources=current;stats.retrieved=sources.length;stats.distinctSources=new Set(sources.map(s=>s.document_id)).size;
+        if (!sources.length) return result = {status:200,body:{answer:insufficient,insufficient:true,detail:'No eligible knowledge base context remains.',sources,stats}};
+        if (attempt>=3) throw new DocumentProblem('Approval changed repeatedly. Submit the question again.',409);
+      }
       if (q.enabled) {
         try {
           this.retrieval.checkCurrent(sources, stats);
@@ -183,19 +202,30 @@ export class RagService {
       stats.llmCost = null;
       let output;
       try {
+        const eligibility=q.enabled && this.retrieval.approvalEligibility;
+        if (eligibility && adapter.dispatchGuardSupported !== true)
+          throw new DocumentProblem('Guarded provider dispatch is unavailable.',503);
         output = await adapter.complete({
           messages,
           tools: [],
+          ...(eligibility ? {dispatchGuard:(invoke)=>eligibility.dispatch(sources,stats.collection,stats.embeddingModel,()=>{dispatched=true;return invoke();})} : {}),
           onMeter: async (m) => {
             stats.returnedModel = m.actualModel ?? null;
             stats.inputTokens = m.actualInputTokens ?? null;
             stats.outputTokens = m.actualOutputTokens ?? null;
             stats.llmCost = m.estimatedRequestCost ?? null;
+            stats.llmPricing = m.actualPricing && m.actualInputTokens != null ? {...m.actualPricing,unit:'USD per 1M tokens'} : null;
+            stats.providerCost = m.providerRequestCost ?? null;
+            stats.providerCostEstimated = m.providerCostEstimated ?? null;
+            stats.usageBuckets = {cachedInput:m.cachedInputTokens??null,cacheWrite:m.cacheWriteTokens??null,longCacheWrite:m.longCacheWriteTokens??null};
+            stats.llmOutputCost = stats.llmPricing && m.actualOutputTokens != null ? m.actualOutputTokens*m.actualPricing.outputPerMillion/1_000_000 : null;
+            stats.llmInputCost = m.estimatedRequestCost != null && stats.llmOutputCost != null ? Math.max(0,m.estimatedRequestCost-stats.llmOutputCost) : null;
           },
         });
       } finally {
         stats.llmMs = Math.round(performance.now() - start);
       }
+      if (!this.retrieval.approvalEligibility) dispatched=true;
       const answer = output.text?.trim();
       if (!answer || output.toolCalls?.length)
         throw new DocumentProblem(
@@ -203,7 +233,7 @@ export class RagService {
           502,
         );
       if (q.enabled) this.context.validate(answer, sources);
-      return {
+      return result = {
         status: 200,
         body: {
           answer,
@@ -214,7 +244,7 @@ export class RagService {
       };
     } catch (e) {
       const problem = safeError(e);
-      return {
+      return result = {
         status: problem.status,
         body: { error: problem.message, sources, stats },
       };
@@ -225,6 +255,19 @@ export class RagService {
         stats.llmCost === null || stats.embeddingCost === null
           ? null
           : stats.embeddingCost + stats.llmCost;
+      if (dispatched) {
+        stats.contextIncluded=sources.length;
+        try { stats.contextTokens=q.enabled ? sources.reduce((n,source)=>n+inputTokens(source.text),0) : null; stats.contextTokenMethod=q.enabled?'local cl100k_base estimate of chunk text only':null; }
+        catch { stats.contextTokens=null; }
+      }
+      const embeddingRate=stats.embeddingModel ? embeddingPricing('openai',stats.embeddingModel) : undefined;
+      stats.pricingSnapshot={llm:stats.llmPricing??null,embedding:embeddingRate?{...embeddingRate,provider:'openai',model:stats.embeddingModel,unit:'USD per 1M tokens',source:'openai-model-page'}:null,method:'Provider usage multiplied by captured rates; cached-token buckets use the existing token accounting service.'};
+      const included=new Set(dispatched ? sources.map(s=>s.chunk_id) : []);
+      if(Array.isArray(stats.rawCandidates))stats.rawCandidates=stats.rawCandidates.map(candidate=>({...candidate,included_in_context:candidate.accepted===false ? false : dispatched ? included.has(candidate.chunk_id) : null}));
+      if (historyId && result) {
+        try { this.history.finish(historyId,{...result.body,sources:retrievedSnapshot.map((source,index)=>({...source,rank:index+1,included_in_context:included.has(source.chunk_id) ? true : dispatched ? false : null}))}); }
+        catch { result.body.historyWarning="The answer completed, but its history could not be saved."; }
+      }
     }
   }
 }

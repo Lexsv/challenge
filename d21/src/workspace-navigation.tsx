@@ -3,12 +3,16 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import {
   Badge,
   Box,
+  IconButton,
   Tab,
   Tabs,
   Tooltip,
   Typography,
 } from "@mui/material";
 import type { SvgIconComponent } from "@mui/icons-material";
+import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
+import MenuOpenOutlined from "@mui/icons-material/MenuOpenOutlined";
+import MenuOutlined from "@mui/icons-material/MenuOutlined";
 import type { TabProps, TabsProps } from "@mui/material";
 import { createPortal } from "react-dom";
 import { NotificationCenter } from "./notification-center";
@@ -76,9 +80,10 @@ function RailTab({ name, ...props }: TabProps & { name: string }) {
   );
 }
 
-type HeaderArea = "navigation" | "actions";
+type HeaderArea = "selector" | "navigation" | "actions";
 const HeaderSlots = createContext<{
   module: string;
+  selector: HTMLDivElement | null;
   navigation: HTMLDivElement | null;
   actions: HTMLDivElement | null;
 } | null>(null);
@@ -103,11 +108,13 @@ export function WorkspaceHeaderSlot({
 
 function WorkspaceHeader({
   name,
+  selectorRef,
   navigationRef,
   actionsRef,
   children,
 }: {
   name: string;
+  selectorRef: (node: HTMLDivElement | null) => void;
   navigationRef: (node: HTMLDivElement | null) => void;
   actionsRef: (node: HTMLDivElement | null) => void;
   children: ReactNode;
@@ -119,7 +126,7 @@ function WorkspaceHeader({
         display: "grid",
         alignItems: "center",
         minHeight: 60,
-        bgcolor: "common.white",
+        bgcolor: "background.paper",
         borderRadius: 0,
         borderBottom: 1,
         borderColor: "divider",
@@ -127,23 +134,27 @@ function WorkspaceHeader({
         py: 0.5,
         gridTemplateColumns: {
           xs: "1fr auto",
-          md: "minmax(0,1fr) auto minmax(0,1fr)",
+          md: "auto auto minmax(0,1fr) auto",
         },
         gridTemplateAreas: {
-          xs: '"identity actions" "navigation navigation"',
-          md: '"identity navigation actions"',
+          xs: '"identity actions" "selector selector" "navigation navigation"',
+          md: '"identity selector navigation actions"',
         },
         columnGap: 1,
       }}
     >
-      <Box sx={{ gridArea: "identity" }}>
+      <Box sx={{ gridArea: "identity", display: "flex", alignItems: "center", gap: 1.5 }}>
+        {name === "Labs" && <Box sx={{ display: "flex", p: 1, borderRadius: 1.5, color: "primary.main", bgcolor: "action.selected" }}><ScienceOutlined /></Box>}
+        <Box>
         <Typography component="h1" variant="h5" sx={{ lineHeight: 1.2 }}>
           {name}
         </Typography>
         <Typography component="div" variant="caption" color="text.secondary">
-          {appConfig.edition}
+          {appConfig.dayLabel}
         </Typography>
+        </Box>
       </Box>
+      <Box ref={selectorRef} sx={{ gridArea: "selector", minWidth: 0, py: { xs: 0.5, md: 0 }, "&:empty": { display: "none" } }} />
       <Box
         ref={navigationRef}
         sx={{
@@ -169,6 +180,13 @@ function WorkspaceHeader({
   );
 }
 
+export function persistSidebarPreference(expanded: boolean) {
+  try { localStorage.setItem("workspace.sidebar.expanded", String(expanded)); } catch { /* Preference storage is optional. */ }
+}
+export function SidebarToggle({expanded,onToggle}:{expanded:boolean;onToggle:()=>void}) {
+  return <Tooltip title={expanded ? "Collapse sidebar" : "Expand sidebar"}><IconButton sx={{mt:"auto"}} aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"} onClick={onToggle}>{expanded ? <MenuOpenOutlined/> : <MenuOutlined/>}</IconButton></Tooltip>;
+}
+
 export function WorkspaceShell<Page extends string>({
   pages,
   selected,
@@ -182,17 +200,19 @@ export function WorkspaceShell<Page extends string>({
   providerProblem: boolean;
   children: ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(() => { try { return localStorage.getItem("workspace.sidebar.expanded") === "true"; } catch { return false; } });
   const [counts, setCounts] = useState({ unread: 0, through: 0 });
   const moduleName = pages.find((page) => page.id === selected)!.label;
   const [navigation, setNavigation] = useState<HTMLDivElement | null>(null);
+  const [selector, setSelector] = useState<HTMLDivElement | null>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   return (
     <Box
       sx={{
         display: "grid",
         gridTemplateColumns: {
-          xs: "48px minmax(0,1fr)",
-          sm: "80px minmax(0,1fr)",
+          xs: expanded ? "160px minmax(0,1fr)" : "48px minmax(0,1fr)",
+          sm: expanded ? "200px minmax(0,1fr)" : "80px minmax(0,1fr)",
         },
         minHeight: "100dvh",
       }}
@@ -221,11 +241,14 @@ export function WorkspaceShell<Page extends string>({
           scrollButtons={false}
           sx={{
             minHeight: 0,
+            width: expanded ? "100%" : "auto",
             "& .MuiTabs-list": { gap: { xs: 0.5, sm: 2 } },
             "& .MuiTabs-indicator": { display: "none" },
             "& .MuiTab-root": {
               p: 0,
-              width: { xs: 40, sm: 46 },
+              width: expanded ? "100%" : { xs: 40, sm: 46 },
+              justifyContent: expanded ? "flex-start" : "center",
+              px: expanded ? 1 : 0,
               minWidth: 0,
               minHeight: 44,
               borderRadius: 1.5,
@@ -236,6 +259,8 @@ export function WorkspaceShell<Page extends string>({
             <RailTab
               key={id}
               name={label}
+              label={expanded ? label : undefined}
+              iconPosition={expanded ? "start" : "top"}
               aria-description={
                 id === "lab" && counts.unread
                   ? `${counts.unread} unread notifications`
@@ -260,10 +285,12 @@ export function WorkspaceShell<Page extends string>({
             />
           ))}
         </Tabs>
+        <SidebarToggle expanded={expanded} onToggle={()=>setExpanded(value=>{const next=!value;persistSidebarPreference(next);return next;})}/>
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <WorkspaceHeader
           name={moduleName}
+          selectorRef={setSelector}
           navigationRef={setNavigation}
           actionsRef={setActions}
         >
@@ -278,7 +305,7 @@ export function WorkspaceShell<Page extends string>({
           sx={{ px: { xs: 1, sm: 2, md: 3 }, py: 1, minWidth: 0 }}
         >
           <HeaderSlots.Provider
-            value={{ module: selected, navigation, actions }}
+            value={{ module: selected, selector, navigation, actions }}
           >
             {children}
           </HeaderSlots.Provider>

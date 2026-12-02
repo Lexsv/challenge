@@ -69,6 +69,7 @@ export type ManagerLlmResponse = {
 };
 
 export interface ManagerLlmAdapter {
+  readonly dispatchGuardSupported?: boolean;
   context?: {
     assess(messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[]): Promise<{ tokens?: number; limit?: number; target?: number; modelInputBudget?: number }>;
     summarize(text: string, onMeter?: (meter: RequestMeter) => Promise<void>, maxTokens?: number, requireComplete?: boolean, policyInstruction?: string): Promise<string>;
@@ -80,6 +81,7 @@ export interface ManagerLlmAdapter {
     tools: readonly ToolCatalogItem[];
     onMeter?: (meter: RequestMeter) => Promise<void>;
     personalizationSnapshot?: PersonalizationSnapshot;
+    dispatchGuard?: <T>(dispatch: () => T) => T;
   }): Promise<ManagerLlmResponse>;
 }
 

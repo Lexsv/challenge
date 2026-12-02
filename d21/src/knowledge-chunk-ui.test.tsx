@@ -111,6 +111,11 @@ describe("stored chunk views", () => {
     expect(html).toContain("Stored failure");
     expect(html).not.toContain("faq-F1");
   });
+  it("keeps the document selector available for a document without chunks", () => {
+    const html = renderToStaticMarkup(<StoredChunks batches={[]} documents={[]} inspectedDocument="all" onInspectDocument={() => {}} approve={() => {}} retry={() => {}} busy={false} ready={1} revision="" />);
+    expect(html).toContain("Inspect batch");
+    expect(html).toContain("Not generated");
+  });
   it("renders full source, position convention, separate warnings and exact duplicate group", () => {
     const c: StoredChunk = {
       chunk_id: "c",

@@ -5,11 +5,13 @@ import {
 import { selectModel } from "./knowledge-embeddings.mjs";
 import { embedQuestion } from "./knowledge-embedding-service.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
+import { searchApprovedCandidates } from './knowledge-approval-retrieval.mjs';
 
 // Vector ranking belongs to Qdrant. Text and provenance come from the verified local manifest.
 export class RetrievalService {
-  constructor(index, embeddingProvider, getStore) {
+  constructor(index, embeddingProvider, getStore, options = {}) {
     Object.assign(this, { index, embeddingProvider, getStore });
+    this.approvalEligibility = options.approvalEligibility ?? null;
   }
   async retrieve(q, stats) {
     const name = collections[q.strategy];
@@ -43,6 +45,7 @@ export class RetrievalService {
     stats.threshold = q.threshold;
     const chosen = new Set(ids);
     const batches = eligible.filter((b) => chosen.has(b.document_id));
+    stats.indexRevision=batches.map(b=>({document_id:b.document_id,source_hash:b.source_hash??null,batch_id:b.batch_id,index_job:b.job??null})).sort((a,b)=>a.document_id.localeCompare(b.document_id));
     if (!batches.length) return [];
     const profile = selectModel(batches[0].model);
     if (
@@ -72,17 +75,21 @@ export class RetrievalService {
     );
     const tick = performance.now();
     try {
-      const hits = await store.search(
+      const search = limit => store.search(
         name,
         vector,
         batches.map((b) => b.batch_id),
-        q.topK,
+        limit,
         q.threshold,
         ids,
       );
+      const hits = this.approvalEligibility
+        ? await searchApprovedCandidates({search,eligibility:this.approvalEligibility,collection:name,model:profile.model,topK:q.topK,threshold:q.threshold,onSearch:attempt=>{(stats.searchAttempts??=[]).push(attempt);},onCandidates:candidates=>{stats.rawCandidates=candidates;stats.rawCandidateCount=candidates.length;stats.acceptedCandidateCount=candidates.some(candidate=>candidate.accepted==null)?null:candidates.filter(candidate=>candidate.accepted).length;}})
+        : await search(q.topK);
+      if (!this.approvalEligibility) {stats.rawCandidates=hits.map((hit,rank)=>({chunk_id:hit.id,score:hit.score,rank:rank+1,accepted:null,rejection_reason:null}));stats.rawCandidateCount=hits.length;stats.acceptedCandidateCount=null;}
       const allowed = new Set(batches.map((b) => b.batch_id));
       return hits.map(({ id, score }, i) => {
-        const chunk = this.index.retrievalChunk(id, name, profile.model);
+        const chunk = this.approvalEligibility ? hits[i].chunk : this.index.retrievalChunk(id, name, profile.model);
         if (
           !chunk ||
           !allowed.has(chunk.batch_id) ||
@@ -125,7 +132,16 @@ export class RetrievalService {
       stats.retrievalMs = Math.round(performance.now() - tick);
     }
   }
+  filterCurrent(sources, stats) {
+    const current=this.approvalEligibility.validate(sources.map(s=>s.chunk_id),stats.collection,stats.embeddingModel);
+    return sources.filter(s=>{const c=current.get(s.chunk_id);return !!c && c.text===s.text && c.batch_id===s.batch_id && c.document_id===s.document_id;})
+      .map((s,i)=>({...s,ref:'S'+(i+1)}));
+  }
   checkCurrent(sources, stats) {
+    if (this.approvalEligibility) {
+      if (this.filterCurrent(sources,stats).length!==sources.length) throw new DocumentProblem('The selected index changed during the request. Submit the question again.',409);
+      return;
+    }
     if (
       sources.some(
         (s) =>

@@ -43,7 +43,7 @@ function workerJob(doc, batch, onStage) {
     );
   });
 }
-export function createChunkStore(db, documents, run = workerJob) {
+export function createChunkStore(db, documents, run = workerJob, options = {}) {
   db.exec("PRAGMA foreign_keys=ON");
   db.exec(
     "CREATE TABLE IF NOT EXISTS knowledge_batches(batch_id TEXT PRIMARY KEY,document_id TEXT NOT NULL REFERENCES knowledge_documents(document_id) ON DELETE CASCADE,strategy TEXT NOT NULL,settings TEXT NOT NULL,status TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,completed_at TEXT,approved_at TEXT,source_hash TEXT NOT NULL,integrity TEXT,error TEXT,summary TEXT,owner INTEGER);" +
@@ -101,7 +101,8 @@ export function createChunkStore(db, documents, run = workerJob) {
     "INSERT INTO knowledge_chunks VALUES(?,?,?,?,?,?,?)",
   );
   let pending = Promise.resolve(),
-    closing = false;
+    closing = false,
+    retire = async () => {};
   async function processBatch(docId, batch) {
     let verified = null;
     try {
@@ -116,6 +117,7 @@ export function createChunkStore(db, documents, run = workerJob) {
           "Chunk batch failed integrity validation.",
         );
       verified = integrity;
+      let previous;
       transaction(() => {
         const current = documents.readyForChunking(docId);
         if (sha(current.normalized_text) !== batch.source_hash)
@@ -130,6 +132,7 @@ export function createChunkStore(db, documents, run = workerJob) {
             .get(batch.batch_id)
         )
           throw new DocumentProblem("Generation is no longer current.");
+        previous = db.prepare("SELECT batch_id FROM knowledge_batches WHERE document_id=? AND strategy=? AND active=1").get(docId,batch.strategy)?.batch_id;
         db.prepare(
           "DELETE FROM knowledge_batches WHERE document_id=? AND strategy=? AND active=1",
         ).run(docId, batch.strategy);
@@ -147,6 +150,7 @@ export function createChunkStore(db, documents, run = workerJob) {
           "UPDATE knowledge_batches SET active=1,status='Pending Approval',integrity=?,summary=?,completed_at=?,owner=NULL WHERE batch_id=?",
         ).run(integrity, JSON.stringify(summary), stamp(), batch.batch_id);
       });
+      if (previous) { try { await retire(previous); } catch { /* Durable cleanup remains pending and is exposed on the batch. */ } }
     } catch (e) {
       failed.run(
         stamp(),
@@ -174,6 +178,8 @@ export function createChunkStore(db, documents, run = workerJob) {
       source_hash: sha(doc.normalized_text),
     };
     const existing = transaction(() => {
+      if (db.prepare("SELECT 1 FROM knowledge_batches WHERE document_id=? AND strategy=? AND active=1 AND error='Vector cleanup pending. Retry cleanup if this persists.'").get(docId,strategy))
+        throw new DocumentProblem('Vector cleanup is pending. Retry cleanup before regenerating.',409);
       if(onlyMissing){
         const found=db.prepare("SELECT batch_id,status FROM knowledge_batches WHERE document_id=? AND strategy=? AND ((active=1 AND integrity='Passed') OR status IN "+working+") LIMIT 1").get(docId,strategy);
         if(found) return found;
@@ -238,9 +244,10 @@ export function createChunkStore(db, documents, run = workerJob) {
     };
   }
   function approve(id) {
+    return transaction(() => {
     const updated = db
       .prepare(
-        "UPDATE knowledge_batches SET status='Approved',approved_at=? WHERE batch_id=? AND active=1 AND integrity='Passed' AND status='Pending Approval' AND document_id IN(SELECT document_id FROM knowledge_documents WHERE processing_status='Ready')",
+        "UPDATE knowledge_batches SET status='Approved',approved_at=? WHERE batch_id=? AND active=1 AND integrity='Passed' AND status='Pending Approval' AND error IS NULL AND document_id IN(SELECT document_id FROM knowledge_documents WHERE processing_status='Ready')",
       )
       .run(stamp(), id);
     if (!updated.changes)
@@ -248,13 +255,20 @@ export function createChunkStore(db, documents, run = workerJob) {
         "Only the current, integrity-valid pending batch can be approved.",
         409,
       );
+    if (options.chunkApprovals) {
+      const missing=db.prepare('SELECT 1 FROM knowledge_chunks c LEFT JOIN knowledge_chunk_approval a USING(chunk_id) WHERE c.batch_id=? AND a.chunk_id IS NULL LIMIT 1').get(id);
+      if(missing) throw new DocumentProblem('Chunk approval state is unavailable.',409);
+      db.prepare("UPDATE knowledge_chunk_approval SET state='APPROVED' WHERE explicit=0 AND state='PENDING_APPROVAL' AND chunk_id IN (SELECT chunk_id FROM knowledge_chunks WHERE batch_id=?)").run(id);
+    }
     return { approved: true };
+    });
   }
   return {
     list,
     read,
     generate,
     approve,
+    onRetire(callback) { retire = callback; },
     approvedBatch(id) {
       const b = activeBatch(id);
       if (b?.status !== "Approved" || b.integrity !== "Passed")
@@ -262,6 +276,12 @@ export function createChunkStore(db, documents, run = workerJob) {
           "An approved current batch is required.",
           409,
         );
+      let rows=content.all(id,-1,0);
+      if(options.chunkApprovals){
+        if(db.prepare('SELECT 1 FROM knowledge_chunks c LEFT JOIN knowledge_chunk_approval a USING(chunk_id) WHERE c.batch_id=? AND a.chunk_id IS NULL LIMIT 1').get(id)) throw new DocumentProblem('Chunk approval state is unavailable.',409);
+        rows=db.prepare("SELECT c.payload,g.duplicate_group FROM knowledge_chunks c JOIN knowledge_chunk_approval a USING(chunk_id) LEFT JOIN kb_duplicates g USING(chunk_id) WHERE c.batch_id=? AND a.state='APPROVED' ORDER BY c.chunk_index").all(id);
+        if(!rows.length) throw new DocumentProblem('No approved chunks are available for indexing.',409);
+      }
       return {
         batch_id: id,
         document_id: b.document_id,
@@ -269,7 +289,7 @@ export function createChunkStore(db, documents, run = workerJob) {
         settings: JSON.parse(b.settings),
         source_hash: b.source_hash,
         approved_at: b.approved_at,
-        chunks: content.all(id, -1, 0).map((c) => ({
+        chunks: rows.map((c) => ({
           ...JSON.parse(c.payload),
           duplicate_group: c.duplicate_group,
         })),
