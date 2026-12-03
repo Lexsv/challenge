@@ -1,3 +1,4 @@
+import { HybridRetrievalService } from "./knowledge-hybrid.mjs";
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
 import { embeddingPricing } from "../src/embedding-config.ts";
 import { inputTokens } from "./knowledge-embeddings.mjs";
@@ -12,13 +13,12 @@ import { ContextBuilder, insufficient } from "./knowledge-context.mjs";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 
 export function conversationalAdapter(registry, transport, discover, options = {}) {
-  return async (providerId, model) => {
+  const validateSettings = (providerId, model) => {
     if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
       throw new DocumentProblem(
         "Select a supported saved conversational provider.",
         400,
       );
-    if (providerId !== "openai") await discover(providerId);
     if (!registry.modelOptionsFor(providerId).includes(model))
       throw new DocumentProblem(
         "Select a supported conversational model in Providers.",
@@ -35,6 +35,13 @@ export function conversationalAdapter(registry, transport, discover, options = {
       throw new DocumentProblem(
         "Context limits are unavailable for this model. Refresh the provider catalog or choose another model.",
       );
+    return { config, replyTokens };
+  };
+  const factory = async (providerId, model, diagnostics) => {
+    if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
+      throw new DocumentProblem("Select a supported saved conversational provider.",400);
+    if (providerId !== "openai") await discover(providerId);
+    const { config, replyTokens } = validateSettings(providerId, model);
     const adapter=createManagerLlmAdapter({
       ...config,
       apiKey: "",
@@ -45,11 +52,13 @@ export function conversationalAdapter(registry, transport, discover, options = {
           id === "openai"
             ? { max_output_tokens: replyTokens }
             : { max_completion_tokens: replyTokens };
-        return transport(id, { ...request, ...bound }, undefined, undefined, guard);
+        return transport(id, { ...request, ...bound }, undefined, undefined, guard, diagnostics);
       },
     });
     return {...adapter,generationParameters:{maxOutputTokens:replyTokens}};
   };
+  // Pure, local preflight: no discovery, credential access or provider requests.
+  return Object.assign(factory, { validate: validateSettings });
 }
 function validate(q) {
   if (
@@ -73,10 +82,9 @@ function validate(q) {
   if (
     q.enabled &&
     (!strategies.includes(q.strategy) ||
-      !Number.isInteger(q.topK) ||
-      q.topK < 1 ||
-      q.topK > ragConfig.maxTopK ||
-      (q.retrievalMode !== undefined && !["vector","lexical"].includes(q.retrievalMode)) ||
+      (q.retrievalMode !== "hybrid" && (!Number.isInteger(q.topK) || q.topK < 1 || q.topK > ragConfig.maxTopK)) ||
+      (q.retrievalMode !== undefined && !["vector","lexical","hybrid"].includes(q.retrievalMode)) ||
+      (q.retrievalMode === "hybrid" && [q.vectorTopK ?? ragConfig.vectorTopK,q.lexicalTopK ?? ragConfig.lexicalTopK,q.finalTopK ?? ragConfig.finalTopK].some(k => !Number.isInteger(k) || k < 1 || k > ragConfig.maxTopK)) ||
       (q.retrievalMode !== "lexical" && q.threshold !== null &&
         (!Number.isFinite(q.threshold) || Math.abs(q.threshold) > 1)))
   )
@@ -115,11 +123,13 @@ export class RagService {
   inFlight = new Set();
   constructor(retrieval, adapter, context = new ContextBuilder(), history = null, lexical = null) {
     Object.assign(this, { retrieval, adapter, context, history, lexical });
+    this.hybrid = lexical ? new HybridRetrievalService(retrieval, lexical) : null;
   }
   async ask(input) {
     validate(input);
     const q={...input,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
-    const retrieval=q.enabled && q.retrievalMode==="lexical" ? this.lexical : this.retrieval;
+    if (q.retrievalMode === "hybrid") Object.assign(q, { vectorTopK:q.vectorTopK??ragConfig.vectorTopK, lexicalTopK:q.lexicalTopK??ragConfig.lexicalTopK, finalTopK:q.finalTopK??ragConfig.finalTopK, topK:q.finalTopK??ragConfig.finalTopK });
+    const retrieval=q.enabled && q.retrievalMode==="hybrid" ? this.hybrid : q.enabled && q.retrievalMode==="lexical" ? this.lexical : this.retrieval;
     if(q.enabled && !retrieval)throw new DocumentProblem("The selected retrieval mode is unavailable.",503);
     const started = performance.now();
     const stats = {
@@ -148,7 +158,7 @@ export class RagService {
       q.provider,
       q.model,
       q.question.trim(),
-      q.enabled ? [q.retrievalMode, q.strategy, q.topK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
+      q.enabled ? [q.retrievalMode, q.strategy, q.topK, q.vectorTopK, q.lexicalTopK, q.finalTopK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
     ]);
     if (this.inFlight.has(requestKey))
       throw new DocumentProblem(
@@ -157,10 +167,16 @@ export class RagService {
       );
     this.inFlight.add(requestKey);
     let sources = [], retrievedSnapshot = [], dispatched = false, result, historyId;
+    let providerRequest = null, providerResponse = null;
+    const diagnostics = {request: value => {providerRequest=value;},response: value => {providerResponse=value;}};
     try { historyId=this.history?.begin(q); } catch { this.inFlight.delete(requestKey); throw new DocumentProblem("Query history is unavailable; the question was not sent.",503); }
     try {
-      const adapter = await this.adapter(q.provider, q.model);
-      stats.generationParameters=adapter.generationParameters??null;
+      if (q.enabled && q.retrievalMode === "hybrid") this.adapter.validate?.(q.provider,q.model);
+      let adapter;
+      if (!q.enabled || q.retrievalMode !== "hybrid") {
+        adapter = await this.adapter(q.provider, q.model, diagnostics);
+        stats.generationParameters=adapter.generationParameters??null;
+      }
       if (q.enabled) {
         sources = await retrieval.retrieve(q, stats);
         stats.retrieved = sources.length;
@@ -172,7 +188,7 @@ export class RagService {
             body: {
               answer: insufficient,
               insufficient: true,
-              detail: q.retrievalMode==="lexical"
+              detail: q.retrievalMode==="hybrid" ? "No eligible chunks were returned by the available retrieval mechanisms." : q.retrievalMode==="lexical"
                 ? "No approved chunks matched the lexical query in this scope."
                 : !stats.embeddingModel
                 ? "There are no eligible indexed batches for this strategy."
@@ -184,6 +200,10 @@ export class RagService {
             },
           };
       }
+      if (!adapter) {
+        adapter = await this.adapter(q.provider, q.model, diagnostics);
+        stats.generationParameters=adapter.generationParameters??null;
+      }
       let messages;
       for (let attempt=0; ; attempt++) {
         const contextStarted=performance.now();
@@ -191,7 +211,7 @@ export class RagService {
         finally { stats.contextMs=(stats.contextMs ?? 0)+Math.round(performance.now()-contextStarted); }
         if (!q.enabled || !retrieval.approvalEligibility) break;
         const current=retrieval.filterCurrent(sources,stats);
-        if (current.length===sources.length) break;
+        if (current.length===sources.length && current.every((c,i)=>c.chunk_id===sources[i].chunk_id && c.score===sources[i].score)) break;
         sources=current;stats.retrieved=sources.length;stats.distinctSources=new Set(sources.map(s=>s.document_id)).size;
         if (!sources.length) return result = {status:200,body:{answer:insufficient,insufficient:true,detail:'No eligible knowledge base context remains.',sources,stats}};
         if (attempt>=3) throw new DocumentProblem('Approval changed repeatedly. Submit the question again.',409);
@@ -215,7 +235,7 @@ export class RagService {
         output = await adapter.complete({
           messages,
           tools: [],
-          ...(eligibility ? {dispatchGuard:(invoke)=>eligibility.dispatch(sources,stats.collection,stats.embeddingModel,()=>{dispatched=true;return invoke();})} : {}),
+          ...(eligibility ? {dispatchGuard:(invoke)=>{ const send=()=>{dispatched=true;return invoke();}; return retrieval.dispatch ? retrieval.dispatch(sources,stats,send) : eligibility.dispatch(sources,stats.collection,stats.embeddingModel,send); }} : {}),
           onMeter: async (m) => {
             stats.returnedModel = m.actualModel ?? null;
             stats.inputTokens = m.actualInputTokens ?? null;
@@ -271,8 +291,28 @@ export class RagService {
       stats.pricingSnapshot={llm:stats.llmPricing??null,embedding:embeddingRate?{...embeddingRate,provider:'openai',model:stats.embeddingModel,unit:'USD per 1M tokens',source:'openai-model-page'}:null,method:'Provider usage multiplied by captured rates; cached-token buckets use the existing token accounting service.'};
       const included=new Set(dispatched ? sources.map(s=>s.chunk_id) : []);
       if(Array.isArray(stats.rawCandidates))stats.rawCandidates=stats.rawCandidates.map(candidate=>({...candidate,included_in_context:candidate.accepted===false ? false : dispatched ? included.has(candidate.chunk_id) : null}));
+      if (stats.hybrid) {
+        const references=new Map(dispatched ? sources.map(s=>[s.chunk_id,s.ref]) : []);
+        const finalizeCandidate = ({ref: _localRef,...candidate}) => ({...candidate,
+          included_in_context:dispatched ? included.has(candidate.chunk_id) : null,
+          ...(references.has(candidate.chunk_id) ? {ref:references.get(candidate.chunk_id)} : {})});
+        stats.hybrid.candidates=stats.hybrid.candidates.map(finalizeCandidate);
+        stats.rawCandidates=stats.rawCandidates?.map(finalizeCandidate) ?? stats.rawCandidates;
+        if (dispatched) retrievedSnapshot=sources.map(s=>({...s}));
+        if (result) result.body.warning=stats.hybrid.warning;
+      }
       if (historyId && result) {
-        try { this.history.finish(historyId,{...result.body,sources:retrievedSnapshot.map((source,index)=>({...source,rank:index+1,included_in_context:included.has(source.chunk_id) ? true : dispatched ? false : null}))}); }
+        const snapshots = new Map(retrievedSnapshot.map(source=>[source.chunk_id,source]));
+        const actual = new Map(dispatched ? sources.map(source=>[source.chunk_id,source]) : []);
+        const candidates = (stats.hybrid?.candidates ?? stats.rawCandidates ?? retrievedSnapshot).map(candidate=>{
+          const {ref:_localRef,...snapshot}={...snapshots.get(candidate.chunk_id),...candidate};
+          return {...snapshot,included_in_context:included.has(candidate.chunk_id),
+            ...(actual.has(candidate.chunk_id)?{ref:actual.get(candidate.chunk_id).ref}:{})};
+        });
+        const historicalSources= retrievedSnapshot.map(({ref:_localRef,...source},index)=>({...source,rank:index+1,
+          included_in_context:included.has(source.chunk_id) ? true : dispatched ? false : null,
+          ...(actual.has(source.chunk_id)?{ref:actual.get(source.chunk_id).ref}:{})}));
+        try { this.history.finish(historyId,{...result.body,providerRequest,providerResponse,candidates,sources:historicalSources}); }
         catch { result.body.historyWarning="The answer completed, but its history could not be saved."; }
       }
     }

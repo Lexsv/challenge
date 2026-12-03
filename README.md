@@ -1,6 +1,6 @@
 # AI Engineering Challenge
 
-Each training day is maintained as an independent project directory at the repository root.
+Training days use project directories at the repository root. Days 21, 22 and 23 share the existing `d21/` project.
 
 | Day | Description | Source code | Git tag | GitHub Release |
 | --- | --- | --- | --- | --- |
@@ -27,6 +27,7 @@ Each training day is maintained as an independent project directory at the repos
 | 20 | Multi-server MCP chat — browse the registry, connect servers and use authorized tools in Week 4 | [Day 20 project](d20/README.md) | — | — |
 | 21 | RAG Knowledge Base — document ingestion, chunking, indexing, and cited retrieval | [Day 21 project](d21/README.md) | — | — |
 | 22 | Completed — RAG evaluation and knowledge base refinements. Day 22 functionality was implemented in D21. | [Day 21–22 project](d21/README.md) | — | — |
+| 23 | Completed — SQLite–Qdrant stabilization, SQLite FTS5/BM25 lexical search, vector similarity filtering, Hybrid Search with RRF and independent Top K settings, degraded retrieval warnings, extended Q&A History with captured Request/Response JSON and execution statistics, English/Russian comparative evaluations, and UI/UX refinements. Query Rewrite is deferred to future conversational RAG integration. | [Day 21–23 project](d21/) · [Evaluation results](d21/docs/evaluations/README.md) | — | — |
 
 Historical tag links point to the original published revisions.
 

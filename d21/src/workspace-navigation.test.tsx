@@ -1,4 +1,4 @@
-import { appConfig } from "./app-config.ts";
+import { appConfig, laboratoryWeeks } from "./app-config.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
@@ -44,4 +44,10 @@ it("sidebar control invokes its toggle and saves the chosen mode",()=>{
  const onToggle=vi.fn();const element=SidebarToggle({expanded:false,onToggle});
  const button=element.props.children as {props:{onClick:()=>void}};button.props.onClick();expect(onToggle).toHaveBeenCalledOnce();
  const setItem=vi.fn();try{vi.stubGlobal("localStorage",{setItem});persistSidebarPreference(true);persistSidebarPreference(false);expect(setItem.mock.calls).toEqual([["workspace.sidebar.expanded","true"],["workspace.sidebar.expanded","false"]]);}finally{vi.unstubAllGlobals();}
+});
+
+it.each(laboratoryWeeks)("renders the configured subtitle for $label",({dayLabel})=>{
+ const html=renderToStaticMarkup(<WorkspaceShell pages={pages} selected="lab" dayLabel={dayLabel} providerProblem={false} onSelect={()=>{}}><p>Laboratory</p></WorkspaceShell>);
+ const header=html.slice(html.indexOf("<header"),html.indexOf("</header>"));
+ expect(header).toContain(dayLabel);expect(header).not.toContain("Day 21–22");
 });

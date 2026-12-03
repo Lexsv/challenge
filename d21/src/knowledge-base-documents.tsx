@@ -1,3 +1,4 @@
+import { StrategyField } from "./knowledge-base-common";
 import ExpandMore from "@mui/icons-material/ExpandMore";
 import { FileIcon } from "./knowledge-document-picker";
 import {
@@ -196,20 +197,7 @@ export function UploadDocuments({
               }}
             />
           </Box>
-          <TextField
-            select
-            fullWidth
-            label="Generate with"
-            value={strategy}
-            disabled={busy}
-            onChange={(e) => setStrategy(e.target.value as typeof strategy)}
-          >
-            {["Both strategies", ...strategies].map((s) => (
-              <MenuItem key={s} value={s}>
-                {s}
-              </MenuItem>
-            ))}
-          </TextField>
+          <StrategyField value={strategy} change={setStrategy} includeAll label="Generate with" disabled={busy}/>
           <Typography variant="caption">
             Stored locally · {fileSize(ingestionConfig.maxBytes)} per file ·{" "}
             {ingestionConfig.maxCharacters.toLocaleString()} characters per

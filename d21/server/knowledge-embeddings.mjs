@@ -5,18 +5,22 @@ import {
   estimatedEmbeddingCost,
 } from "../src/embedding-config.ts";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
+import { IndependentRetrievalFailure, recognizedNetworkFailure } from "./knowledge-retrieval-failure.mjs";
 let encoder;
 export function inputTokens(text) {
   encoder ??= getEncoding("cl100k_base");
   return encoder.encode(text, [], []).length;
 }
 export function vectorValid(v, d) {
-  return (
-    Array.isArray(v) &&
-    v.length === d &&
-    v.every(Number.isFinite) &&
-    v.some((x) => x !== 0)
-  );
+  if (!Array.isArray(v) || v.length !== d) return false;
+  let nonzero = false;
+  for (let i = 0; i < d; i++) {
+    if (!Object.hasOwn(v, i)) return false;
+    const coordinate = v[i];
+    if (!Number.isFinite(coordinate)) return false;
+    if (coordinate !== 0) nonzero = true;
+  }
+  return nonzero;
 }
 export function selectModel(model) {
   if (!isEmbeddingModel(model))
@@ -63,14 +67,20 @@ export class OpenAIEmbeddingProvider {
         input: inputs,
         encoding_format: "float",
       });
-    } catch {
-      throw new DocumentProblem(
+    } catch (error) {
+      // A decoder can identify an external protocol failure at its exact
+      // boundary. Arbitrary SyntaxErrors/TypeErrors remain internal failures.
+      if (error instanceof IndependentRetrievalFailure) throw error;
+      if (!recognizedNetworkFailure(error)) throw new DocumentProblem("Embedding transport failed unexpectedly.",502);
+      throw new IndependentRetrievalFailure(
         "OpenAI request interrupted. Usage may have been billed; retry explicitly.",
         502,
       );
     }
+    if (!result || !Number.isInteger(result.status) || result.status < 100 || result.status > 599)
+      throw new TypeError("Invalid embedding transport contract.");
     if (result.status !== 200)
-      throw new DocumentProblem(
+      throw new IndependentRetrievalFailure(
         "OpenAI embeddings returned HTTP " +
           result.status +
           ". Verify access or retry.",
@@ -78,23 +88,25 @@ export class OpenAIEmbeddingProvider {
       );
     const body = result.body;
     if (
+      !body || typeof body !== "object" || Array.isArray(body) ||
       body?.model !== profile.model ||
       !Array.isArray(body.data) ||
       body.data.length !== inputs.length
     )
-      throw new DocumentProblem(
+      throw new IndependentRetrievalFailure(
         "OpenAI returned a mismatched model or response count.",
       );
     const vectors = new Array(inputs.length);
     for (const item of body.data) {
       if (
+        !item || typeof item !== "object" || Array.isArray(item) ||
         !Number.isInteger(item.index) ||
         item.index < 0 ||
         item.index >= inputs.length ||
         vectors[item.index] ||
         !vectorValid(item.embedding, profile.dimensions)
       )
-        throw new DocumentProblem(
+        throw new IndependentRetrievalFailure(
           "Invalid vector, dimensions or input index in provider response.",
         );
       vectors[item.index] = item.embedding;

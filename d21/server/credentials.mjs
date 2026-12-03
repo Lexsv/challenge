@@ -4,7 +4,9 @@ import { retryAfterMs } from '../src/execution-policy.ts';
 import { providerError } from './provider-error.mjs';
 import { localUiRequest } from './mcp-routes.mjs';
 import { spawn } from 'node:child_process';
+import { executionSnapshot } from './knowledge-execution-snapshot.mjs';
 import { fileURLToPath } from 'node:url';
+import { IndependentRetrievalFailure } from './knowledge-retrieval-failure.mjs';
 
 const endpoints = Object.freeze({
   openai: 'https://api.openai.com/v1/responses',
@@ -40,7 +42,7 @@ export class MacKeychainStore {
 
 // Internal transport; its result contains only sanitized response data or errors.
 export function createSavedProviderTransport(store = new MacKeychainStore(), fetcher = fetch, waitForPending = async () => {}, clock = serverClock) {
-  return async (provider, value, isCurrent = () => true, signal, dispatchGuard) => {
+  return async (provider, value, isCurrent = () => true, signal, dispatchGuard, diagnostics) => {
     if (typeof provider !== 'string' || !Object.hasOwn(endpoints, provider)) return { status: 404, body: { error: 'Unsupported saved-key provider.' } };
     try {
       await waitForPending(provider);
@@ -57,10 +59,14 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
         ? { ...extra, model: value.model, store: false, input: value.input, ...(value.reasoning && typeof value.reasoning === 'object' ? {reasoning:value.reasoning} : {}), ...(typeof value.instructions === 'string' ? {instructions:value.instructions} : {}), ...(value.text && typeof value.text === 'object' ? {text:value.text} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_output_tokens) && value.max_output_tokens > 0 ? { max_output_tokens: value.max_output_tokens } : {}) }
         : { ...extra, model: value.model, messages: value.messages, ...(value.response_format && typeof value.response_format === 'object' ? {response_format:value.response_format} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_completion_tokens) && value.max_completion_tokens > 0 ? { max_completion_tokens: value.max_completion_tokens } : {}) };
       const requestBody=JSON.stringify(withServerTime(payload, clock()));
-      const dispatch=()=>fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
+      const dispatch=()=>{
+        diagnostics?.request(executionSnapshot({provider,model:value.model,body:JSON.parse(requestBody)},key));
+        return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
+      };
       const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
-      if (!response.ok) { const data = await response.json().catch(() => null); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data)} }; }
+      if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data)} }; }
       const serialized=JSON.stringify(await response.json());
+      diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:JSON.parse(serialized)},key));
       return {status:200,body:JSON.parse(serialized.split(JSON.stringify(key).slice(1,-1)).join('[redacted]'))};
     } catch { return { status:503, body:{error:'Saved credential operation unavailable.'} }; }
   };
@@ -129,7 +135,16 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
     const revision=generation('openai'),key=await store.read('openai');
     if(!key||generation('openai')!==revision)return {status:401};
     const response=await fetcher('https://api.openai.com/v1/embeddings',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(90000)});
-    return {status:response.status,body:response.ok?await response.json():null};
+    let body=null;
+    if(response.ok) {
+      try { body=await response.json(); }
+      catch(error) {
+        if(error instanceof SyntaxError)
+          throw new IndependentRetrievalFailure('OpenAI embedding response could not be decoded.',502);
+        throw error;
+      }
+    }
+    return {status:response.status,body};
   }
   const route = async (req, path, reply) => {
     const match = path.match(/^\/api\/credentials(?:\/([a-z-]+)(?:\/(verify|request|models|reveal))?)?$/);

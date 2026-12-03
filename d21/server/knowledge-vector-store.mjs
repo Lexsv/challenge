@@ -1,7 +1,8 @@
-import { QdrantClient } from "@qdrant/js-client-rest";
+import { QdrantClient, QdrantClientConfigError, QdrantClientTimeoutError, QdrantClientUnexpectedResponseError, QdrantClientResourceExhaustedError } from "@qdrant/js-client-rest";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { vectorValid } from "./knowledge-embeddings.mjs";
-import { qdrantConnection } from './runtime-config.mjs';
+import { qdrantConnection, RuntimeConfigError } from './runtime-config.mjs';
+import { IndependentRetrievalFailure, recognizedNetworkFailure } from './knowledge-retrieval-failure.mjs';
 export const splitPages = (a, n = 64) =>
   Array.from({ length: Math.ceil(a.length / n) }, (_, i) =>
     a.slice(i * n, (i + 1) * n),
@@ -20,7 +21,10 @@ export class QdrantVectorStore {
   }
   static configured() {
     let connection;
-    try { connection=qdrantConnection(); } catch(error) { throw fail(error.message); }
+    try { connection=qdrantConnection(); } catch(error) {
+      if (error instanceof RuntimeConfigError) throw new IndependentRetrievalFailure(error.message,503);
+      throw error;
+    }
     return new QdrantVectorStore(
       new QdrantClient({
         url: connection.url,
@@ -35,18 +39,30 @@ export class QdrantVectorStore {
       return await fn();
     } catch (e) {
       if (e instanceof DocumentProblem) throw e;
-      throw fail(
+      // The SDK's generated HTTP errors expose this response contract. Status
+      // alone is deliberately insufficient (e.g. a local SQLite error).
+      const httpResponse = e instanceof Error && Number.isInteger(e.status) && e.status >= 400 && e.status <= 599 &&
+        e.headers instanceof Headers && typeof e.url === 'string' && typeof e.getActualType === 'function';
+      const independent = recognizedNetworkFailure(e) || httpResponse ||
+        e instanceof QdrantClientTimeoutError || e instanceof QdrantClientConfigError ||
+        e instanceof QdrantClientUnexpectedResponseError || e instanceof QdrantClientResourceExhaustedError;
+      const Problem = independent ? IndependentRetrievalFailure : DocumentProblem;
+      throw new Problem(
         "Qdrant request failed" +
           (Number.isInteger(e.status) ? " (HTTP " + e.status + ")" : "") +
           ". Check local service and authentication.",
+        503,
       );
     }
   }
   async collection(name, profile, create = false) {
     return this.safe(async () => {
-      if (!(await this.client.collectionExists(name)).exists) {
+      const existence = await this.client.collectionExists(name);
+      if (typeof existence?.exists !== 'boolean')
+        throw new IndependentRetrievalFailure('Invalid Qdrant collection-existence response.',502);
+      if (!existence.exists) {
         if (!create)
-          throw fail(
+          throw new IndependentRetrievalFailure(
             "Collection is missing. Initialize the local collections.",
             409,
           );
@@ -63,17 +79,24 @@ export class QdrantVectorStore {
           if (e.status !== 409) throw e;
         }
       }
-      const info = await this.client.getCollection(name),
-        v = info.config.params.vectors,
-        m = info.config.metadata;
+      const info = await this.client.getCollection(name);
+      const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+      if (!object(info) || !object(info.config) || !object(info.config.params) ||
+          !object(info.config.params.vectors))
+        throw new IndependentRetrievalFailure('Invalid Qdrant collection-information response.',502);
+      const v = info.config.params.vectors, m = info.config.metadata;
+      if (!Number.isSafeInteger(v.size) || v.size <= 0 || typeof v.distance !== 'string')
+        throw new IndependentRetrievalFailure('Invalid Qdrant collection-information response.',502);
       if (
-        v?.size !== profile.dimensions ||
+        !object(m) || typeof m.embedding_provider !== 'string' || typeof m.embedding_model !== 'string' ||
+        !Number.isSafeInteger(m.embedding_dimensions) || m.embedding_dimensions <= 0 ||
+        v.size !== profile.dimensions ||
         v?.distance !== "Cosine" ||
         m?.embedding_provider !== profile.provider ||
         m?.embedding_model !== profile.model ||
         m?.embedding_dimensions !== profile.dimensions
       )
-        throw fail(
+        throw new IndependentRetrievalFailure(
           "Collection embedding space is incompatible. Explicit model migration and reindexing are required.",
           409,
         );
@@ -88,12 +111,18 @@ export class QdrantVectorStore {
     });
   }
   async search(name, vector, batches, limit, threshold, documentIds) {
-    return this.safe(async () => (await this.client.query(name, {
-      query: vector, limit, filter: {must:[{key:"batch_id",match:{any:batches}}, {key:"document_id",match:{any:documentIds}}]},
-      with_payload: false, with_vector: false,
-      ...(threshold === null ? {} : {score_threshold:threshold}),
-    })).points);
+    return this.safe(async () => {
+      const response = await this.client.query(name, {
+        query: vector, limit, filter: {must:[{key:"batch_id",match:{any:batches}}, {key:"document_id",match:{any:documentIds}}]},
+        with_payload: false, with_vector: false,
+        ...(threshold === null ? {} : {score_threshold:threshold}),
+      });
+      if (!Array.isArray(response?.points))
+        throw new IndependentRetrievalFailure("Invalid Qdrant search response.",502);
+      return response.points;
+    });
   }
+
   async get(name, ids, vectors = false) {
     return this.safe(() =>
       this.client.retrieve(name, {

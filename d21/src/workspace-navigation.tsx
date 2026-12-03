@@ -108,12 +108,14 @@ export function WorkspaceHeaderSlot({
 
 function WorkspaceHeader({
   name,
+  dayLabel,
   selectorRef,
   navigationRef,
   actionsRef,
   children,
 }: {
   name: string;
+  dayLabel: string;
   selectorRef: (node: HTMLDivElement | null) => void;
   navigationRef: (node: HTMLDivElement | null) => void;
   actionsRef: (node: HTMLDivElement | null) => void;
@@ -150,11 +152,11 @@ function WorkspaceHeader({
           {name}
         </Typography>
         <Typography component="div" variant="caption" color="text.secondary">
-          {appConfig.dayLabel}
+          {dayLabel}
         </Typography>
         </Box>
       </Box>
-      <Box ref={selectorRef} sx={{ gridArea: "selector", minWidth: 0, py: { xs: 0.5, md: 0 }, "&:empty": { display: "none" } }} />
+      <Box ref={selectorRef} sx={{ gridArea: "selector", ml: {md:name === "Labs" ? 1 : 0}, minWidth: 0, py: { xs: 0.5, md: 0 }, "&:empty": { display: "none" } }} />
       <Box
         ref={navigationRef}
         sx={{
@@ -193,7 +195,9 @@ export function WorkspaceShell<Page extends string>({
   onSelect,
   providerProblem,
   children,
+  dayLabel = appConfig.dayLabel,
 }: {
+  dayLabel?: string;
   pages: readonly { id: Page; label: string; icon: SvgIconComponent }[];
   selected: Page;
   onSelect: (page: Page) => void;
@@ -290,6 +294,7 @@ export function WorkspaceShell<Page extends string>({
       <Box sx={{ minWidth: 0 }}>
         <WorkspaceHeader
           name={moduleName}
+          dayLabel={dayLabel}
           selectorRef={setSelector}
           navigationRef={setNavigation}
           actionsRef={setActions}

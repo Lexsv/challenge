@@ -446,7 +446,7 @@ test("chunk HTTP routes enforce local access, method, readiness and real persist
 test('isolated coordinated backend migrates and exposes scoped approval only with safeguards enabled',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'day21-coordinated-')),path=join(dir,'sessions.sqlite');
   const points=new Map(),vec=()=>Array(1536).fill(.01);let embeddingCalls=0,llmCalls=0,lastPayload;
-  const provider={revision:1,verify:async p=>({...p,actualTokens:0}),embedBatch:async(p,inputs)=>{embeddingCalls++;return {model:p.model,vectors:inputs.map(vec),tokens:1,durationMs:1}},embedOne:async p=>({model:p.model,vectors:[vec()],tokens:1})};
+  const provider={revision:1,verify:async p=>({...p,actualTokens:0}),embedBatch:async(p,inputs)=>{embeddingCalls++;return {model:p.model,vectors:inputs.map(vec),tokens:1,durationMs:1}},embedOne:async p=>({model:p.model,vectors:[vec()],tokens:1,durationMs:0})};
   const store={collection:async()=>({}),get:async(n,ids)=>ids.map(id=>points.get(n+id)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(n+p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(n+p.id).payload,p.payload)),search:async(n,v,batches,limit,threshold,docs)=>[...points.entries()].filter(([key,p])=>key.startsWith(n)&&batches.includes(p.payload.batch_id)&&docs.includes(p.payload.document_id)).slice(0,limit).map(([,p])=>({id:p.id,score:.8}))};
   const opts={chunkApprovals:true,embeddingProvider:provider,vectorStore:()=>store,credentialStore:{status:async()=>true,read:async()=> 'fixture-only',save:async()=>{},forget:async()=>{}},fetcher:async(_url,init)=>{llmCalls++;lastPayload=JSON.parse(init.body);return new Response(JSON.stringify({model:'gpt-5.6-luna',output:[{type:'message',content:[{type:'output_text',text:'Synthetic answer [S1]'}]}]}),{status:200});}};
   let app=createSessionServer(path,opts);async function open(){app.listen(0,'127.0.0.1');await once(app,'listening');return 'http://127.0.0.1:'+app.address().port;}
@@ -488,7 +488,7 @@ test("a newly ingested document becomes searchable independently after each veri
   const {defaultEmbeddingModel:model}=await import("../src/embedding-config.ts");
   const f=await fixture(t);
   const points=new Map(),vector=()=>Array(1536).fill(.01);
-  const provider={verify:async()=>({model}),embedBatch:async(p,ss)=>({vectors:ss.map(vector),tokens:ss.length,durationMs:1}),embedOne:async()=>({vectors:[vector()],tokens:1,model})};
+  const provider={verify:async()=>({model}),embedBatch:async(p,ss)=>({vectors:ss.map(vector),tokens:ss.length,durationMs:1}),embedOne:async()=>({vectors:[vector()],tokens:1,model,durationMs:0})};
   const store={collection:async()=>{},get:async(n,ids)=>ids.map(i=>points.get(i)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(p.id).payload,p.payload)),
     search:async(n,v,batches,k,th,docs)=>[...points.values()].filter(p=>batches.includes(p.payload.batch_id)&&docs.includes(p.payload.document_id)).slice(0,k).map(p=>({id:p.id,score:.7}))};
   const index=createIndexService(f.db,f.store,provider,()=>store),retrieval=new RetrievalService(index,provider,()=>store);
@@ -541,7 +541,7 @@ test('replaced chunks are fenced from retrieval and regeneration makes no embedd
  const {RetrievalService}=await import('./knowledge-retrieval.mjs');
  const {defaultEmbeddingModel:model}=await import('../src/embedding-config.ts');
  const f=await fixture(t),points=new Map();let calls=0;
- const provider={revision:1,verify:async()=>({model}),embedBatch:async(p,inputs)=>{calls++;return {vectors:inputs.map(()=>Array(1536).fill(.01)),tokens:inputs.length,durationMs:1}},embedOne:async()=>({vectors:[Array(1536).fill(.01)],tokens:1,model})};
+ const provider={revision:1,verify:async()=>({model}),embedBatch:async(p,inputs)=>{calls++;return {vectors:inputs.map(()=>Array(1536).fill(.01)),tokens:inputs.length,durationMs:1}},embedOne:async()=>({vectors:[Array(1536).fill(.01)],tokens:1,model,durationMs:0})};
  const store={collection:async()=>{},get:async(n,ids)=>ids.map(id=>points.get(id)).filter(Boolean),put:async(n,ps)=>ps.forEach(p=>points.set(p.id,p)),verify:async(n,ps)=>ps.forEach(p=>assert.deepEqual(points.get(p.id).payload,p.payload)),search:async(n,v,bs)=>[...points.values()].filter(p=>bs.includes(p.payload.batch_id)).map(p=>({id:p.id,score:.7}))};
  const index=createIndexService(f.db,f.store,provider,()=>store),retrieval=new RetrievalService(index,provider,()=>store);
  const doc=await f.add('isolated.txt','retail policy. '.repeat(80)),cfg={...defaults['Fixed Size'],size:500,overlap:50};

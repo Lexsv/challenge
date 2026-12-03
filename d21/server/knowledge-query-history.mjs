@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ragConfig } from '../src/knowledge-rag-config.ts';
-import { localUiRequest } from './mcp-routes.mjs';
+import { localUiRequest, readConfig } from './mcp-routes.mjs';
+import { executionSnapshot } from './knowledge-execution-snapshot.mjs';
 
 const SORTS={timestamp:'started_at',retrieved:"json_extract(result,'$.stats.retrieved')",similarity:"CASE WHEN coalesce(json_extract(request,'$.retrievalMode'),'vector')='vector' THEN (SELECT avg(CAST(json_extract(value,'$.score') AS REAL)) FROM json_each(result,'$.sources')) END",tokens:"json_extract(result,'$.stats.totalLlmTokens')",cost:"CASE WHEN json_extract(result,'$.stats.currency')='USD' THEN json_extract(result,'$.stats.totalCost') END",duration:"json_extract(result,'$.stats.totalMs')"};
 function filters(input={}) {
@@ -45,16 +46,27 @@ export function createQueryHistory(db) {
   const insert=db.prepare('INSERT INTO knowledge_query_history(id,started_at,owner,status,request) VALUES(?,?,?,?,?)');
   const finish=db.prepare("UPDATE knowledge_query_history SET status=?,result=?,finished_at=?,owner=NULL WHERE id=? AND status='running'");
   return {
+    clear() {
+      db.exec('SAVEPOINT clear_query_history');
+      try {
+        const {changes}=db.prepare('DELETE FROM knowledge_query_history').run();
+        db.exec('RELEASE clear_query_history');
+        return {deleted:Number(changes)};
+      } catch(error) {
+        db.exec('ROLLBACK TO clear_query_history; RELEASE clear_query_history');
+        throw error;
+      }
+    },
     begin(q) {
       const id=randomUUID();
-      const request={retrievalMode:q.enabled?(q.retrievalMode??"vector"):null,question:q.question,provider:q.provider,model:q.model,enabled:q.enabled,strategy:q.enabled?q.strategy:null,topK:q.enabled?q.topK:null,threshold:q.enabled?q.threshold:null,documentIds:q.enabled?(q.documentIds??null):null,generationParameters:{configuredMaxOutputTokens:ragConfig.maxOutputTokens}};
+      const request={retrievalMode:q.enabled?(q.retrievalMode??"vector"):null,question:q.question,provider:q.provider,model:q.model,enabled:q.enabled,strategy:q.enabled?q.strategy:null,topK:q.enabled?(q.retrievalMode==='hybrid'?q.finalTopK:q.topK):null,...(q.enabled&&q.retrievalMode==='hybrid'?{vectorTopK:q.vectorTopK,lexicalTopK:q.lexicalTopK,finalTopK:q.finalTopK}:{}),threshold:q.enabled?q.threshold:null,documentIds:q.enabled?(q.documentIds??null):null,generationParameters:{configuredMaxOutputTokens:ragConfig.maxOutputTokens}};
       insert.run(id,Date.now(),process.pid,'running',JSON.stringify(request));return id;
     },
     finish(id,body) {
       const original=body.stats??{};
       const stats={...original,
         totalLlmTokens:original.inputTokens != null && original.outputTokens != null ? original.inputTokens+original.outputTokens : null,
-        embeddingCost:original.retrievalMode==='lexical' ? 0 : original.enabled && original.embeddingTokens == null ? null : original.enabled ? original.embeddingCost??null : null,
+        embeddingCost:original.retrievalMode==='hybrid' ? original.embeddingCost??null : original.retrievalMode==='lexical' ? 0 : original.enabled && original.embeddingTokens == null ? null : original.enabled ? original.embeddingCost??null : null,
         llmCost:original.llmMs == null ? null : original.llmCost??null,
         totalCost:original.totalCost??null,
         pricingSnapshot:original.pricingSnapshot ?? null, currency:original.totalCost == null ? null : (original.currency ?? original.pricingSnapshot?.llm?.currency ?? original.pricingSnapshot?.embedding?.currency ?? 'USD'),
@@ -65,7 +77,8 @@ export function createQueryHistory(db) {
       if(original.llmMs != null && original.llmCost==null)stats.totalCost=null;
       if(original.llmMs == null && (!original.enabled || original.embeddingTokens==null))stats.totalCost=null;
       if(stats.totalCost==null)stats.currency=null;
-      const result={answer:body.answer??null,error:body.error??null,insufficient:body.insufficient??false,sources:body.sources??[],stats};
+      const result={warning:body.warning??null,answer:body.answer??null,error:body.error??null,detail:body.detail??null,insufficient:body.insufficient??false,sources:body.sources??[],stats,
+        candidates:body.candidates??null,providerRequest:executionSnapshot(body.providerRequest??null),providerResponse:executionSnapshot(body.providerResponse??null)};
       finish.run(body.error?'failed':'completed',JSON.stringify(result),Date.now(),id);
     },
     read(id) {
@@ -100,7 +113,7 @@ export function createQueryHistory(db) {
         avg(json_extract(result,'$.stats.llmMs')) AS average_llm_ms,
         count(json_extract(result,'$.stats.llmMs')) AS measured_llm_ms
         FROM knowledge_query_history ${where}`).get(...args);
-      const mode="CASE WHEN json_extract(request,'$.enabled')=0 THEN 'Without RAG' WHEN json_extract(request,'$.retrievalMode')='lexical' THEN 'Lexical · '||json_extract(request,'$.strategy') ELSE json_extract(request,'$.strategy') END";
+      const mode="CASE WHEN json_extract(request,'$.enabled')=0 THEN 'Without RAG' WHEN json_extract(request,'$.retrievalMode')='hybrid' THEN 'Hybrid · '||json_extract(request,'$.strategy') WHEN json_extract(request,'$.retrievalMode')='lexical' THEN 'Lexical · '||json_extract(request,'$.strategy') ELSE json_extract(request,'$.strategy') END";
       const modes=db.prepare(`SELECT ${mode} AS mode,count(*) AS executions,
         sum(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS successful,
         sum(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
@@ -153,7 +166,7 @@ export function createQueryHistory(db) {
         }
         if(row.status!=='completed'||!request.enabled||!stats?.generationParameters||!Array.isArray(stats.indexRevision)||!stats.indexRevision.length||stats.indexRevision.some(v=>!v.document_id||!v.source_hash)||!stats.embeddingModel||!Number.isInteger(request.topK)||!['Fixed Size','Structure-based'].includes(request.strategy)) {insufficient.push(row.id);continue;}
         const docs=stats.indexRevision.map(v=>[v.document_id,v.source_hash]).sort((a,b)=>a[0].localeCompare(b[0]));
-        const key=JSON.stringify([request.question,request.provider,request.model,stats.generationParameters,docs,request.topK,request.threshold,stats.embeddingModel]);
+        const key=JSON.stringify([request.question,request.provider,request.model,stats.generationParameters,request.retrievalMode??'vector',request.vectorTopK??null,request.lexicalTopK??null,request.finalTopK??null,docs,request.topK,request.threshold,stats.embeddingModel]);
         if(!groups.has(key))groups.set(key,{fixed:[],structured:[]});
         groups.get(key)[request.strategy==='Fixed Size'?'fixed':'structured'].push(row.id);
       }
@@ -174,6 +187,13 @@ export function queryHistoryRoutes(service) {
     const prefix='/api/knowledge/query-history/';
     const detail=path.startsWith(prefix) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path.slice(prefix.length));
     if(!detail&&!['/api/knowledge/query-history','/api/knowledge/query-history/overview','/api/knowledge/query-history/export','/api/knowledge/query-history/matches'].includes(path))return false;
+    if(req.method==='DELETE' && path==='/api/knowledge/query-history') {
+      if(!localUiRequest(req,'knowledge')){reply(403,{error:'Use the local Knowledge Base interface.'});return true;}
+      let input;try{input=await readConfig(req);}catch{reply(400,{error:'Confirm history deletion.'});return true;}
+      if(input?.confirm!==true){reply(400,{error:'Confirm history deletion.'});return true;}
+      try{reply(200,service.clear());}catch{reply(500,{error:'Could not clear query history. No records were deleted.'});}
+      return true;
+    }
     if(req.method!=='GET'||!localUiRequest(req,'knowledge')) {reply(req.method==='GET'?403:405,{error:'Use the local Knowledge Base interface.'});return true;}
     try { if(detail){const record=service.read(path.slice(prefix.length));reply(record?200:404,record??{error:'Query history record not found.'});return true;} const params=new URL(req.url,'http://localhost').searchParams; let filter;try{filter=parseParams(params);}catch{reply(400,{error:'Invalid history filter or sorting.'});return true;} if(path.endsWith('/overview')){reply(200,service.overview(filter));return true;} if(path.endsWith('/matches')){reply(200,service.matches(filter));return true;} if(path.endsWith('/export')) {const rows=[['Query ID','Started at UTC','Question','Status','RAG','Strategy','Provider','Model','Retrieved chunks','Context included','Input tokens','Output tokens','Estimated total cost USD','Duration ms']];let offset=0;while(true){const page=service.list({...filter,limit:100,offset});for(const r of page.items){const s=r.result?.stats??{};rows.push([r.id,new Date(r.started_at).toISOString(),r.request.question,r.status,r.request.enabled?'Yes':'No',r.request.strategy,r.request.provider,r.request.model,s.retrieved,s.contextIncluded,s.inputTokens,s.outputTokens,s.currency==='USD'?s.totalCost:null,s.totalMs]);}offset+=page.items.length;if(offset>=page.total||!page.items.length)break;}reply(200,rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),{contentType:'text/csv; charset=utf-8'});return true;} const rawLimit=Number(params.get('limit')??50), rawOffset=Number(params.get('offset')??0); if(!Number.isSafeInteger(rawLimit)||rawLimit<1||rawLimit>100||!Number.isSafeInteger(rawOffset)||rawOffset<0) { reply(400,{error:'Invalid history page.'}); return true; } reply(200,service.list({...filter,limit:rawLimit,offset:rawOffset})); } catch { reply(500,{error:'Query history is unavailable.'}); }
     return true;

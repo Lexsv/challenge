@@ -44,7 +44,7 @@ export function DocumentPicker({
   selection: string[] | null;
   change: (s: string[] | null) => void;
   disabled: boolean;
-  retrievalMode?: "vector" | "lexical";
+  retrievalMode?: "vector" | "lexical" | "hybrid";
 }) {
   const [search, setSearch] = useState("");
   const changeRef = useRef(change);
@@ -53,8 +53,8 @@ export function DocumentPicker({
     const controls = <Stack direction="row" onMouseDown={e=>e.preventDefault()}><Button onClick={()=>changeRef.current(null)}>Select all</Button><Button onClick={()=>changeRef.current([])}>Clear selection</Button></Stack>;
     return <Paper {...props}>{controls}{children}{controls}</Paper>;
   }, []);
-  const life = (d: DocumentRecord) => retrievalMode === "lexical"
-    ? {available: lexicalAvailable(d,strategy,batches),state: lexicalAvailable(d,strategy,batches) ? "Approved for lexical search" : lifecycle(d,strategy,batches,index).state}
+  const life = (d: DocumentRecord) => retrievalMode !== "vector"
+    ? {available: lexicalAvailable(d,strategy,batches),state: lexicalAvailable(d,strategy,batches) ? "Approved for lexical retrieval" : lifecycle(d,strategy,batches,index).state}
     : lifecycle(d, strategy, batches, index);
   const available = docs.filter((d) => life(d).available);
   const selected = available.filter(
@@ -87,7 +87,7 @@ export function DocumentPicker({
         renderTags={() => (
           <Typography variant="body2" sx={{ mx: 0.5 }}>
             {selection === null
-              ? retrievalMode === "lexical" ? "All approved documents" : "All indexed documents"
+              ? retrievalMode !== "vector" ? "All approved documents" : "All indexed documents"
               : selected.length + " selected"}
           </Typography>
         )}
@@ -120,7 +120,7 @@ export function DocumentPicker({
       />
       <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
         <Typography variant="caption">
-          {docs.length} total · {available.length} {retrievalMode === "lexical" ? "approved" : "indexed"} · {selected.length}{" "}
+          {docs.length} total · {available.length} {retrievalMode !== "vector" ? "approved" : "indexed"} · {selected.length}{" "}
           selected
         </Typography>
       </Stack>

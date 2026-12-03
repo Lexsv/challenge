@@ -1,4 +1,4 @@
-import { weekLabel } from "./app-config";
+import { appConfig, laboratoryWeek, laboratoryWeeks, type LabsWeek } from "./app-config";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
 import ExpandMore from "@mui/icons-material/ExpandMore";
 import Check from "@mui/icons-material/Check";
@@ -113,32 +113,25 @@ const navigation = [
   { id: "settings", label: "Providers", icon: StorageOutlined },
 ] as const;
 
-type LabsWeek = "week1" | "week2" | "week3" | "week4" | "week5";
 type Page = (typeof navigation)[number]["id"];
 
 export function LabsWeekTabs({ value, onChange }: { value: LabsWeek; onChange: (value: LabsWeek) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const weeks = [
-    { value: "week1", icon: ScienceOutlined },
-    { value: "week2", icon: BuildOutlined },
-    { value: "week3", icon: ForumOutlined },
-    { value: "week4", icon: HubOutlined },
-    { value: "week5", icon: MenuBookOutlined },
-  ] as const;
-  const current = weeks.find((week) => week.value === value)!;
-  const Icon = current.icon;
+  const icons = {week1:ScienceOutlined,week2:BuildOutlined,week3:ForumOutlined,week4:HubOutlined,week5:MenuBookOutlined};
+  const current = laboratoryWeek(value);
+  const Icon = icons[current.id];
   return (
     <>
-      <Button id={`labs-${value}-tab`} variant="outlined" startIcon={<Icon />} endIcon={<ExpandMore />} aria-label={`Labs week: ${weekLabel(weeks.indexOf(current) + 1)}`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? "labs-week-menu" : undefined} onClick={(event) => setAnchor(event.currentTarget)} sx={{ whiteSpace: "nowrap" }}>
-        {weekLabel(weeks.indexOf(current) + 1)}
+      <Button id={`labs-${value}-tab`} variant="outlined" startIcon={<Icon />} endIcon={<ExpandMore />} aria-label={`Labs week: ${current.label}`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? "labs-week-menu" : undefined} onClick={(event) => setAnchor(event.currentTarget)} sx={{ whiteSpace: "nowrap" }}>
+        {current.label}
       </Button>
       <Menu id="labs-week-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} MenuListProps={{ "aria-label": "Labs weeks" }}>
-        {weeks.map((week, index) => {
-          const WeekIcon = week.icon;
-          return <MenuItem key={week.value} selected={value === week.value} onClick={() => { onChange(week.value); setAnchor(null); }}>
+        {laboratoryWeeks.map((week) => {
+          const WeekIcon = icons[week.id];
+          return <MenuItem key={week.id} selected={value === week.id} onClick={() => { onChange(week.id); setAnchor(null); }}>
             <ListItemIcon><WeekIcon fontSize="small" /></ListItemIcon>
-            <ListItemText>{weekLabel(index + 1)}</ListItemText>
-            {value === week.value && <Check color="primary" fontSize="small" aria-label="Selected" />}
+            <ListItemText>{week.label}</ListItemText>
+            {value === week.id && <Check color="primary" fontSize="small" aria-label="Selected" />}
           </MenuItem>;
         })}
       </Menu>
@@ -275,6 +268,8 @@ export function App({
   const [excludedTaskIds, setExcludedTaskIds] = useState<string[]>([]);
   const [runMode, setRunMode] = useState<"selected" | "all">("selected");
   const [labsTab, setLabsTab] = useState<LabsWeek>("week1");
+  const dayLabel = tab === "lab" ? laboratoryWeek(labsTab).dayLabel : appConfig.dayLabel;
+  useEffect(()=>{document.title=`${dayLabel} — ${appConfig.name}`;},[dayLabel]);
   const [knowledgeOpened, setKnowledgeOpened] = useState(false);
   const showSharedChat = labsTab === "week3" || labsTab === "week4";
   const [resultTab, setResultTab] = useState<"results" | "history">("results");
@@ -500,7 +495,7 @@ export function App({
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate}
+      <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate} dayLabel={dayLabel}
         providerProblem={Object.values(credentialStates).some(configuredProviderProblem)}>
         <Box role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden={tab !== "lab"}>
           <Stack spacing={2} useFlexGap>
@@ -775,7 +770,7 @@ export function App({
               {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} />}
             </Box>
             <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
-              Week 2 conversation history is saved locally. Agents, Week 1 history, and built-in credentials reset on reload.
+              {laboratoryWeek("week2").label} conversation history is saved locally. Agents, {laboratoryWeek("week1").label} history, and built-in credentials reset on reload.
               Verification and retries may consume tokens.
             </Typography>
           </Stack>

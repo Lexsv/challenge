@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import {
   Box,
-  MenuItem,
+  FormControlLabel,
+  Radio,
+  RadioGroup,
   Paper,
   Stack,
-  TextField,
   Typography,
 } from "@mui/material";
 import { strategies, type Strategy } from "./knowledge-base-data";
@@ -44,30 +45,36 @@ export function KnowledgeCard({
     </Paper>
   );
 }
-export function StrategyField({
+export function StrategyField<T extends Strategy | "Both strategies">({
   value,
   change,
   label = "Chunking strategy",
-  disabled = false, fullWidth = false,
+  disabled = false,
+  includeAll = false,
 }: {
-  value: Strategy;
-  change: (s: Strategy) => void;
+  value: T;
+  change: (strategy: T) => void;
   label?: string;
-  disabled?: boolean; fullWidth?: boolean;
+  disabled?: boolean;
+  includeAll?: boolean;
 }) {
+  const options = includeAll ? ["Both strategies", ...strategies] : strategies;
   return (
-    <TextField
-      select
-      disabled={disabled} fullWidth={fullWidth}
-      label={label}
+    <RadioGroup
+      aria-label={label}
+      aria-disabled={disabled || undefined}
       value={value}
-      onChange={(e) => change(e.target.value as Strategy)}
+      onChange={(event) => change(event.target.value as T)}
     >
-      {strategies.map((s) => (
-        <MenuItem value={s} key={s}>
-          {s}
-        </MenuItem>
+      {options.map((option) => (
+        <FormControlLabel
+          key={option}
+          value={option}
+          label={option === "Both strategies" ? "All" : option}
+          control={<Radio />}
+          disabled={disabled}
+        />
       ))}
-    </TextField>
+    </RadioGroup>
   );
 }

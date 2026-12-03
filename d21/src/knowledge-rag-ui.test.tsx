@@ -14,11 +14,13 @@ it("shows retrieval settings with structured retrieval selected and no generated
     "Enable RAG",
     "Structure-based",
     "Top K",
-    "Conversational provider",
+    "Open Model Settings",
     "Similarity threshold",
     "Submit a question",
   ])
     expect(html).toContain(s);
+  expect(html).not.toContain("Conversational provider");
+  expect(html).not.toContain('aria-labelledby="rag-model-settings-title"');
 });
 it("announces work in progress and renders an explicit backend failure as escaped text", () => {
   expect(renderToStaticMarkup(<AnswerContent busy result={null} />)).toContain(

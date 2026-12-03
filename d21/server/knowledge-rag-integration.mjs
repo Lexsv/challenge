@@ -48,7 +48,7 @@ function setup() {
   const embed = {
     embedOne: async (p, t) => {
       calls.push({ embed: p, text: t });
-      return { model, tokens: 4, vectors: [Array(1536).fill(0.1)] };
+      return { model, tokens: 4, vectors: [Array(1536).fill(0.1)], durationMs: 0 };
     },
   };
   const client = {
@@ -290,4 +290,13 @@ test("selected scope restricts both filters before ranking and never broadens em
  assert.deepEqual(r.body.stats.selectedDocuments,[{id:"d",file_name:"catalog"}]);assert.equal(r.body.stats.eligibleDocuments,2);assert.equal(r.body.stats.distinctSources,1);
  f.chunk.document_id="other-doc";assert.equal((await f.service.ask({...q,documentIds:["d"]})).status,409);
  assert.equal((await f.service.ask({...q,documentIds:[],enabled:false})).status,200);
+});
+
+test("empty and whitespace questions fail before retrieval, history or provider execution in either RAG mode", async () => {
+  for(const enabled of [true,false])for(const question of [""," \t\r\n ","\u00a0\u2003"]) {
+    const f=setup();let historyWrites=0;
+    f.service.history={begin:()=>{historyWrites++;return "unexpected";}};
+    await assert.rejects(f.service.ask({...q,enabled,question}),error=>error instanceof DocumentProblem&&error.status===400);
+    assert.deepEqual(f.calls,[]);assert.equal(historyWrites,0);
+  }
 });

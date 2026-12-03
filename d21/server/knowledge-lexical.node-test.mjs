@@ -524,6 +524,22 @@ test("Q&A uses lexical context and guarded dispatch, preserves BM25 history afte
   assert.equal(calls, 1);
 });
 
+test("history clearing preserves real knowledge tables and snapshots survive regeneration and document deletion", async (t) => {
+  const f=fixture(t),batch=f.add(["historical_function original evidence"]),history=createQueryHistory(f.db);
+  const adapter={dispatchGuardSupported:true,context:{assess:async()=>({tokens:1,limit:1000})},complete:({dispatchGuard})=>dispatchGuard(()=>Promise.resolve({text:'Evidence [S1]'}))};
+  const rag=new RagService({},async()=>adapter,undefined,history,f.service);
+  await rag.ask({question:'historical_function',enabled:true,retrievalMode:'lexical',strategy:'Fixed Size',topK:5,threshold:null,provider:'openai',model:'mock'});
+  const row=history.list().items[0];assert.equal(row.result.candidates[0].text,batch.items[0].text);assert.equal(row.result.candidates[0].ref,'S1');
+  const tables=()=>Object.fromEntries(f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name!='knowledge_query_history' ORDER BY name").all().map(({name})=>[name,f.db.prepare('SELECT * FROM "'+name+'"').all()]));
+  const before=tables();assert.equal(history.clear().deleted,1);assert.deepEqual(tables(),before);
+  // Restore a synthetic snapshot to verify independence through both lifecycle changes.
+  const id=history.begin({...row.request,question:'Preserve snapshot'});history.finish(id,row.result);
+  const snapshot=history.read(id).result;
+  f.chunks.generate(batch.doc,batch.strategy,{...defaults[batch.strategy],size:20,overlap:0});await f.chunks.idle();
+  assert.deepEqual(history.read(id).result,snapshot);f.documents.remove(batch.doc);assert.deepEqual(history.read(id).result,snapshot);
+  assert.equal(history.read(id).result.candidates[0].text,'historical_function original evidence');
+});
+
 test("lexical context is rebuilt after exclusion and dispatch rejects later approval changes", async (t) => {
   const f = fixture(t),
     b = f.add(["needle first", "needle second"]);

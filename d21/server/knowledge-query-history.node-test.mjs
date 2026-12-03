@@ -132,5 +132,5 @@ test('all history endpoints apply matching compound filters',async()=>{
 });
 test('query embedding timing and token provenance distinguish reported usage from missing usage',async()=>{
  const {embedQuestion}=await import('./knowledge-embedding-service.mjs');const profile={provider:'openai',model:'text-embedding-3-small',dimensions:1536};
- for(const tokens of [5,null]){const stats={};const vector=await embedQuestion({embedOne:async()=>({model:profile.model,vectors:[Array(1536).fill(.1)],tokens})},profile,'Synthetic question',stats);assert.equal(vector.length,1536);assert.equal(stats.embeddingTokens,tokens);assert.equal(stats.embeddingTokenSource,tokens===null?null:'provider-reported');assert.ok(stats.embeddingMs>=0);}
+ for(const tokens of [5,null]){const stats={};const vector=await embedQuestion({embedOne:async()=>({model:profile.model,vectors:[Array(1536).fill(.1)],tokens,durationMs:0})},profile,'Synthetic question',stats);assert.equal(vector.length,1536);assert.equal(stats.embeddingTokens,tokens);assert.equal(stats.embeddingTokenSource,tokens===null?null:'provider-reported');assert.ok(stats.embeddingMs>=0);}
 });

@@ -2,6 +2,7 @@ import {
   collections,
   estimatedEmbeddingCost,
 } from "../src/embedding-config.ts";
+import { independentRequest } from "./knowledge-retrieval-failure.mjs";
 import { selectModel } from "./knowledge-embeddings.mjs";
 import { embedQuestion } from "./knowledge-embedding-service.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
@@ -13,7 +14,8 @@ export class RetrievalService {
     Object.assign(this, { index, embeddingProvider, getStore });
     this.approvalEligibility = options.approvalEligibility ?? null;
   }
-  async retrieve(q, stats) {
+  async retrieve(q, stats, options = {}) {
+    const remote = (invoke) => options.hybrid ? independentRequest("vector", invoke) : invoke();
     const name = collections[q.strategy];
     const eligible = this.index
       .activeBatches()
@@ -30,7 +32,7 @@ export class RetrievalService {
       (!Array.isArray(ids) ||
         !ids.length ||
         new Set(ids).size !== ids.length ||
-        ids.some((id) => typeof id !== "string" || !documents.has(id)))
+        ids.some((id) => typeof id !== "string" || (!options.hybrid && !documents.has(id))))
     )
       throw new DocumentProblem(
         "Select eligible indexed documents for this strategy. The selection is empty, invalid or has changed.",
@@ -61,28 +63,33 @@ export class RetrievalService {
         409,
       );
     stats.embeddingModel = profile.model;
-    const store = this.getStore();
-    await store.collection(name, profile);
-    const vector = await embedQuestion(
+    // Validate static contracts before any recoverable remote operation.
+    if (typeof this.getStore !== 'function' || typeof this.embeddingProvider?.embedOne !== 'function')
+      throw new TypeError('Invalid retrieval adapter contract.');
+    const store = await remote(() => this.getStore());
+    if (!store || typeof store.collection !== 'function' || typeof store.search !== 'function')
+      throw new TypeError('Invalid retrieval adapter contract.');
+    await remote(() => store.collection(name, profile));
+    const vector = await remote(() => embedQuestion(
       this.embeddingProvider,
       profile,
       q.question,
       stats,
-    );
+    ));
     stats.embeddingCost = estimatedEmbeddingCost(
       stats.embeddingTokens,
       profile.model,
     );
     const tick = performance.now();
     try {
-      const search = limit => store.search(
+      const search = limit => remote(() => store.search(
         name,
         vector,
         batches.map((b) => b.batch_id),
         limit,
         q.threshold,
         ids,
-      );
+      ));
       const hits = this.approvalEligibility
         ? await searchApprovedCandidates({search,eligibility:this.approvalEligibility,collection:name,model:profile.model,topK:q.topK,threshold:q.threshold,onSearch:attempt=>{(stats.searchAttempts??=[]).push(attempt);},onCandidates:candidates=>{stats.rawCandidates=candidates;stats.rawCandidateCount=candidates.length;stats.acceptedCandidateCount=candidates.some(candidate=>candidate.accepted==null)?null:candidates.filter(candidate=>candidate.accepted).length;}})
         : await search(q.topK);

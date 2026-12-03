@@ -15,4 +15,5 @@ export function createSavedProviderTransport(
   fetcher?: typeof fetch,
   waitForPending?: (provider:string)=>Promise<void>,
   clock?: typeof import("../src/server-time-context.ts").serverClock,
-): (provider:string, request:Record<string,unknown>, isCurrent?:()=>boolean)=>Promise<{status:number;body:unknown}>;
+): (provider:string, request:Record<string,unknown>, isCurrent?:()=>boolean, signal?:AbortSignal,
+  dispatchGuard?:<T>(dispatch:()=>T)=>T, diagnostics?:{request(value:unknown):void;response(value:unknown):void})=>Promise<{status:number;body:unknown}>;

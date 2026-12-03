@@ -43,6 +43,7 @@ vi.mock("react", async (original) => ({
 import { isValidElement } from "react";
 import { Button, Dialog, Paper, TableCell, TableRow } from "@mui/material";
 import { HistoryTable, SimpleQueryHistory } from "./knowledge-history-simple";
+import { HybridCandidates } from "./knowledge-hybrid-candidates";
 import {
   EMPTY_FILTERS,
   QueriesView,
@@ -169,10 +170,10 @@ it("the mounted compact history loads mixed records, labels legacy as vector and
   expect(table.props.rows).toEqual(records);
   let rows = nodes(HistoryTable(table.props as any));
   expect(words(rows.filter((n) => n.type === TableRow))).toContain(
-    "Lexical Search",
+    "Lexical",
   );
   expect(
-    words(rows.filter((n) => n.type === TableRow)).match(/Vector Search/g),
+    words(rows.filter((n) => n.type === TableRow)).match(/Vector/g),
   ).toHaveLength(2);
   rows.find((n) => n.type === TableRow && n.key === "lexical")!.props.onClick();
   tree = render(() => SimpleQueryHistory());
@@ -279,4 +280,50 @@ it("vector and legacy details retain similarity presentation; source flags do no
     },
   };
   expect(words(QueryDetailBody({ row: lexical }))).toContain("Rank / BM25");
+});
+
+function hybridRecord() {
+  const base=record("hybrid","vector");
+  const source={...base.result.sources[0],score:2/61,rrf_score:2/61,final_rank:1,vector_rank:1,lexical_rank:1,cosine_similarity:.81,bm25_score:-.000003};
+  const warning="Vector Search is unavailable. The answer uses Lexical Search results only.";
+  return {...base,request:{...base.request,retrievalMode:"hybrid" as const,vectorTopK:3,lexicalTopK:4,finalTopK:5},result:{...base.result,warning,sources:[source],stats:{...base.result.stats,rawCandidates:[{...source,accepted:true}],hybrid:{vectorTopK:3,lexicalTopK:4,finalTopK:5,warning,degraded:true,uniqueMergedCount:1,candidates:[source],outcomes:{vector:{status:"failed",candidateCount:null},lexical:{status:"success",candidateCount:1}}}}}};
+}
+it("mixed History keeps Hybrid separate from cosine averages and opens persisted comparison and warning details",async()=>{
+  const hybrid=hybridRecord(),items=[...records,hybrid];
+  fetcher.mockResolvedValue({ok:true,json:async()=>({items,total:items.length})});
+  const view=()=>QueriesView({filters:EMPTY_FILTERS,onFilters:vi.fn(),revision:0});
+  render(view);await flush();let tree=render(view);
+  const row=tree.find(n=>n.type===TableRow&&n.key==="hybrid")!;
+  const cells=nodes(row).filter(n=>n.type===TableCell);
+  expect(words(cells[2])).toBe("Hybrid Search");expect(words(cells[6])).toBe("—");expect(words(cells[7])).toContain("RRF 0.0327869 · rank 1");
+  nodes(row).find(n=>n.type===Button&&n.props.children==="View")!.props.onClick();tree=render(view);
+  const detail=tree.find(n=>n.type===QueryDetail)!;const body=QueryDetailBody({row:detail.props.row});
+  expect(words(body)).toContain(hybrid.result.warning);expect(words(body)).toContain("Vector / Lexical / Final Top K : 3 / 4 / 5");
+  expect(words(body)).not.toContain("Rank / similarity");expect(words(body)).toMatch(/Similarity\s*:\s*Unavailable/);
+  expect(nodes(body).find(n=>n.type===HybridCandidates)!.props.hybrid).toEqual(hybrid.result.stats.hybrid);
+});
+it("source comparisons label Hybrid snapshots as RRF and mode aggregates never interpret RRF as cosine",async()=>{
+  const hybrid=hybridRecord();
+  fetcher.mockImplementation(async(url:string)=>({ok:true,json:async()=>url.includes("/overview")?{modes:[{mode:"Hybrid · Fixed Size",executions:1,average_similarity:99}]}:url.includes("/matches")?{manualComparisons:[{direct:[],fixed:[hybrid.id],structured:[]}],method:"synthetic"}:hybrid}));
+  const view=()=>StrategyHistory({filters:EMPTY_FILTERS,revision:0});render(view);await flush();let tree=render(view);
+  const similarity=tree.find(n=>n.type===TableRow&&n.key==="average_similarity")!;
+  expect(words(nodes(similarity).filter(n=>n.type===TableCell).at(-1))).toBe("—");
+  tree.find(n=>n.type===Button&&n.props.children==="Inspect candidates")!.props.onClick();await flush();tree=render(view);
+  const row=tree.find(n=>n.type===Paper&&n.key===hybrid.id)!;
+  expect(words(row)).toContain("Hybrid Search");expect(words(row)).toContain("RRF 0.0327869 · rank 1");expect(words(row)).not.toContain("similarity");
+});
+
+it("remediation: mixed history uses a neutral retrieval heading while keeping cosine, BM25 and RRF distinct", async () => {
+  const items=[...records,hybridRecord()];
+  fetcher.mockResolvedValue({ok:true,json:async()=>({items,total:items.length})});
+  const view=()=>QueriesView({filters:EMPTY_FILTERS,onFilters:vi.fn(),revision:0});
+  render(view);await flush();const tree=render(view);
+  const headers=tree.filter(n=>n.type===TableCell).map(n=>words(n.props.children));
+  expect(headers).toContain("Retrieval score / rank");expect(headers).not.toContain("BM25 / rank");
+  for(const row of items) {
+    const cells=nodes(tree.find(n=>n.type===TableRow&&n.key===row.id)!).filter(n=>n.type===TableCell);
+    if(row.id==="hybrid") {expect(words(cells[6])).toBe("—");expect(words(cells[7])).toContain("RRF 0.0327869 · rank 1");}
+    else if(row.id==="lexical") {expect(words(cells[6])).toBe("—");expect(words(cells[7])).toContain("BM25 -0.00000300000 · rank 1");}
+    else {expect(words(cells[6])).toBe("0.81");expect(words(cells[7])).toBe("—");}
+  }
 });

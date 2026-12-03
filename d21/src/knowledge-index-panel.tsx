@@ -1,14 +1,23 @@
+import {
+  embeddingConnection,
+  verifyEmbeddingConnection,
+  failEmbeddingConnection,
+  embeddingConnectionFailure,
+  type EmbeddingConnection,
+} from "./knowledge-embedding-connection";
 import { indexing as working } from "./knowledge-document-state";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   LinearProgress,
+  IconButton,
   MenuItem,
   Stack,
   Table,
@@ -19,7 +28,11 @@ import {
   TableRow,
   TextField,
   Typography,
+  Tooltip,
 } from "@mui/material";
+import PowerOutlined from "@mui/icons-material/PowerOutlined";
+import PowerOffOutlined from "@mui/icons-material/PowerOffOutlined";
+import { credentials } from "./saved-credentials";
 import { KnowledgeCard } from "./knowledge-base-common";
 import { indexRequest } from "./knowledge-api";
 import {
@@ -87,6 +100,21 @@ const money = (n: number | null) =>
   n === null ? "Unavailable" : "$" + n.toFixed(8);
 const msg = (e: unknown) =>
   e instanceof Error ? e.message : "Indexing service unavailable.";
+const providerConfiguration = {
+  provider: "openai",
+  endpoint: "https://api.openai.com/v1",
+};
+const unverifiedConnection = {
+  status: "unverified" as const,
+  label: "Embedding connection not verified.",
+};
+const verifiedConnection = {
+  status: "connected" as const,
+  label:
+    "Connected: OpenAI model access verified without generating embeddings.",
+};
+const unavailableModel =
+  "The selected embedding model is unavailable for this OpenAI account.";
 export function IndexConfirmation({
   quote,
   busy,
@@ -194,11 +222,85 @@ export function IndexPanel({
     [estimate, setEstimate] = useState<Quote>(),
     [quote, setQuote] = useState<Quote>(),
     [connectionCheck, setConnectionCheck] = useState(0),
-    [connection, setConnection] = useState<{ ok: boolean; label: string }>(),
+    [credential, setCredential] = useState(
+      () => credentials.getSnapshot().openai,
+    ),
+    [connection, setConnection] = useState<{
+      status: "unverified" | "loading" | "connected" | "failed";
+      label: string;
+    }>(() => {
+      const cached = embeddingConnection(providerConfiguration, credential);
+      if (cached.pending)
+        return { status: "loading", label: "Verifying OpenAI model access…" };
+      if (cached.error) return { status: "failed", label: cached.error };
+      if (cached.models)
+        return cached.models.includes(selectedModel ?? localModel)
+          ? verifiedConnection
+          : { status: "failed", label: unavailableModel };
+      return unverifiedConnection;
+    }),
+    [indexConnection, setIndexConnection] = useState<{
+      scope: string;
+      ok: boolean;
+      label: string;
+    }>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const model = selectedModel ?? localModel;
   const actionInFlight = useRef(false);
+  const connectionEpoch = useRef(0);
+  const connectionRequest = useRef<EmbeddingConnection | null>(null);
+  const manualCheck = useRef(0);
+  const indexRequestState = useRef<{
+    scope: string;
+    promise: Promise<unknown>;
+  } | null>(null);
+  const connectionScope =
+    providerConfiguration.provider + "/" + providerConfiguration.endpoint;
+  const providerState = embeddingConnection(providerConfiguration, credential);
+  const indexScope = `${strategy}/${model}/${connectionCheck}`;
+  const latestIndexScope = useRef(indexScope);
+  latestIndexScope.current = indexScope;
+  const latestConnection = useRef({
+    scope: connectionScope,
+    credential,
+    model,
+  });
+  latestConnection.current = { scope: connectionScope, credential, model };
+  const priorCredential = useRef(credential);
+  const previousErrors = useRef<Map<string, string | null> | null>(null);
+  const observeSnapshot = useRef((_snapshot: Snapshot) => {});
+  observeSnapshot.current = (snapshot) => {
+    const previous = previousErrors.current;
+    previousErrors.current = new Map(snapshot.jobs.map((j) => [j.id, j.error]));
+    if (!previous) return;
+    const indexFailed = snapshot.jobs.find(
+      (j) =>
+        j.strategy === strategy &&
+        j.model === model &&
+        j.error &&
+        previous.get(j.id) !== j.error &&
+        /Qdrant/i.test(j.error),
+    );
+    if (indexFailed?.error)
+      setIndexConnection({
+        scope: indexScope,
+        ok: false,
+        label: indexFailed.error,
+      });
+    const failed = snapshot.jobs.find(
+      (j) =>
+        j.model === model &&
+        j.error &&
+        previous.get(j.id) !== j.error &&
+        embeddingConnectionFailure(j.error),
+    );
+    if (failed?.error) {
+      connectionEpoch.current++;
+      failEmbeddingConnection(providerState, failed.error);
+      setConnection({ status: "failed", label: failed.error });
+    }
+  };
   const setModel = onModelChange ?? setLocalModel;
   const scoped = state.jobs.filter((j) => docIds.includes(j.document_id)),
     selected = scoped.filter(
@@ -219,17 +321,32 @@ export function IndexPanel({
     version = state.jobs
       .map((j) => [j.id, j.status, j.generated, j.verified].join("/"))
       .join(",");
-  const refresh = useCallback(
-    async () => setState(await indexRequest<Snapshot>()),
-    [],
-  );
+  const refresh = useCallback(async () => {
+    const snapshot = await indexRequest<Snapshot>();
+    observeSnapshot.current(snapshot);
+    setState(snapshot);
+  }, []);
+  useEffect(() => {
+    const update = () => setCredential(credentials.getSnapshot().openai);
+    update();
+    return credentials.subscribe(update);
+  }, []);
+  useEffect(() => {
+    if (priorCredential.current !== credential) {
+      priorCredential.current = credential;
+      setState((previous) => ({ ...previous, checks: {} }));
+    }
+  }, [credential]);
   useEffect(() => {
     let mounted = true;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
         const snapshot = await indexRequest<Snapshot>();
-        if (mounted) setState(snapshot);
+        if (mounted) {
+          observeSnapshot.current(snapshot);
+          setState(snapshot);
+        }
       } catch (e) {
         if (mounted) setError(msg(e));
       }
@@ -257,27 +374,138 @@ export function IndexPanel({
           if (!controller.signal.aborted) setError(msg(e));
         });
     return () => controller.abort();
-  }, [selection, strategy, model, comparison, version]);
+  }, [selection, strategy, model, comparison, version, credential]);
   useEffect(() => {
-    const ctrl = new AbortController();
-    setConnection(undefined);
-    if (!comparison)
-      indexRequest<{ name: string; points: number }>(
-        "/connection",
-        { strategy, model },
-        ctrl.signal,
-      )
-        .then((r) =>
-          setConnection({
+    let current = true;
+    if (comparison) return;
+    setIndexConnection(undefined);
+    let request = indexRequestState.current;
+    if (!request || request.scope !== indexScope) {
+      request = {
+        scope: indexScope,
+        promise: indexRequest(
+          "/connection",
+          { strategy, model },
+          AbortSignal.timeout(45000),
+        ),
+      };
+      indexRequestState.current = request;
+    }
+    void request.promise.then(
+      () => {
+        if (current)
+          setIndexConnection({
+            scope: indexScope,
             ok: true,
-            label: "Connected · " + r.points + " collection points",
-          }),
-        )
-        .catch((e) => {
-          if (!ctrl.signal.aborted) setConnection({ ok: false, label: msg(e) });
-        });
-    return () => ctrl.abort();
-  }, [model, strategy, comparison, version, connectionCheck]);
+            label: "Qdrant index ready.",
+          });
+      },
+      (error) => {
+        if (current)
+          setIndexConnection({
+            scope: indexScope,
+            ok: false,
+            label: msg(error),
+          });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [strategy, model, comparison, indexScope]);
+  useEffect(() => {
+    const epoch = ++connectionEpoch.current;
+    let current = true;
+    const force = manualCheck.current !== connectionCheck;
+    manualCheck.current = connectionCheck;
+    if (comparison) return;
+    const isCurrent = () =>
+      current &&
+      epoch === connectionEpoch.current &&
+      latestConnection.current.scope === connectionScope &&
+      latestConnection.current.credential === credential &&
+      latestConnection.current.model === model;
+    connectionRequest.current = providerState;
+    if (
+      credential?.presencePending ||
+      credential?.verification === "checking"
+    ) {
+      setModels(undefined);
+      setConnection({
+        status: "loading",
+        label: "Waiting for credential verification…",
+      });
+      return;
+    }
+    if (credential?.saved === false) {
+      setModels(undefined);
+      setConnection({
+        status: "unverified",
+        label: "No saved OpenAI connection. Configure OpenAI in Providers.",
+      });
+      return;
+    }
+    if (
+      !force &&
+      !providerState.pending &&
+      !providerState.error &&
+      providerState.models?.includes(model)
+    ) {
+      setModels(providerState.models);
+      setConnection(verifiedConnection);
+      return;
+    }
+    setConnection({
+      status: "loading",
+      label: "Verifying OpenAI model access…",
+    });
+    const refreshModel =
+      !!providerState.models && !providerState.models.includes(model);
+    void verifyEmbeddingConnection(
+      providerState,
+      async () => {
+        const result = await indexRequest<{ models: string[] }>(
+          "/discover",
+          {},
+          AbortSignal.timeout(45000),
+        );
+        return result.models;
+      },
+      force || refreshModel,
+    ).then(
+      (models) => {
+        if (isCurrent()) {
+          setModels(models);
+          setConnection(
+            models.includes(model)
+              ? verifiedConnection
+              : { status: "failed", label: unavailableModel },
+          );
+        }
+      },
+      (error) => {
+        if (isCurrent()) setConnection({ status: "failed", label: msg(error) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [
+    model,
+    comparison,
+    connectionCheck,
+    credential,
+    connectionScope,
+    providerState,
+  ]);
+  const providerConnected =
+    connection.status === "connected" &&
+    !providerState.error &&
+    providerState.models?.includes(model) === true;
+  const connected =
+    providerConnected &&
+    indexConnection?.scope === indexScope &&
+    indexConnection.ok;
   async function action(fn: () => Promise<void>) {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
@@ -288,6 +516,18 @@ export function IndexPanel({
       await refresh();
     } catch (e) {
       setError(msg(e));
+      if (
+        latestConnection.current.scope === connectionScope &&
+        latestConnection.current.credential === credential &&
+        latestConnection.current.model === model &&
+        embeddingConnectionFailure(msg(e))
+      ) {
+        connectionEpoch.current++;
+        failEmbeddingConnection(providerState, msg(e));
+        setConnection({ status: "failed", label: msg(e) });
+      }
+      if (latestIndexScope.current === indexScope && /Qdrant/i.test(msg(e)))
+        setIndexConnection({ scope: indexScope, ok: false, label: msg(e) });
       // A failed remote operation still persists a recoverable partial result.
       try {
         await refresh();
@@ -449,143 +689,160 @@ export function IndexPanel({
       </KnowledgeCard>
     );
   const receipt = state.checks[model];
+  const generateDisabled =
+    !estimate ||
+    !connected ||
+    !receipt ||
+    busy ||
+    active ||
+    estimate.total === estimate.indexed;
+  const generateHint =
+    [error, ...new Set(selected.map((j) => j.error).filter(Boolean))]
+      .filter(Boolean)
+      .join("\n") ||
+    (active
+      ? "Indexing is already in progress."
+      : !eligible.length
+        ? "Approve chunks before generating."
+        : !connected
+          ? providerConnected
+            ? (indexConnection?.label ?? "Checking Qdrant index readiness.")
+            : connection.status === "failed"
+              ? connection.label
+              : "Verify the embedding connection using the plug icon."
+          : !receipt
+            ? "Embedding execution verification is required before generation."
+            : !estimate
+              ? "Preparing the indexing estimate."
+              : estimate.total === estimate.indexed
+                ? "All selected chunks are already indexed."
+                : "");
   return (
-    <KnowledgeCard title="Embeddings and indexing">
-      <Stack spacing={1.5}>
-        <TextField
-          select
-          value="openai"
-          label="Embedding provider"
-          sx={{ maxWidth: 350 }}
-        >
-          <MenuItem value="openai">OpenAI</MenuItem>
-        </TextField>
-        <TextField
-          select
-          value={model}
-          label="Embedding model"
-          sx={{ maxWidth: 350 }}
-          onChange={(e) => setModel(e.target.value as EmbeddingModel)}
-        >
-          {Object.keys(embeddingModels).map((m) => (
-            <MenuItem
-              key={m}
-              value={m}
-              disabled={!!models && !models.includes(m)}
+    <>
+      <KnowledgeCard
+        title="Embeddings and indexing"
+        aside={
+          <Tooltip
+            title={
+              connection.status === "connected" && !providerConnected
+                ? "Embedding connection not verified."
+                : connection.label
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Verify embedding connection"
+                aria-busy={connection.status === "loading"}
+                disabled={connection.status === "loading" || busy}
+                onClick={() => {
+                  if (connectionRequest.current?.pending) return;
+                  if (credential?.saved === false) {
+                    setConnection({
+                      status: "failed",
+                      label:
+                        "No saved OpenAI connection. Configure OpenAI in Providers.",
+                    });
+                    return;
+                  }
+                  setConnectionCheck((n) => n + 1);
+                }}
+                color={
+                  providerConnected
+                    ? "success"
+                    : connection.status === "failed"
+                      ? "error"
+                      : "default"
+                }
+              >
+                {connection.status === "loading" ? (
+                  <CircularProgress
+                    size={20}
+                    aria-label="Verifying embedding connection"
+                  />
+                ) : connection.status === "failed" ? (
+                  <PowerOffOutlined />
+                ) : (
+                  <PowerOutlined
+                    sx={
+                      !providerConnected
+                        ? { color: "text.disabled" }
+                        : undefined
+                    }
+                  />
+                )}
+              </IconButton>
+            </span>
+          </Tooltip>
+        }
+      >
+        <Stack spacing={1.5}>
+          <TextField
+            select
+            value="openai"
+            label="Embedding provider"
+            sx={{ maxWidth: 350 }}
+          >
+            <MenuItem value="openai">OpenAI</MenuItem>
+          </TextField>
+          <TextField
+            select
+            value={model}
+            label="Embedding model"
+            sx={{ maxWidth: 350 }}
+            onChange={(e) => setModel(e.target.value as EmbeddingModel)}
+          >
+            {Object.keys(embeddingModels).map((m) => (
+              <MenuItem
+                key={m}
+                value={m}
+                disabled={!!models && !models.includes(m)}
+              >
+                {m}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Tooltip title={generateHint} describeChild>
+            <span
+              style={{ display: "block" }}
+              tabIndex={generateDisabled ? 0 : undefined}
             >
-              {m}
-            </MenuItem>
-          ))}
-        </TextField>
-        <Typography variant="body2" role="status">
-          {connection
-            ? connection.ok
-              ? receipt
-                ? "Connected"
-                : "Verification required"
-              : "Connection failed"
-            : "Checking connection…"}
-        </Typography>
-        {connection && !connection.ok && (
-          <Button
-            sx={{ alignSelf: "start" }}
-            onClick={() => setConnectionCheck((n) => n + 1)}
-          >
-            Retry connection
-          </Button>
-        )}
-        {!receipt && (
-          <Button
-            sx={{ alignSelf: "start" }}
-            disabled={busy || (!!models && !models.includes(model))}
-            onClick={() =>
-              void action(async () => {
-                await indexRequest("/verify", { model, confirm: true });
-              })
-            }
-          >
-            Test embedding connection
-          </Button>
-        )}
-        <Button
-          variant="contained"
-          sx={{ alignSelf: "start" }}
-          disabled={
-            !estimate ||
-            !connection?.ok ||
-            !receipt ||
-            busy ||
-            active ||
-            estimate.total === estimate.indexed
+              <Button
+                variant="contained"
+                fullWidth
+                disabled={generateDisabled}
+                onClick={() =>
+                  void action(async () =>
+                    setQuote(
+                      await indexRequest<Quote>("/quote", {
+                        strategy,
+                        model,
+                        batches: selection.split(","),
+                      }),
+                    ),
+                  )
+                }
+              >
+                Generate
+              </Button>
+            </span>
+          </Tooltip>
+        </Stack>
+      </KnowledgeCard>
+      {quote && (
+        <IndexConfirmation
+          quote={quote}
+          busy={busy}
+          cancel={() => setQuote(undefined)}
+          confirm={() =>
+            void action(async () => {
+              const ticket = quote.ticket;
+              setQuote(undefined);
+              await indexRequest("/confirm", { confirm: true, ticket });
+            })
           }
-          onClick={() =>
-            void action(async () =>
-              setQuote(
-                await indexRequest<Quote>("/quote", {
-                  strategy,
-                  model,
-                  batches: selection.split(","),
-                }),
-              ),
-            )
-          }
-        >
-          Generate Embeddings &amp; Index
-        </Button>
-        <Typography variant="body2" color="text.secondary">
-          {active
-            ? "Indexing already in progress."
-            : !eligible.length
-              ? "Chunk approval required."
-              : !connection?.ok
-                ? "Qdrant connection required."
-                : !receipt
-                  ? "Embedding connection verification required."
-                  : !estimate
-                    ? "Preparing indexing estimate."
-                    : estimate.total === estimate.indexed
-                      ? "All selected chunks are already indexed."
-                      : "Review the estimate before confirming indexing."}
-        </Typography>
-        {error && <Alert severity="error">{error}</Alert>}
-        <IndexResults jobs={selected} />
-        <Box component="details">
-          <Box component="summary">Technical maintenance</Box>
-          <Button
-            disabled={busy}
-            onClick={() =>
-              void action(async () =>
-                setModels(
-                  (await indexRequest<{ models: string[] }>("/discover", {}))
-                    .models,
-                ),
-              )
-            }
-          >
-            Discover models
-          </Button>
-          {models && (
-            <Typography variant="caption">
-              Discovered · {models.join(", ") || "None"}
-            </Typography>
-          )}
-          {tools}
-        </Box>
-        {quote && (
-          <IndexConfirmation
-            quote={quote}
-            busy={busy}
-            cancel={() => setQuote(undefined)}
-            confirm={() =>
-              void action(async () => {
-                const ticket = quote.ticket;
-                setQuote(undefined);
-                await indexRequest("/confirm", { confirm: true, ticket });
-              })
-            }
-          />
-        )}
-      </Stack>
-    </KnowledgeCard>
+        />
+      )}
+    </>
   );
 }

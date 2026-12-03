@@ -1,21 +1,29 @@
 import type { Strategy } from "./knowledge-chunk-config.ts";
 export const ragRoute = "/api/knowledge/answer";
+export type RetrievalMode = "vector" | "lexical" | "hybrid";
+export const isHybridRequest = (request: RetrievalRequest) => request.enabled && request.retrievalMode === "hybrid";
 type RetrievalRequest = {enabled:boolean;retrievalMode?:string|null};
 export const isLexicalRequest = (request:RetrievalRequest) => request.enabled && request.retrievalMode === "lexical";
-export const retrievalModeLabel = (request:RetrievalRequest) => !request.enabled ? "Without RAG" : isLexicalRequest(request) ? "Lexical Search" : "Vector Search";
+export const retrievalModeLabel = (request:RetrievalRequest) => !request.enabled ? "Without RAG" : isHybridRequest(request) ? "Hybrid Search" : isLexicalRequest(request) ? "Lexical Search" : "Vector Search";
 export const bm25Label = (score:number|null|undefined) => typeof score === "number" && Number.isFinite(score) ? score.toPrecision(6) : "Unavailable";
 export const ragConfig = {
   enabled: true,
-  retrievalMode: "vector" as "vector" | "lexical",
+  retrievalMode: "vector" as RetrievalMode,
   strategy: "Structure-based" as Strategy,
   topK: 5,
+  vectorTopK: 3,
+  lexicalTopK: 3,
+  finalTopK: 5,
   threshold: null as number | null,
   maxTopK: 20,
   maxQuestionCharacters: 8000,
   maxOutputTokens: 768,
 };
 export interface RagQuestion {
-  retrievalMode?: "vector" | "lexical";
+  retrievalMode?: RetrievalMode;
+  vectorTopK?: number;
+  lexicalTopK?: number;
+  finalTopK?: number;
   documentIds?: string[] | null;
   question: string;
   enabled: boolean;
@@ -26,8 +34,15 @@ export interface RagQuestion {
   model: string;
 }
 export interface RagSource {
-  search_source?: "vector" | "lexical";
-  bm25_score?: number;
+  search_source?: RetrievalMode;
+  bm25_score?: number | null;
+  vector_rank?: number | null;
+  cosine_similarity?: number | null;
+  lexical_rank?: number | null;
+  rrf_score?: number;
+  final_rank?: number;
+  selected?: boolean;
+  included_in_context?: boolean | null;
   rank?: number;
   ref: string;
   chunk_id: string;
@@ -42,8 +57,22 @@ export interface RagSource {
   score: number;
   chunking_strategy: Strategy;
 }
+export type HybridCandidate = Omit<RagSource, "ref"> & {ref?: string};
+export interface HybridDiagnostics {
+  vectorTopK: number; lexicalTopK: number; finalTopK: number;
+  outcomes: Record<"vector" | "lexical", {status: "success" | "empty" | "failed"; candidateCount: number | null}>;
+  uniqueMergedCount: number; candidates: HybridCandidate[]; degraded: boolean; warning: string | null;
+}
 export interface RagStats {
-  retrievalMode?: "vector" | "lexical" | null;
+  contextIncluded?: number | null;
+  rawCandidateCount?: number | null;
+  rawCandidates?: Array<{chunk_id:string;rank?:number;score?:number;search_source?:RetrievalMode;accepted?:boolean|null;included_in_context?:boolean|null}> | null;
+  totalLlmTokens?: number | null;
+  tokenUsageSource?: string | null;
+  embeddingTokenSource?: string | null;
+  currency?: string | null;
+  hybrid?: HybridDiagnostics;
+  retrievalMode?: RetrievalMode | null;
   selectedDocuments?: {id:string;file_name:string}[]; selectedCount?:number; eligibleDocuments?:number|null; distinctSources?:number; selectionMode?:"off"|"all"|"selected"; topK?:number|null; threshold?:number|null;
   enabled: boolean;
   strategy: Strategy | null;
@@ -65,6 +94,7 @@ export interface RagStats {
   totalCost: number | null;
 }
 export interface RagResult {
+  warning?: string | null;
   historyWarning?: string;
   answer?: string;
   error?: string;

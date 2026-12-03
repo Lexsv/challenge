@@ -3,8 +3,8 @@ import { SimpleQueryHistory } from './knowledge-history-simple';
 import { KnowledgeExplorer } from "./knowledge-explorer";
 import { defaultEmbeddingModel, type EmbeddingModel } from "./embedding-config";
 import ScatterPlotOutlined from "@mui/icons-material/ScatterPlotOutlined";
-import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
-import UploadFileOutlined from "@mui/icons-material/UploadFileOutlined";
+import FolderOutlined from "@mui/icons-material/FolderOutlined";
+import AddOutlined from "@mui/icons-material/AddOutlined";
 import {
   emptyIndex,
   indexing,
@@ -15,7 +15,7 @@ import { indexRequest } from "./knowledge-api";
 import { strategies } from "./knowledge-chunk-config";
 import { IndexPanel } from "./knowledge-index-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from "@mui/material";
 import ChatBubbleOutline from "@mui/icons-material/ChatBubbleOutline";
 import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
@@ -39,6 +39,65 @@ export function confirmRegeneration(strategy: Strategy, hasExisting: boolean, co
     "Regenerate existing " + strategy + " batches in this scope? A successful replacement removes the previous chunks and approval, retires their index, and removes obsolete vectors and unreferenced cached embeddings. If vector cleanup fails, it remains pending for retry. New chunks require review and approval and may require new embedding and indexing costs.",
   );
 }
+export function DocumentHeaderControls({
+  count,
+  add,
+  manage,
+}: {
+  count: number;
+  add: () => void;
+  manage: () => void;
+}) {
+  return (
+    <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mr: 0.5 }}>
+      <Tooltip title="Add document">
+        <IconButton
+          aria-label="Add document"
+          onClick={add}
+          sx={{ width: 40, height: 40 }}
+        >
+          <AddOutlined />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title={`Documents (${count})`}>
+        <IconButton
+          aria-label={`Documents (${count})`}
+          onClick={manage}
+          sx={{ width: 40, height: 40 }}
+        >
+          <Box
+            component="span"
+            aria-hidden="true"
+            sx={{
+              position: "relative",
+              display: "inline-flex",
+              width: 24,
+              height: 24,
+            }}
+          >
+            <FolderOutlined />
+            <Typography
+              component="span"
+              sx={{
+                position: "absolute",
+                left: "50%",
+                top: "58%",
+                transform: "translate(-50%, -50%)",
+                fontSize: 9,
+                fontWeight: 700,
+                lineHeight: 1,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {count > 99 ? "99+" : count}
+            </Typography>
+          </Box>
+        </IconButton>
+      </Tooltip>
+    </Stack>
+  );
+}
+
 export function KnowledgeBaseWorkspace({
   registry,
   defaultModel,
@@ -113,7 +172,6 @@ export function KnowledgeBaseWorkspace({
     scope.some((d) => d.document_id === b.document_id),
   );
   const selected = scoped.filter((b) => b.strategy === strategy);
-  const inspectedBatch = inspectedDocument === "all" ? undefined : selected.find(b => b.active && b.document_id === inspectedDocument);
   const generating = selected.some((b) => workingBatch(b.status));
   async function generateMissing(ids: string[], selected: readonly Strategy[]) {
     const errors: string[] = [];
@@ -206,6 +264,7 @@ export function KnowledgeBaseWorkspace({
       )}
       {!!index.sync?.pending && <Alert severity={index.sync.failed ? "error" : "warning"}>Vector synchronization {index.sync.failed ? "has failures and will retry" : "is pending"}: {index.sync.pending} chunk(s){index.sync.failed ? ` · ${index.sync.failed} failed` : ""}. SQLite approval remains authoritative.</Alert>}
       {index.sync?.synchronized === false && !index.sync.pending && <Alert severity="warning">Vector synchronization has not completed its latest verification. SQLite approval remains authoritative.</Alert>}
+      {active && <WorkspaceHeaderSlot module="lab" area="actions"><DocumentHeaderControls count={docs.length} add={()=>setDialog("upload")} manage={()=>{setDialog("manage");void refresh();}}/></WorkspaceHeaderSlot>}
       {active && <WorkspaceHeaderSlot module="lab" area="navigation"><WorkspaceTabs
         value={tab}
         onChange={(_, t: Tab) => setTab(t)}
@@ -268,10 +327,6 @@ export function KnowledgeBaseWorkspace({
                 }}
               >
                 <Stack spacing={2}>
-                  <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
-                    <Button variant="outlined" startIcon={<FolderOpenOutlined />} onClick={() => { setDialog("manage"); void refresh(); }}>Documents ({docs.length})</Button>
-                    <Button variant="contained" startIcon={<UploadFileOutlined />} onClick={() => setDialog("upload")}>Add</Button>
-                  </Stack>
                   <ChunkingSettings
                     strategy={strategy}
                     changeStrategy={setStrategy}
@@ -280,14 +335,6 @@ export function KnowledgeBaseWorkspace({
                       setSettings((p) => ({ ...p, [strategy]: v }))
                     }
                     canGenerate={ready.length > 0 && !busy && !generating}
-                    hasExisting={selected.some(b => b.active)}
-                    storedBatch={inspectedBatch}
-                    missingAction={ready.some((d) => pendingChunks([d], batches).count) ? <Button sx={{alignSelf:"start"}} disabled={busy} onClick={async () => {
-                      setBusy(true);setActionError("");
-                      try { await generateMissing(ready.map((d) => d.document_id), strategies); }
-                      catch (e) { setActionError(String(e)); }
-                      finally { setBusy(false); }
-                    }}>Generate missing chunks ({ready.filter((d) => pendingChunks([d], batches).count).length})</Button> : undefined}
                     generate={() => void act()}
                   />
                   <IndexPanel

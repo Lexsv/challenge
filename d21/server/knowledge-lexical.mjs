@@ -1,6 +1,7 @@
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { sha } from "./knowledge-chunk-integrity.mjs";
 import { ragConfig } from "../src/knowledge-rag-config.ts";
+import { RetrievalUnavailable } from "./knowledge-retrieval-failure.mjs";
 import { strategies } from "../src/knowledge-chunk-config.ts";
 
 export { installLexicalIndex } from "./knowledge-lexical-schema.mjs";
@@ -79,19 +80,8 @@ export class LexicalRetrievalService {
       },
     };
   }
-  retrieve(q, stats = {}) {
-    if (
-      !strategies.includes(q.strategy) ||
-      !Number.isInteger(q.topK) ||
-      q.topK < 1 ||
-      q.topK > ragConfig.maxTopK
-    )
-      throw new DocumentProblem(
-        "Choose a valid lexical strategy and Top K.",
-        400,
-      );
-    const expression = lexicalQuery(q.question),
-      db = this.db;
+  scope(q, stats = {}) {
+    const db = this.db;
     // Scope availability is based on approved batches, never vector jobs.
     const batches = db
       .prepare(
@@ -132,6 +122,22 @@ export class LexicalRetrievalService {
         .filter((b) => ids.includes(b.document_id))
         .map((b) => ({ ...b, index_job: null })),
     });
+    return { ids };
+  }
+  retrieve(q, stats = {}, options = {}) {
+    if (
+      !strategies.includes(q.strategy) ||
+      !Number.isInteger(q.topK) ||
+      q.topK < 1 ||
+      q.topK > ragConfig.maxTopK
+    )
+      throw new DocumentProblem(
+        "Choose a valid lexical strategy and Top K.",
+        400,
+      );
+    const expression = lexicalQuery(q.question),
+      db = this.db;
+    const { ids } = this.scope(q, stats);
     const start = performance.now();
     try {
       if (!expression || !ids.length) {
@@ -140,7 +146,8 @@ export class LexicalRetrievalService {
         stats.acceptedCandidateCount = 0;
         return [];
       }
-      const rows = db
+      let rows;
+      try { rows = db
         .prepare(
           `SELECT c.chunk_id,c.batch_id,c.content_hash,c.payload,b.document_id,b.strategy,
         bm25(kb_chunk_fts) score FROM kb_chunk_fts JOIN kb_lexical_rows r ON r.id=kb_chunk_fts.rowid JOIN knowledge_chunks c USING(chunk_id)
@@ -150,6 +157,13 @@ export class LexicalRetrievalService {
         ORDER BY score ASC,c.chunk_id COLLATE BINARY ASC LIMIT ?`,
         )
         .all(expression, q.strategy, ...ids, q.topK);
+      } catch (error) {
+        // Only a missing derived FTS service is an independent failure.
+        // Corruption, I/O errors and authoritative-table errors must abort.
+        if (options.hybrid && error.errcode === 1 && /no such (?:table: kb_chunk_fts|module: fts5)/i.test(error.message))
+          throw new RetrievalUnavailable("lexical");
+        throw error;
+      }
       const results = rows.map((row, i) => ({
         ...content(row),
         ref: "S" + (i + 1),

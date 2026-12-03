@@ -1,4 +1,4 @@
-import { appConfig } from "./app-config.ts";
+import { appConfig, laboratoryWeek } from "./app-config.ts";
 import {ProviderField,CatalogModelField} from "./model-field";
 import { refreshResourceNotifications } from "./notification-center";
 import {SessionTools,useSessionToolJournal} from "./session-tool-journal";
@@ -1130,7 +1130,7 @@ function SessionChatView({
               stickToBottomRef.current = nearBottom;
               if(element.scrollTop < 80)void loadOlder();
             }}
-            aria-label={week3 ? "Week 3 conversation history" : "Week 2 conversation history"}
+            aria-label={`${laboratoryWeek(week4 ? "week4" : week3 ? "week3" : "week2").label} conversation history`}
           >
             {!historyLoaded && !historyError && <Typography role="status">Loading history…</Typography>}
             {pageCursor?.before != null && <Button size="small" disabled={olderLoading || running || saveFailed || retryingSave} onClick={()=>void loadOlder()}>{olderLoading?'Loading older messages…':'Load older messages'}</Button>}

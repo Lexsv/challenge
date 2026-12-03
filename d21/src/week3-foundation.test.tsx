@@ -4,6 +4,7 @@ import { SessionChat } from './week2-agent-tool-lab';
 import { createManagerConversation } from './manager-agent';
 import { createBuiltInToolRegistry } from './tool-runtime';
 import { ProviderRegistry } from './provider-registry';
+import { laboratoryWeek } from './app-config';
 
 it('renders Week 3 full-context chat without the Week 2 strategy selector',()=>{
   const conversation=createManagerConversation();conversation.conversation.fullContext=true;
@@ -23,4 +24,12 @@ it('offers session MCP selection below the active chat title only in Week 4',()=
   expect(title).toBeGreaterThan(-1);
   expect(tools).toBeGreaterThan(title);
   expect(html.indexOf("Start a conversation.")).toBeGreaterThan(tools);
+});
+
+it('uses the configured week for chat accessibility labels, including the shared Week 4 chat',()=>{
+ const props={initialConversation:createManagerConversation(),title:'Synthetic chat',toolRegistry:createBuiltInToolRegistry(),registry:new ProviderRegistry(),openAIModel:'gpt-5.6-terra',onOpenAIModelChange:()=>{},openAIKey:'',openCodeKeys:{'opencode-console':'','opencode-go':''}};
+ for(const [id,flags] of [['week2',{}],['week3',{week3:true}],['week4',{week3:true,week4:true}]] as const){
+  const html=renderToStaticMarkup(<SessionChat {...props} {...flags}/>);
+  expect(html).toContain(`aria-label="${laboratoryWeek(id).label} conversation history"`);
+ }
 });

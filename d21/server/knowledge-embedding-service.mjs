@@ -85,10 +85,17 @@ export async function embedQuestion(provider, profile, question, stats) {
   stats.embeddingCost = null;
   try {
     const result = await provider.embedOne(profile, question);
-    stats.embeddingTokens = result.tokens ?? null;
+    // This is an internal adapter result, not an upstream JSON envelope. A
+    // malformed result indicates a contract violation and must never degrade.
+    if (!result || typeof result !== 'object' || Array.isArray(result) ||
+        typeof result.model !== 'string' || result.model !== profile.model ||
+        !Array.isArray(result.vectors) || result.vectors.length !== 1 ||
+        !vectorValid(result.vectors[0],profile.dimensions) ||
+        !(result.tokens === null || Number.isSafeInteger(result.tokens) && result.tokens >= 0) ||
+        !Number.isFinite(result.durationMs) || result.durationMs < 0)
+      throw new DocumentProblem("Internal embedding adapter returned an invalid result.",502);
+    stats.embeddingTokens = result.tokens;
     stats.embeddingTokenSource = result.tokens == null ? null : 'provider-reported';
-    if (result.model !== profile.model || result.vectors.length !== 1 || !vectorValid(result.vectors[0],profile.dimensions))
-      throw new DocumentProblem("Question embedding does not match the index.",502);
     return result.vectors[0];
   } finally {stats.embeddingMs = Math.round(performance.now()-start);}
 }

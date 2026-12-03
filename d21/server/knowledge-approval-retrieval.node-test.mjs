@@ -71,7 +71,7 @@ test('isolated actual RAG path sends only approved candidates to a mock adapter'
   const store={collection:async()=>{},search:async(_name,_vector,_batches,limit)=>[
     {id:'a',score:.99},{id:'c',score:.98},{id:'b',score:.9},{id:'d',score:.8}
   ].slice(0,limit)};
-  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};
+  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};
   const retrieval=new RetrievalService(index,embed,()=>store,{approvalEligibility:f.eligibility});
   const adapter={dispatchGuardSupported:true,context:{assess:async()=>({tokens:10,limit:1000})},complete:({messages,dispatchGuard})=>dispatchGuard(()=>{requests.push(messages);return Promise.resolve({text:'Answer [S1]'})})};
   const rag=new RagService(retrieval,async()=>adapter);
@@ -84,7 +84,7 @@ test('default retrieval spans newly eligible documents while explicit scope and 
   const f=fixture(t),collection=collections['Fixed Size'];
   f.db.prepare('UPDATE kb_index_jobs SET collection=?').run(collection);
   const requests=[],store={collection:async()=>{},search:async(_name,_vector,_batches,limit,_threshold,ids)=>[{id:'a',score:.99,doc:'doc'},{id:'c',score:.98,doc:'doc'},{id:'b',score:.9,doc:'doc'},{id:'second',score:.8,doc:'doc2'}].filter(hit=>ids.includes(hit.doc)).slice(0,limit)};
-  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};
+  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};
   const adapter={dispatchGuardSupported:true,context:{assess:async()=>({tokens:10,limit:1000})},complete:({messages,dispatchGuard})=>dispatchGuard(()=>{requests.push(messages);return Promise.resolve({text:'Answer [S1]'})})};
   const rag=new RagService(new RetrievalService(createRetrievalIndex(f.db),embed,()=>store,{approvalEligibility:f.eligibility}),async()=>adapter);
   const query={question:'Synthetic?',enabled:true,strategy:'Fixed Size',topK:5,threshold:null,provider:'openai',model:'gpt-5.6-luna'};
@@ -104,7 +104,7 @@ test('isolated RAG rebuilds context after exclusion during context assessment',a
   f.db.prepare('UPDATE kb_index_jobs SET collection=?').run(collection);
   f.db.prepare("UPDATE knowledge_chunk_approval SET state='APPROVED' WHERE chunk_id='a'").run();
   const index=createRetrievalIndex(f.db),store={collection:async()=>{},search:async()=>[{id:'a',score:.99},{id:'b',score:.9}]};
-  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};
+  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};
   let assessments=0,sent;
   const adapter={dispatchGuardSupported:true,context:{assess:async()=>{if(++assessments===1)f.db.prepare("UPDATE knowledge_chunk_approval SET state='EXCLUDED' WHERE chunk_id='a'").run();return {tokens:10,limit:1000}}},complete:({messages,dispatchGuard})=>dispatchGuard(()=>{sent=messages;return Promise.resolve({text:'Answer [S1]'})})};
   const rag=new RagService(new RetrievalService(index,embed,()=>store,{approvalEligibility:f.eligibility}),async()=>adapter);
@@ -133,7 +133,7 @@ test('real adapter guards transport after asynchronous clock and metering prepar
     const transport=createSavedProviderTransport(credentials,fetcher);
     const factory=conversationalAdapter(createProviderRegistry(),transport,async()=>true,{guardedTransport:true});
     const index=createRetrievalIndex(f.db),store={collection:async()=>{},search:async()=>scenario==='rebuild'?[{id:'a',score:.99},{id:'b',score:.9}]:[{id:'b',score:.9}]};
-    const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};
+    const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};
     const retrieval=new RetrievalService(index,embed,()=>store,{approvalEligibility:f.eligibility});
     const rag=new RagService(retrieval,async(...args)=>{
       const adapter=await factory(...args),complete=adapter.complete;
@@ -177,7 +177,7 @@ test('all RAG conversational providers enforce the guard at the saved transport 
     const fetcher=async(_url,init)=>{providerCalls++;assert(JSON.stringify(JSON.parse(init.body)).includes('same text'));return new Response(JSON.stringify(provider==='openai'?{model,output:[{type:'message',content:[{type:'output_text',text:'Answer [S1]'}]}]}:{model,choices:[{message:{content:'Answer [S1]'},finish_reason:'stop'}]}),{status:200});};
     const transport=createSavedProviderTransport(credentials,fetcher),index=createRetrievalIndex(f.db);
     const store={collection:async()=>{},search:async()=>[{id:'b',score:.9}]};
-    const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};
+    const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};
     const rag=new RagService(new RetrievalService(index,embed,()=>store,{approvalEligibility:f.eligibility}),conversationalAdapter(registry,transport,async()=>true,{guardedTransport:true}));
     const result=await rag.ask({question:'Synthetic?',enabled:true,strategy:'Fixed Size',topK:1,threshold:null,provider,model});
     assert.equal(providerCalls,exclude?0:1,provider);
@@ -187,7 +187,7 @@ test('all RAG conversational providers enforce the guard at the saved transport 
 test('unguarded transports fail closed for RAG but remain usable with RAG disabled',async t=>{
   const f=fixture(t),collection=collections['Fixed Size'];f.db.prepare('UPDATE kb_index_jobs SET collection=?').run(collection);
   const index=createRetrievalIndex(f.db),store={collection:async()=>{},search:async()=>[{id:'b',score:.9}]};
-  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,vectors:[Array(1536).fill(.1)]})};let calls=0;
+  const embed={embedOne:async()=>({model:'text-embedding-3-small',tokens:1,durationMs:0,vectors:[Array(1536).fill(.1)]})};let calls=0;
   const adapter={context:{assess:async()=>({tokens:10,limit:1000})},complete:async()=>{calls++;return {text:'Answer'}}};
   const rag=new RagService(new RetrievalService(index,embed,()=>store,{approvalEligibility:f.eligibility}),async()=>adapter);
   const q={question:'Synthetic?',enabled:true,strategy:'Fixed Size',topK:1,threshold:null,provider:'openai',model:'gpt-5.6-luna'};

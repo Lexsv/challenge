@@ -34,12 +34,22 @@ describe("independent embedding configuration", () => {
         comparison={false}
       />,
     );
-    expect(html).toContain("Generate Embeddings");
-    expect(html).toContain("Test embedding connection");
+    expect(html).toContain("Verify embedding connection");
+    expect(html).toContain("Embedding provider");
+    expect(html).toContain("Embedding model");
+    for (const label of [
+      "Generate Embeddings",
+      "Technical maintenance",
+      "Test embedding generation",
+      "Discover models",
+      "Reconcile stored indexes",
+      "Retry confirmed cleanup",
+      "Chunk approval required.",
+    ])
+      expect(html).not.toContain(label);
     expect(html).not.toContain(collections["Fixed Size"]);
-    expect(html).toContain("Chunk approval required.");
-    expect(html).toMatch(/<button[^>]+disabled[^>]*>Reconcile stored indexes/);
-    expect(html).toMatch(/<button[^>]+disabled[^>]*>Generate Embeddings/);
+    expect(html).toMatch(/<button[^>]+disabled[^>]*>Generate<\/button>/);
+    expect(html).toContain("MuiButton-fullWidth");
   });
   it("renders both logical collections in the existing comparison", () => {
     const html = renderToStaticMarkup(

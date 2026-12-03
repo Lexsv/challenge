@@ -1,4 +1,3 @@
-import { separatorProfiles, type ChunkBatch } from "./knowledge-chunk-config";
 import type { DocumentRecord } from "./knowledge-ingestion";
 import {
   Accordion,
@@ -10,7 +9,6 @@ import {
   Button,
   Chip,
   Divider,
-  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -24,7 +22,6 @@ import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import { KnowledgeCard, StrategyField } from "./knowledge-base-common";
 import {
   charCount,
-  defaults,
   fileSize,
   settingsIssue,
   type Chunk,
@@ -108,33 +105,21 @@ export function ChunkingSettings({
   change,
   generate,
   canGenerate,
-  hasExisting = false,
-  storedBatch,
-  missingAction,
 }: {
   strategy: Strategy;
-  changeStrategy: (s: Strategy) => void;
+  changeStrategy: (strategy: Strategy) => void;
   value: ChunkSettings;
-  change: (s: ChunkSettings) => void;
+  change: (settings: ChunkSettings) => void;
   generate: () => void;
   canGenerate: boolean;
-  hasExisting?: boolean;
-  storedBatch?: ChunkBatch;
-  missingAction?: React.ReactNode;
 }) {
   const issue = settingsIssue(value, strategy);
   return (
     <KnowledgeCard title="Chunking settings" icon={<TuneOutlined />}>
       <Stack spacing={2}>
-        <StrategyField value={strategy} change={changeStrategy} />
-        {storedBatch && <Box sx={{p:1.25,border:1,borderColor:"divider",borderRadius:1,bgcolor:"background.default"}}>
-          <Typography variant="subtitle2">Stored batch settings</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{overflowWrap:"anywhere"}}>{storedBatch.file_name} · {storedBatch.strategy}<br/>Chunk size: {storedBatch.settings.size} characters · Overlap: {storedBatch.settings.overlap} characters<br/>Max input: {storedBatch.settings.maxInput} characters{storedBatch.settings.separators ? ` · Separators: ${storedBatch.settings.separators}` : ""}</Typography>
-        </Box>}
-        <Typography variant="subtitle2">Settings for future generation</Typography>
+        <StrategyField value={strategy} change={changeStrategy}/>
         {(
           [
-            ["maxInput", "Max input size"],
             ["size", "Chunk size"],
             ["overlap", "Chunk overlap"],
           ] as const
@@ -155,39 +140,15 @@ export function ChunkingSettings({
             }}
           />
         ))}
-        {strategy === "Structure-based" && (
-          <TextField
-            select
-            label="Separators"
-            value={value.separators}
-            onChange={(e) => change({ ...value, separators: e.target.value })}
-          >
-            {separatorProfiles.map((p) => (
-              <MenuItem key={p} value={p}>
-                {p}
-              </MenuItem>
-            ))}
-          </TextField>
-        )}
         {issue && <Alert severity="error">{issue}</Alert>}
-        <Typography color="text.secondary" variant="caption">
-          {strategy === "Fixed Size"
-            ? "Exact overlap between consecutive windows."
-            : "Overlap is a target. Complete structural units take priority."}
-        </Typography>
-        <Stack direction="row" gap={1} flexWrap="wrap">
-          <Button
-            variant="contained"
-            disabled={!!issue || !canGenerate}
-            onClick={generate}
-          >
-            {hasExisting ? "Regenerate" : "Generate"}
-          </Button>
-          <Button onClick={() => change({ ...defaults[strategy] })}>
-            Restore defaults
-          </Button>
-        </Stack>
-        {missingAction}
+        <Button
+          fullWidth
+          variant="contained"
+          disabled={!!issue || !canGenerate}
+          onClick={generate}
+        >
+          Generate
+        </Button>
       </Stack>
     </KnowledgeCard>
   );

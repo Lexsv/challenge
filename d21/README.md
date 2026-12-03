@@ -1,6 +1,6 @@
-# Week 5 — Day 21
+# Week 5 — Days 21–23
 
-Phase 1 carries forward the four existing labs, including multi-server MCP chat in the Week 4 lab. The shared [application configuration](src/app-config.ts) defines the project day and derives the week, display title and client identity. Local development uses a separate browser origin, API listener and database for this project.
+Days 21, 22 and 23 share this existing `d21/` project. The shared [application configuration](src/app-config.ts) centrally defines all five laboratory week names and day ranges; selectors, headers, page titles and related labels derive from it. The stable project identity remains `day21`. The first four labs, including Week 4 multi-server MCP chat, remain available. Local development uses a separate browser origin, API listener and database for this project.
 
 Week 4 lets a chat use tools from several MCP servers in one conversation. Register connections in **Plugins**, then choose which ones the chat can use.
 
@@ -8,7 +8,7 @@ Week 4 lets a chat use tools from several MCP servers in one conversation. Regis
 
 Open **Labs → Week 5 → Add Documents** to ingest Markdown, README, text, source code or text-based PDFs. Each file is validated separately. Originals live under `data/knowledge-base/originals/`, with metadata and separate extracted and normalized representations in the application SQLite database. Expand a file in **Documents** to see processing status, technical preflight, read-only previews and PDF page references. A Ready document is eligible for chunk generation. **Add Document** prepares a file. **Add & Generate Chunks** also queues either or both strategies, with separate approval and indexing. **Generate missing chunks** skips existing valid batches.
 
-Text and code support UTF-8 and BOM-marked UTF-16. PDF extraction requires MuPDF’s `mutool` executable on the backend PATH. The backend container recipe includes `mupdf-tools`. Upload limits are 8 MiB and one million extracted or normalized Unicode characters. In **Chunks**, select a Ready document or All Documents, choose Fixed Size or Structure-based, and generate a batch. The experimental defaults are 500 Unicode characters and 75 characters of overlap. Expand a chunk to inspect source offsets, warnings and exact duplicates. Review and approve each document and strategy independently. **Statistics** compares persisted results. In **Embeddings and indexing**, verify the OpenAI embedding connection, review the token and cost estimate, and confirm to index an approved batch. Fixed Size and Structure-based use separate persistent local Qdrant collections. **Reconcile stored indexes** repairs their points using SQLite approval and cached embeddings. In **Answer**, choose a conversational provider and model and submit one question at a time. **Searchable documents** selects all verified documents or a filename-filtered subset for the chosen strategy. An empty selection disables RAG submission. **Enable RAG** searches the selected active, approved index and shows ranked chunks, citations, usage and cost estimates. Switching it off sends only the question to the conversational provider. The initial search uses the Structure-based index, Top K 5 and no minimum Cosine score. See the Local Qdrant section for setup and copy-forward instructions. The reusable [synthetic retail corpus](examples/knowledge-base/README.md) is separate from the live collection.
+Text and code support UTF-8 and BOM-marked UTF-16. PDF extraction requires MuPDF’s `mutool` executable on the backend PATH. The backend container recipe includes `mupdf-tools`. Upload limits are 8 MiB and one million extracted or normalized Unicode characters. In **Chunks**, select a Ready document or All Documents, choose Fixed Size or Structure-based, and generate a batch. The experimental defaults are 500 Unicode characters and 75 characters of overlap. Expand a chunk to inspect source offsets, warnings and exact duplicates. Review and approve each document and strategy independently. **Statistics** compares persisted results. In **Embeddings and indexing**, verify the OpenAI embedding connection, review the token and cost estimate, and confirm to index an approved batch. Fixed Size and Structure-based use separate persistent local Qdrant collections. Explicit backend reconciliation repairs their points using SQLite approval and cached embeddings; the compact main card does not expose technical maintenance controls. In **Answer**, choose a conversational provider and model and submit one question at a time. **Searchable documents** selects all verified documents or a filename-filtered subset for the chosen strategy. An empty selection disables RAG submission. **Enable RAG** searches the selected active, approved index and shows ranked chunks, citations, usage and cost estimates. Switching it off sends only the question to the conversational provider. The initial search uses the Structure-based index, Top K 5 and no minimum Cosine score. See the Local Qdrant section for setup and copy-forward instructions. The reusable [synthetic retail corpus](examples/knowledge-base/README.md) is separate from the live collection.
 
 ## RAG architecture and processing
 
@@ -37,11 +37,11 @@ The default embedding model is OpenAI `text-embedding-3-small` with 1,536 dimens
 
 ### Approval and manual index reconciliation
 
-SQLite owns chunk eligibility. Pending and excluded chunks are filtered from retrieval immediately, even before their physical points are removed. **Reconcile stored indexes** requires confirmation and operates on the selected documents and strategy (both strategies in comparison mode). It removes only known obsolete points with matching ownership, verifies approved points, and restores missing points from valid cached embeddings. It makes no provider requests. Missing embeddings require explicit generation or confirmed indexing, followed by reconciliation.
+SQLite owns chunk eligibility. Pending and excluded chunks are filtered from retrieval immediately, even before their physical points are removed. The explicit `POST /api/knowledge/index/reconcile` operation requires confirmation and operates on the selected documents and strategy (both strategies in comparison mode). It removes only known obsolete points with matching ownership, verifies approved points, and restores missing points from valid cached embeddings. It makes no provider requests. Missing embeddings require explicit generation or confirmed indexing, followed by reconciliation.
 
-Each `kb_index_manifest` row records a point intent and a `verified` receipt. Normal initialization adds this column to legacy databases transactionally and retains receipts only for complete legacy manifests. Safe verification startup requires the upgraded schema and performs no migration. No migration has been applied to existing application data as part of this development task.
+Each `kb_index_manifest` row records a point intent and a `verified` receipt. Normal initialization adds this column to legacy databases transactionally and retains receipts only for complete legacy manifests. Safe verification startup requires the upgraded schema and performs no migration. Existing databases must pass safe schema verification before use; required migrations need a backup and explicit operational approval. The release procedure does not migrate production data.
 
-`kb_vector_cleanup` retains point identifiers and ownership independently of documents, batches and jobs. Write intents are recorded before upsert; retirement triggers also capture old chunk and manifest IDs. Successful cleanup keeps these receipts because a timed-out request may complete later. **Retry confirmed cleanup** explicitly retries recorded points; `POST /api/knowledge/index/cleanup` also accepts `documents` (including deleted document IDs) and `strategy`, with `confirm: true`. Current approved points are protected. Receipts are intentionally retained without automatic expiration; their growth requires a future explicit retention decision.
+`kb_vector_cleanup` retains point identifiers and ownership independently of documents, batches and jobs. Write intents are recorded before upsert; retirement triggers also capture old chunk and manifest IDs. Successful cleanup keeps these receipts because a timed-out request may complete later. Explicit cleanup retries recorded points; `POST /api/knowledge/index/cleanup` also accepts `documents` (including deleted document IDs) and `strategy`, with `confirm: true`. Current approved points are protected. Receipts are intentionally retained without automatic expiration; their growth requires a future explicit retention decision.
 
 Vector removal is SQLite-first. Approval changes invalidate the affected per-point receipt, update job counts and retain its cleanup identifier in the same transaction. Reapproval stays unindexed until explicitly verified. Direct cleanup claims the affected jobs, invalidates targeted receipts and commits all selected ownership groups before making any vector-store request. A failed preparation rolls back without remote deletion; failed or timed-out Qdrant deletions retain the committed SQLite eligibility and journal for explicit retry. Confirmed groups retire obsolete manifest entries, while other verified chunks remain usable.
 
@@ -66,6 +66,51 @@ Answer defaults to **Vector Search**. Choose **Lexical Search** for SQLite FTS5 
 Queries accept up to 8,000 characters and 64 terms/phrases. Unquoted whitespace terms use OR; double-quoted phrases are required, combined with the OR term group using AND. FTS operators are treated literally, control characters become spaces, and SQL values are bound parameters. `unicode61` folds case and Latin accents; underscores, hyphens and dots separate tokens. Thus `get_user`, `ERR_CACHE-409`, `SKU-AB_42` and `v1.2.3` match adjacent token sequences, but punctuation variants may match too. English/Russian use the same tokenizer without stemming, transliteration, substring matching or morphological expansion. Quoted phrases require adjacent tokens within one chunk.
 
 Results use SQLite `bm25()` ascending, with Chunk ID as the deterministic tie-breaker. Lower (usually negative) scores rank better; BM25 scores are never cosine similarities. Statistics use the stored-chunk corpus, including Pending/Excluded chunks, so approval filtering and document scope do not recompute corpus frequencies. Existing history snapshots retain mode, lexical rank and scores independently of active chunks. Lexical scores are excluded from cosine-similarity history statistics. History, Statistics and comparison details use the persisted retrieval mode, label BM25 with result rank, and leave lexical cosine similarity unavailable. Legacy RAG records without a mode retain vector presentation.
+
+### Hybrid Search (Day 23)
+
+Choose **Hybrid Search** to combine independent vector and lexical retrieval with
+equal-weight Reciprocal Rank Fusion (`k = 60`). Configure **Vector Top K** (3),
+**Lexical Top K** (3), **Final Top K** (5) and the optional vector threshold.
+Each limit accepts 1–20, and mode switches preserve settings. SQLite eligibility
+and guarded dispatch remain authoritative. Independent service failures produce
+visible warnings; empty matches do not count as failures. Retrieved-chunk cards show actual Vector/BM25 provenance, original ranks and separate cosine, BM25 and RRF scores. Complete candidate diagnostics, including candidates outside Final Top K, remain in response/history snapshots; the large comparison table is removed from Q&A. See [Hybrid Search behavior and verification](docs/hybrid-search.md).
+
+### Q&A execution history
+
+Open **Statistics → History** and expand a row for the complete question/answer,
+sanitized failure or degradation details, recorded settings and usage. Three compact Metric/Value tables group Configuration, Token Usage and Performance & Retrieval. Historical candidate snapshots remain stored independently of active chunks; their redundant History table is removed. Request/Response JSON sections contain captured, redacted
+provider bodies from actual dispatch, not reconstructions; legacy or undispatched
+payloads remain unavailable. Both JSON viewers are collapsed by default, use safe light-themed syntax highlighting with logical line numbers, wrap long text and preserve complete sanitized JSON when copied. The current answer pipeline uses non-streaming JSON.
+Reported usage and estimated costs are labeled separately. Snapshots survive
+document deletion and regeneration.
+
+**Clear History** requires confirmation and transactionally deletes only Q&A
+history, including its embedded diagnostics. It preserves documents, chunks,
+approvals, embedding caches, vector indexes, provider settings and external reports.
+It does not cancel in-flight answers; their removed history rows are not recreated.
+
+### Day 23 interface and evaluation
+
+The Question gear opens compact model settings. Retrieval settings preserve each
+mode's independent Top K values and optional vector threshold. Request statistics
+reuse compact Metric/Value tables for Configuration, Token Usage, Retrieval and
+Performance, omitting irrelevant stages and long document ID lists. Chunk cards
+retain expandable text, actual retrieval badges, ranks, scores and context status.
+
+The Embeddings and indexing card keeps the provider/model selectors, connection
+plug and full-width Generate action. Non-billable model discovery verifies provider
+access once per unchanged configuration, coalesces concurrent checks and ignores
+stale responses. Chunking changes do not reverify provider access. Paid embedding
+execution verification and explicit indexing confirmation remain prerequisites.
+Maintenance endpoints and stored diagnostic metrics remain available in the backend.
+Header document controls and strategy radio buttons reuse the existing upload,
+approval and generation flows.
+
+[Completed English/Russian evaluation reports](docs/evaluations/README.md) preserve
+actual outcomes, settings, usage, timings and estimated costs. English scored
+79/80 correct; Russian scored 80/80. No paid evaluation was repeated for release.
+Query Rewrite is intentionally deferred until future conversational RAG integration.
 
 ### 3D Explorer
 
@@ -97,7 +142,7 @@ Docker uses `QDRANT__SERVICE__API_KEY` for the container configuration. Set that
 
 ### Limitations
 
-The current Statistics view provides existing comparisons and index summaries. The planned comprehensive dashboard remains incomplete. Add Only and Add & Generate Chunks are available. Add & Prepare for Search is not implemented. The model can cite a real but irrelevant passage, as observed when a different retailer's document was excluded. Formal comparative retrieval evaluation remains pending. The Explorer limits a display to 5,000 points and uses simple placement for fewer than three points. Its mobile layout and all camera, hover and selection interactions have not yet been fully verified in a browser.
+The current Statistics view provides existing comparisons and index summaries. The planned comprehensive dashboard remains incomplete. Add Only and Add & Generate Chunks are available. Add & Prepare for Search is not implemented. The model can cite a real but irrelevant passage, as observed when a different retailer's document was excluded. The completed [English and Russian comparative evaluations](docs/evaluations/README.md) each contain 80 requests on a small synthetic corpus; these are not broad production-quality claims. Query Rewrite is intentionally deferred until future conversational RAG integration. Cross-encoder reranking and other ranking algorithms are not implemented. Global BM25 corpus statistics, unicode61 tokenization, conservative FTS schema validation and the accepted D23-QA-001 diagnostic issue remain limitations. The Explorer limits a display to 5,000 points and uses simple placement for fewer than three points. Its mobile layout and all camera, hover and selection interactions have not yet been fully verified in a browser.
 
 ## Browse and connect a server
 

@@ -111,7 +111,7 @@ async function fixture(t) {
   const provider = {
     revision: 0,
     verify: async () => ({ model, dimensions: 1536 }),
-    embedOne: async () => ({ model, vectors: [vector()], tokens: 1 }),
+    embedOne: async () => ({ model, vectors: [vector()], tokens: 1, durationMs: 0 }),
     async embedBatch(_p, texts) {
       calls.embedding++;
       return {

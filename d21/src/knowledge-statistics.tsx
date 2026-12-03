@@ -1,5 +1,7 @@
 import { compareBatches } from "./knowledge-comparison-data";
-import {isLexicalRequest,retrievalModeLabel,bm25Label} from "./knowledge-rag-config";
+import { HybridCandidates } from "./knowledge-hybrid-candidates";
+import type { HybridDiagnostics } from "./knowledge-rag-config";
+import {isHybridRequest,isLexicalRequest,retrievalModeLabel,bm25Label} from "./knowledge-rag-config";
 import type { ChunkBatch, QualityMetric } from "./knowledge-chunk-config";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -33,14 +35,17 @@ type Source = {
   chunking_strategy?: string;
   text?: string;
   score?: number;
-  bm25_score?: number;
-  search_source?: "vector" | "lexical";
+  bm25_score?: number | null;
+  rrf_score?: number;
+  final_rank?: number;
+  search_source?: "vector" | "lexical" | "hybrid";
   rank?: number;
   accepted?: boolean | null;
   rejection_reason?: string | null;
   included_in_context?: boolean | null;
 };
 type Stats = {
+  hybrid?: HybridDiagnostics;
   retrieved?: N;
   rawCandidateCount?: N;
   acceptedCandidateCount?: N;
@@ -82,16 +87,18 @@ type RecordRow = {
   request: {
     question: string;
     enabled: boolean;
-    retrievalMode?: "vector" | "lexical" | null;
+    retrievalMode?: "vector" | "lexical" | "hybrid" | null;
     strategy: string | null;
     provider: string;
     model: string;
     topK?: number | null;
+    vectorTopK?: number; lexicalTopK?: number; finalTopK?: number;
     threshold?: number | null;
     documentIds?: string[] | null;
     generationParameters?: Record<string, unknown>;
   };
   result: null | {
+    warning?: string | null;
     answer: string | null;
     error: string | null;
     sources: Source[];
@@ -224,6 +231,8 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 function useApi<T>(path: string, revision: number) {
+  const [historyRevision,setHistoryRevision]=useState(0);
+  useEffect(()=>{if(typeof window==='undefined')return;const changed=()=>setHistoryRevision(n=>n+1);window.addEventListener('knowledge-history-changed',changed);return()=>window.removeEventListener('knowledge-history-changed',changed);},[]);
   const [data, setData] = useState<T | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
@@ -241,7 +250,7 @@ function useApi<T>(path: string, revision: number) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, historyRevision]);
   return { data, error, loading };
 }
 export function StatisticsLoadState({
@@ -733,7 +742,7 @@ export function HistoryOverview({
 }
 export function QueryDetailBody({ row }: { row: RecordRow }) {
   const s = row.result?.stats ?? {},
-    price = s.pricingSnapshot, lexical=isLexicalRequest(row.request);
+    price = s.pricingSnapshot, lexical=isLexicalRequest(row.request), hybrid=isHybridRequest(row.request);
   const line = (label: string, value: unknown) => (
     <Typography variant="body2">
       <strong>{label}:</strong>{" "}
@@ -752,6 +761,7 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
         {line("Question", row.request.question)}
         {line("Answer", row.result?.answer)}
         {row.result?.error && line("Error", row.result.error)}
+        {(row.result?.warning ?? s.hybrid?.warning) && <Alert severity="warning">{row.result?.warning ?? s.hybrid?.warning}</Alert>}
       </Box>
       <Box>
         <Typography variant="h6">Configuration</Typography>
@@ -774,6 +784,7 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
         )}
         {line("Embedding model", s.embeddingModel)}
         {line("Top K", row.request.topK)}
+        {hybrid && line("Vector / Lexical / Final Top K", `${row.request.vectorTopK} / ${row.request.lexicalTopK} / ${row.request.finalTopK}`)}
         {line(
           "Similarity threshold",
           row.request.enabled && !lexical ? (row.request.threshold ?? "Disabled") : null,
@@ -785,14 +796,15 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
         {line("SQLite-validated candidates", s.acceptedCandidateCount)}
         {line("Included in context", s.contextIncluded)}
         <Typography variant="caption">
-          {lexical ? "BM25 is a lexical score: lower is better. It is not cosine similarity. " : "Similarity is a vector score, not answer confidence. "}Context inclusion does not prove model use.
+          {hybrid ? "RRF combines ranks. BM25, RRF and cosine scores are not interchangeable. " : lexical ? "BM25 is a lexical score: lower is better. It is not cosine similarity. " : "Similarity is a vector score, not answer confidence. "}Context inclusion does not prove model use.
         </Typography>
+        {s.hybrid && <HybridCandidates hybrid={s.hybrid} />}
         {s.rawCandidates?.map((c, i) => (
           <Paper key={c.chunk_id + i} variant="outlined" sx={{ p: 1, mt: 1 }}>
             {line("Candidate", c.chunk_id)}
             {line("Source document", c.file_name ?? c.document_id)}
             {line("Chunking strategy", c.chunking_strategy)}
-            {line(lexical ? "Rank / BM25" : "Rank / similarity", `${c.rank ?? "—"} / ${lexical ? bm25Label(c.bm25_score??c.score) : fmt(c.score)}`)}
+            {line(hybrid ? "Final rank / RRF" : lexical ? "Rank / BM25" : "Rank / similarity", `${c.rank ?? "—"} / ${hybrid ? bm25Label(c.rrf_score) : lexical ? bm25Label(c.bm25_score??c.score) : fmt(c.score)}`)}
             {line(
               "Eligibility",
               c.accepted === true
@@ -821,7 +833,8 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
         {row.result?.sources?.map((c,i) => (
           <Paper key={c.chunk_id} variant="outlined" sx={{ p: 1, mt: 1 }}>
             {line("Source", c.file_name ?? c.document_id)}
-            {line("Similarity", lexical ? null : c.score)}
+            {line("Similarity", lexical || hybrid ? null : c.score)}
+            {hybrid && line("Final rank / RRF", `${c.final_rank ?? c.rank} / ${bm25Label(c.rrf_score)}`)}
             {lexical && line("Rank / BM25", `${c.rank ?? i+1} / ${bm25Label(c.bm25_score??c.score)}`)}
             {line(
               "Context",
@@ -880,7 +893,7 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
           s.embeddingMs == null ? null : `${s.embeddingMs} ms`,
         )}
         {line(
-          lexical ? "Lexical retrieval" : "Vector retrieval",
+          hybrid ? "Hybrid retrieval" : lexical ? "Lexical retrieval" : "Vector retrieval",
           s.retrievalMs == null ? null : `${s.retrievalMs} ms`,
         )}
         {line(
@@ -1018,7 +1031,7 @@ export function QueriesView({
                   "Model",
                   "Retrieved",
                   "Similarity",
-                  "BM25 / rank",
+                  "Retrieval score / rank",
                   "Input / output",
                   "Cost USD",
                   "Duration",
@@ -1032,7 +1045,7 @@ export function QueriesView({
             <TableBody>
               {data.items.map((r) => {
                 const s = r.result?.stats,
-                  lexical=isLexicalRequest(r.request), scores = lexical ? [] :
+                  lexical=isLexicalRequest(r.request), hybrid=isHybridRequest(r.request), scores = lexical || hybrid ? [] :
                     r.result?.sources
                       ?.map((x) => x.score)
                       .filter((x): x is number => typeof x === "number") ?? [];
@@ -1063,7 +1076,7 @@ export function QueriesView({
                           : null,
                       )}
                     </TableCell>
-                    <TableCell>{lexical ? r.result?.sources.map((source,i)=><Typography key={source.chunk_id} variant="caption" display="block">BM25 {bm25Label(source.bm25_score??source.score)} · rank {source.rank??i+1}</Typography>) : "—"}</TableCell>
+                    <TableCell>{hybrid ? r.result?.sources.map(source=><Typography key={source.chunk_id} variant="caption" display="block">RRF {bm25Label(source.rrf_score)} · rank {source.final_rank??source.rank}</Typography>) : lexical ? r.result?.sources.map((source,i)=><Typography key={source.chunk_id} variant="caption" display="block">BM25 {bm25Label(source.bm25_score??source.score)} · rank {source.rank??i+1}</Typography>) : "—"}</TableCell>
                     <TableCell align="right">
                       {fmt(s?.inputTokens)} / {fmt(s?.outputTokens)}
                     </TableCell>
@@ -1149,7 +1162,7 @@ export function StrategyHistory({
       setError("Could not load comparison records.");
     }
   }, []);
-  const modeColumns=["Without RAG", "Fixed Size", "Structure-based",...(overview.data?.modes.filter(m=>m.mode.startsWith("Lexical · ")).map(m=>m.mode)??[])];
+  const modeColumns=["Without RAG", "Fixed Size", "Structure-based",...(overview.data?.modes.filter(m=>/^(Lexical|Hybrid) · /.test(m.mode)).map(m=>m.mode)??[])];
   const rows: [string, keyof Mode, string][] = [
     ["Executions", "executions", ""],
     ["Successful", "successful", ""],
@@ -1195,7 +1208,7 @@ export function StrategyHistory({
                     >
                       ■
                     </Box>{" "}
-                    {x.startsWith("Lexical · ") ? x.replace("Lexical · ","Lexical Search · ") : x === "Without RAG" ? x : "Vector Search · "+x}
+                    {x.startsWith("Hybrid · ") ? x.replace("Hybrid · ","Hybrid Search · ") : x.startsWith("Lexical · ") ? x.replace("Lexical · ","Lexical Search · ") : x === "Without RAG" ? x : "Vector Search · "+x}
                   </TableCell>
                 ))}
               </TableRow>
@@ -1211,7 +1224,7 @@ export function StrategyHistory({
                       const m = overview.data?.modes.find(
                           (x) => x.mode === mode,
                         ),
-                        v = key === "average_similarity" && mode.startsWith("Lexical · ") ? null : m?.[key];
+                        v = key === "average_similarity" && /^(Lexical|Hybrid) · /.test(mode) ? null : m?.[key];
                       return (
                         <TableCell align="right" key={mode}>
                           {typeof v === "number"
@@ -1316,7 +1329,7 @@ export function StrategyHistory({
                 {r.result?.sources?.map((s,i) => (
                   <Box key={s.chunk_id} sx={{ mt: 1 }}>
                     <Typography variant="caption">
-                      {s.file_name ?? s.document_id} · {isLexicalRequest(r.request) ? `BM25 ${bm25Label(s.bm25_score??s.score)} · rank ${s.rank??i+1}` : `similarity ${fmt(s.score)}`}{" "}
+                      {s.file_name ?? s.document_id} · {isHybridRequest(r.request) ? `RRF ${bm25Label(s.rrf_score)} · rank ${s.final_rank??s.rank??i+1}` : isLexicalRequest(r.request) ? `BM25 ${bm25Label(s.bm25_score??s.score)} · rank ${s.rank??i+1}` : `similarity ${fmt(s.score)}`}{" "}
                       ·{" "}
                       {s.included_in_context === true
                         ? "included in context"

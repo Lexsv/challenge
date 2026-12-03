@@ -1,3 +1,4 @@
+import { ExecutionTable } from "./knowledge-execution-table";
 import { DocumentPicker } from "./knowledge-document-picker";
 import {
   emptyIndex,
@@ -12,15 +13,22 @@ import {
   Alert,
   Box,
   Button,
+  IconButton,
+  Popover,
   Chip,
   FormControlLabel,
   LinearProgress,
   MenuItem,
   Stack,
-  Switch, Slider, Tooltip,
+  Switch,
+  Slider,
+  Tooltip,
   TextField,
   Typography,
 } from "@mui/material";
+import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
+import AddOutlined from "@mui/icons-material/AddOutlined";
+import RemoveOutlined from "@mui/icons-material/RemoveOutlined";
 import ChatBubbleOutline from "@mui/icons-material/ChatBubbleOutline";
 import FormatQuoteOutlined from "@mui/icons-material/FormatQuoteOutlined";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
@@ -29,82 +37,252 @@ import { KnowledgeCard, StrategyField } from "./knowledge-base-common";
 import { type Strategy } from "./knowledge-chunk-config";
 import {
   ragConfig,
+  retrievalModeLabel,
+  type RetrievalMode,
   type RagResult,
   type RagStats,
+  type RagSource,
 } from "./knowledge-rag-config";
 import { answerRequest } from "./knowledge-api";
 import type { ProviderRegistry } from "./provider-registry";
 
-const time = (v: number | null) =>
-  v === null ? "—" : v.toLocaleString() + " ms";
-function Statistics({ s }: { s: RagStats }) {
-  const rows = [
-    ["Mode", s.enabled ? "RAG · " + (s.retrievalMode === "lexical" ? "Lexical · " : "Vector · ") + s.strategy : "Direct answer"],
-    ["Conversational model", s.provider + " / " + (s.returnedModel ?? s.model)],
-    ["Embedding model", s.embeddingModel],
-    ["Scope", s.selectionMode],
-    [
-      "Eligible / selected",
-      s.enabled ? s.eligibleDocuments + " / " + s.selectedCount : "—",
-    ],
-    [
-      "Selected documents",
-      s.selectedDocuments
-        ?.map((d) => d.file_name + " (" + d.id + ")")
-        .join(", ") || "—",
-    ],
-    [
-      "Top K / threshold",
-      s.enabled ? s.topK + " / " + (s.threshold ?? "Disabled") : "—",
-    ],
-    ["Retrieved chunks", s.retrieved],
-    ["Distinct source documents", s.distinctSources],
-    ["Question embedding tokens", s.embeddingTokens],
-    ["Conversational input tokens", s.inputTokens],
-    ["Conversational output tokens", s.outputTokens],
-    ["Question embedding", time(s.embeddingMs)],
-    [s.retrievalMode === "lexical" ? "Lexical search" : "Vector search", time(s.retrievalMs)],
-    ["LLM request", time(s.llmMs)],
-    ["Total time", time(s.totalMs)],
-    [
-      "Estimated total cost",
-      s.totalCost === null ? null : "US$" + s.totalCost.toFixed(8),
-    ],
+const metric = (value: number | null | undefined) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : "Unavailable";
+const time = (value: number | null | undefined) =>
+  value == null ? "Unavailable" : `${metric(value)} ms`;
+export function RequestStatistics({ s }: { s: RagStats }) {
+  const mode = s.retrievalMode ?? "vector",
+    embedding =
+      s.embeddingModel != null ||
+      s.embeddingTokens != null ||
+      s.embeddingMs != null,
+    conversational =
+      s.llmMs != null || s.inputTokens != null || s.outputTokens != null;
+  const configuration = [
+    { label: "Conversational provider", value: s.provider ?? "Unavailable" },
+    {
+      label: "Conversational model",
+      value: s.returnedModel ?? s.model ?? "Unavailable",
+    },
+    ...(embedding
+      ? [{ label: "Embedding model", value: s.embeddingModel ?? "Unavailable" }]
+      : []),
+    { label: "Retrieval mode", value: retrievalModeLabel(s) },
+    ...(s.enabled
+      ? [
+          { label: "Chunking strategy", value: s.strategy ?? "Unavailable" },
+          ...(mode === "hybrid"
+            ? [
+                { label: "Vector Top K", value: metric(s.hybrid?.vectorTopK) },
+                {
+                  label: "Lexical Top K",
+                  value: metric(s.hybrid?.lexicalTopK),
+                },
+                { label: "Final Top K", value: metric(s.hybrid?.finalTopK) },
+              ]
+            : [
+                {
+                  label: mode === "lexical" ? "Lexical Top K" : "Vector Top K",
+                  value: metric(s.topK),
+                },
+              ]),
+          ...(mode !== "lexical"
+            ? [
+                {
+                  label: "Similarity threshold",
+                  value:
+                    s.threshold === null ? "Disabled" : metric(s.threshold),
+                },
+              ]
+            : []),
+        ]
+      : []),
+  ];
+  const usage = [
+    ...(embedding
+      ? [
+          {
+            label: "Query embedding tokens",
+            value: metric(s.embeddingTokens),
+            note: s.embeddingTokenSource ?? undefined,
+          },
+        ]
+      : []),
+    ...(conversational
+      ? [
+          {
+            label: "Conversational input tokens",
+            value: metric(s.inputTokens),
+          },
+          {
+            label: "Conversational output tokens",
+            value: metric(s.outputTokens),
+          },
+          {
+            label: "Total conversational tokens",
+            value: metric(
+              s.totalLlmTokens ??
+                (s.inputTokens != null && s.outputTokens != null
+                  ? s.inputTokens + s.outputTokens
+                  : null),
+            ),
+          },
+        ]
+      : []),
+    ...(embedding || conversational
+      ? [
+          {
+            label: "Usage reporting source",
+            value:
+              s.tokenUsageSource ??
+              (s.inputTokens != null || s.outputTokens != null
+                ? "provider-reported"
+                : !conversational
+                  ? (s.embeddingTokenSource ?? "Unavailable")
+                  : "Unavailable"),
+          },
+        ]
+      : []),
+  ];
+  const retrieval = [
+    {
+      label: "Document scope",
+      value:
+        s.selectionMode === "all"
+          ? "All eligible documents"
+          : s.selectionMode === "selected"
+            ? "Selected documents"
+            : "Unavailable",
+    },
+    { label: "Eligible document count", value: metric(s.eligibleDocuments) },
+    { label: "Selected document count", value: metric(s.selectedCount) },
+    { label: "Retrieved chunk count", value: metric(s.retrieved) },
+    { label: "Final context chunk count", value: metric(s.contextIncluded) },
+    {
+      label: "Distinct source document count",
+      value: metric(s.distinctSources),
+    },
+    ...(s.hybrid
+      ? Object.entries(s.hybrid.outcomes).map(([mechanism, outcome]) => ({
+          label: `${mechanism === "vector" ? "Vector" : "BM25"} retrieval outcome`,
+          value: outcome.status,
+          note:
+            outcome.candidateCount == null
+              ? undefined
+              : `${metric(outcome.candidateCount)} candidates`,
+        }))
+      : []),
+  ];
+  const performance = [
+    ...(embedding
+      ? [{ label: "Question embedding duration", value: time(s.embeddingMs) }]
+      : []),
+    ...(s.enabled
+      ? [
+          {
+            label: "Search duration",
+            value: time(s.retrievalMs),
+            note: s.hybrid ? "Combined hybrid retrieval stage" : undefined,
+          },
+        ]
+      : []),
+    ...(conversational
+      ? [{ label: "LLM request duration", value: time(s.llmMs) }]
+      : []),
+    { label: "Total execution duration", value: time(s.totalMs) },
+    {
+      label: "Estimated total cost",
+      value:
+        s.totalCost == null
+          ? "Unavailable"
+          : `${metric(s.totalCost)} ${s.currency ?? "USD"}`,
+    },
   ];
   return (
-    <Box>
-      <Typography variant="subtitle2">Request statistics</Typography>
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        Request statistics
+      </Typography>
       <Box
-        component="dl"
         sx={{
-          display: "grid",
-          gridTemplateColumns: "auto minmax(0,1fr)",
-          gap: 0.5,
-          m: 0,
-          mt: 1,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          gap: 1.5,
         }}
       >
-        {rows.map(([key, v]) => (
-          <Box component="div" sx={{ display: "contents" }} key={key}>
-            <Typography component="dt" variant="caption" color="text.secondary">
-              {key}
-            </Typography>
-            <Typography
-              component="dd"
-              variant="caption"
-              sx={{ m: 0, overflowWrap: "anywhere" }}
-            >
-              {v ?? "—"}
-            </Typography>
-          </Box>
-        ))}
+        <ExecutionTable
+          title="Configuration"
+          rows={configuration}
+          basis={200}
+        />
+        {!!usage.length && (
+          <ExecutionTable title="Token Usage" rows={usage} basis={200} />
+        )}
+        {s.enabled && (
+          <ExecutionTable title="Retrieval" rows={retrieval} basis={200} />
+        )}
+        <ExecutionTable title="Performance" rows={performance} basis={200} />
       </Box>
-      <Typography variant="caption" color="text.secondary">
-        Tokens are provider-reported. A dash indicates an unused stage or
-        unavailable measurement.
-      </Typography>
     </Box>
   );
+}
+export function chunkRetrievalDetails(source: RagSource, stats?: RagStats) {
+  const candidate = stats?.hybrid?.candidates.find(
+      (c) => c.chunk_id === source.chunk_id,
+    ),
+    raw = stats?.rawCandidates?.find((c) => c.chunk_id === source.chunk_id);
+  const merged = !!stats?.hybrid || source.search_source === "hybrid";
+  const validRank = (rank: number | null | undefined) =>
+    typeof rank === "number" && Number.isInteger(rank) && rank > 0;
+  const vectorRank =
+    source.vector_rank ??
+    candidate?.vector_rank ??
+    (!merged && source.search_source === "vector" ? source.rank : undefined) ??
+    (!merged && raw?.rank != null ? raw.rank : undefined);
+  const lexicalRank =
+    source.lexical_rank ??
+    candidate?.lexical_rank ??
+    (source.search_source === "lexical" ? source.rank : undefined);
+  const vector =
+    validRank(source.vector_rank ?? candidate?.vector_rank) ||
+    source.search_source === "vector" ||
+    raw?.search_source === "vector" ||
+    Number.isFinite(source.cosine_similarity ?? candidate?.cosine_similarity) ||
+    (!merged &&
+      !source.search_source &&
+      !!raw &&
+      !!stats?.collection &&
+      !!stats.embeddingModel);
+  const lexical =
+    validRank(lexicalRank) ||
+    source.search_source === "lexical" ||
+    raw?.search_source === "lexical" ||
+    Number.isFinite(source.bm25_score ?? candidate?.bm25_score);
+  const cosine =
+    source.cosine_similarity ??
+    candidate?.cosine_similarity ??
+    (vector && !merged ? source.score : null);
+  const bm25 =
+    source.bm25_score ??
+    candidate?.bm25_score ??
+    (source.search_source === "lexical" ? source.score : null);
+  const rrf = source.rrf_score ?? candidate?.rrf_score;
+  return {
+    vector,
+    lexical,
+    vectorRank: vector ? vectorRank : undefined,
+    lexicalRank: lexical ? lexicalRank : undefined,
+    cosine,
+    bm25,
+    rrf,
+    included:
+      source.included_in_context ??
+      candidate?.included_in_context ??
+      raw?.included_in_context,
+  };
 }
 export function AnswerContent({
   busy,
@@ -124,6 +302,11 @@ export function AnswerContent({
             </>
           ) : result ? (
             <>
+              {(result.warning ?? result.stats?.hybrid?.warning) && (
+                <Alert severity="warning">
+                  {result.warning ?? result.stats?.hybrid?.warning}
+                </Alert>
+              )}
               {result.error ? (
                 <Alert severity="error">{result.error}</Alert>
               ) : result.insufficient ? (
@@ -135,8 +318,10 @@ export function AnswerContent({
                   {result.answer}
                 </Typography>
               )}
-              {result.historyWarning && <Alert severity="warning">{result.historyWarning}</Alert>}
-              {result.stats && <Statistics s={result.stats} />}
+              {result.historyWarning && (
+                <Alert severity="warning">{result.historyWarning}</Alert>
+              )}
+              {result.stats && <RequestStatistics s={result.stats} />}
             </>
           ) : (
             <Typography color="text.secondary">
@@ -148,55 +333,128 @@ export function AnswerContent({
       <KnowledgeCard title="Retrieved chunks" icon={<SegmentOutlined />}>
         <Stack spacing={1}>
           {result?.sources?.length ? (
-            result.sources.map((s) => (
-              <Box
-                key={s.chunk_id}
-                component="details"
-                sx={{
-                  p: 1.25,
-                  border: "1px solid",
-                  borderColor: "divider",
-                  borderRadius: 1,
-                }}
-              >
+            result.sources.map((s, index) => {
+              const details = chunkRetrievalDetails(s, result.stats);
+              return (
                 <Box
-                  component="summary"
-                  sx={{ cursor: "pointer", overflowWrap: "anywhere" }}
-                >
-                  <Typography component="span" variant="subtitle2">
-                    [{s.ref}] {s.file_name}
-                  </Typography>
-                  {" · "}
-                  {s.search_source === "lexical" ? `Lexical · rank ${s.rank} · BM25 ${s.score.toPrecision(6)}` : s.score.toFixed(4)}
-                </Box>
-                <Typography variant="caption">
-                  {[
-                    s.section,
-                    s.page_references.length
-                      ? "Pages " + s.page_references.join(", ")
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Typography>
-                <Typography
+                  key={s.chunk_id}
+                  component="details"
                   sx={{
-                    whiteSpace: "pre-wrap",
-                    overflowWrap: "anywhere",
-                    my: 1,
+                    p: 1.25,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    borderRadius: 1,
                   }}
                 >
-                  {s.text}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ overflowWrap: "anywhere" }}
-                >
-                  {s.source} · {s.chunking_strategy} · {s.chunk_id}
-                </Typography>
-              </Box>
-            ))
+                  <Box
+                    component="summary"
+                    sx={{ cursor: "pointer", overflowWrap: "anywhere" }}
+                  >
+                    <Typography component="span" variant="subtitle2">
+                      [{s.ref}] {s.file_name}
+                    </Typography>
+                    <Box
+                      component="span"
+                      sx={{
+                        display: "inline-flex",
+                        gap: 0.5,
+                        mx: 1,
+                        verticalAlign: "middle",
+                      }}
+                    >
+                      {details.vector && (
+                        <Chip
+                          component="span"
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          label="Vector"
+                          sx={{ height: 20, fontSize: 11 }}
+                        />
+                      )}
+                      {details.lexical && (
+                        <Chip
+                          component="span"
+                          size="small"
+                          variant="outlined"
+                          color="secondary"
+                          label="BM25"
+                          sx={{ height: 20, fontSize: 11 }}
+                        />
+                      )}
+                      {!details.vector && !details.lexical && (
+                        <Typography
+                          component="span"
+                          variant="caption"
+                          color="text.secondary"
+                        >
+                          Retrieval source unavailable
+                        </Typography>
+                      )}
+                    </Box>
+                    {` · rank ${s.final_rank ?? index + 1} · `}
+                    {details.rrf != null
+                      ? `RRF ${metric(details.rrf)}`
+                      : details.lexical
+                        ? `BM25 ${metric(details.bm25)}`
+                        : details.vector
+                          ? `Cosine similarity ${metric(details.cosine)}`
+                          : "Score unavailable"}
+                  </Box>
+                  {details.vector && (
+                    <Typography variant="caption" display="block">
+                      Vector rank: {metric(details.vectorRank)} · Cosine
+                      similarity: {metric(details.cosine)}
+                    </Typography>
+                  )}
+                  {details.lexical && (
+                    <Typography variant="caption" display="block">
+                      BM25 rank: {metric(details.lexicalRank)} · BM25 score:{" "}
+                      {metric(details.bm25)}
+                    </Typography>
+                  )}
+                  {details.rrf != null && (
+                    <Typography variant="caption" display="block">
+                      RRF score: {metric(details.rrf)}
+                    </Typography>
+                  )}
+                  <Typography variant="caption" display="block">
+                    Included in context:{" "}
+                    {details.included === true
+                      ? "Yes"
+                      : details.included === false
+                        ? "No"
+                        : "Unavailable"}
+                  </Typography>
+                  <Typography variant="caption">
+                    {[
+                      s.section,
+                      s.page_references.length
+                        ? "Pages " + s.page_references.join(", ")
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Typography>
+                  <Typography
+                    sx={{
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                      my: 1,
+                    }}
+                  >
+                    {s.text}
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ overflowWrap: "anywhere" }}
+                  >
+                    {s.source} · {s.chunking_strategy} · {s.chunk_id}
+                  </Typography>
+                </Box>
+              );
+            })
           ) : (
             <Typography color="text.secondary">
               {result?.stats?.enabled === false
@@ -206,7 +464,20 @@ export function AnswerContent({
           )}
           {!!result?.sources?.length && (
             <Typography variant="caption" color="text.secondary">
-              {result.sources[0].search_source === "lexical" ? "Ranked by BM25: lower scores are better. Scores are not comparable with vector similarity." : "Ranked by Cosine similarity."}
+              {result.sources.some(
+                (s) => chunkRetrievalDetails(s, result.stats).rrf != null,
+              )
+                ? "Ranked by Reciprocal Rank Fusion (RRF), not cosine similarity."
+                : result.sources.every((s) => {
+                      const detail = chunkRetrievalDetails(s, result.stats);
+                      return detail.lexical && !detail.vector;
+                    })
+                  ? "Ranked by BM25: lower scores are better. Scores are not comparable with vector similarity."
+                  : result.sources.every(
+                        (s) => chunkRetrievalDetails(s, result.stats).vector,
+                      )
+                    ? "Ranked by Cosine similarity."
+                    : "Ranking scores use their recorded retrieval source. Missing values are unavailable."}
             </Typography>
           )}
         </Stack>
@@ -229,10 +500,13 @@ export function KnowledgeAnswer({
 }) {
   const [question, setQuestion] = useState(""),
     [enabled, setEnabled] = useState(ragConfig.enabled),
-    [retrievalMode, setRetrievalMode] = useState<"vector" | "lexical">(ragConfig.retrievalMode),
+    [retrievalMode, setRetrievalMode] = useState<RetrievalMode>(ragConfig.retrievalMode),
     [strategy, setStrategy] = useState<Strategy>(ragConfig.strategy),
     [k, setK] = useState(String(ragConfig.topK)),
     [lexicalK, setLexicalK] = useState(String(ragConfig.topK)),
+    [hybridVectorK, setHybridVectorK] = useState(String(ragConfig.vectorTopK)),
+    [hybridLexicalK, setHybridLexicalK] = useState(String(ragConfig.lexicalTopK)),
+    [finalK, setFinalK] = useState(String(ragConfig.finalTopK)),
     [threshold, setThreshold] = useState(0.30),
     [thresholdEnabled, setThresholdEnabled] = useState(false),
     [provider, setProvider] = useState("openai"),
@@ -242,13 +516,14 @@ export function KnowledgeAnswer({
         : (registry.modelOptionsFor("openai")[0] ?? ""),
     ),
     [result, setResult] = useState<RagResult | null>(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [modelSettingsAnchor, setModelSettingsAnchor] = useState<HTMLElement | null>(null);
   const lock = useRef(false);
   const [selection, setSelection] = useState<string[] | null>(null);
   const selectedIds = docs
     .filter(
       (d) =>
-        (retrievalMode === "lexical" ? lexicalAvailable(d,strategy,batches) : lifecycle(d, strategy, batches, index).available) &&
+        (retrievalMode !== "vector" ? lexicalAvailable(d,strategy,batches) : lifecycle(d, strategy, batches, index).available) &&
         (selection === null || selection.includes(d.document_id)),
     )
     .map((d) => d.document_id);
@@ -256,37 +531,28 @@ export function KnowledgeAnswer({
   const models = registry.modelOptionsFor(provider);
   const endpointSupported =
     registry.endpointFor(provider) === registry.originalEndpointFor(provider);
-  const invalidK =
-    enabled &&
-    (!Number.isInteger(Number(retrievalMode === "lexical" ? lexicalK : k)) ||
-      Number(retrievalMode === "lexical" ? lexicalK : k) < 1 ||
-      Number(retrievalMode === "lexical" ? lexicalK : k) > ragConfig.maxTopK);
+  const invalidValue = (value: string) => !Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > ragConfig.maxTopK;
+  const invalidK = enabled && (retrievalMode === "hybrid"
+    ? [hybridVectorK, hybridLexicalK, finalK].some(invalidValue)
+    : invalidValue(retrievalMode === "lexical" ? lexicalK : k));
+  const questionText = question.trim();
+  const canAsk = !!questionText && !busy && !noScope && endpointSupported && !invalidK && !!model;
   async function ask() {
-    if (
-      lock.current ||
-      noScope ||
-      !endpointSupported ||
-      invalidK ||
-      !model
-    )
-      return;
-    if (!question.trim()) {
-      setResult({ error: "Enter a question.", sources: [] });
-      return;
-    }
+    if (lock.current || !canAsk) return;
     lock.current = true;
     setBusy(true);
     setResult(null);
     try {
       setResult(
         await answerRequest({
-          question: question.trim(),
+          question: questionText,
           enabled,
           retrievalMode,
           strategy,
           documentIds: enabled && selection !== null ? selectedIds : null,
-          topK: Number(retrievalMode === "lexical" ? lexicalK : k),
-          threshold: enabled && retrievalMode === "vector" && thresholdEnabled ? threshold : null,
+          topK: Number(retrievalMode === "hybrid" ? finalK : retrievalMode === "lexical" ? lexicalK : k),
+          ...(retrievalMode === "hybrid" ? {vectorTopK:Number(hybridVectorK),lexicalTopK:Number(hybridLexicalK),finalTopK:Number(finalK)} : {}),
+          threshold: enabled && retrievalMode !== "lexical" && thresholdEnabled ? threshold : null,
           provider,
           model,
         }),
@@ -315,7 +581,27 @@ export function KnowledgeAnswer({
       }}
     >
       <Stack spacing={1}>
-        <KnowledgeCard title="Question" icon={<ChatBubbleOutline />}>
+        <KnowledgeCard
+          title="Question"
+          icon={<ChatBubbleOutline />}
+          aside={
+            <Tooltip title="Model Settings">
+              <IconButton
+                size="small"
+                aria-label="Open Model Settings"
+                aria-haspopup="dialog"
+                aria-expanded={!!modelSettingsAnchor}
+                aria-controls={modelSettingsAnchor ? "rag-model-settings" : undefined}
+                onClick={(event) => {
+                  const anchor = event.currentTarget;
+                  setModelSettingsAnchor((current) => (current ? null : anchor));
+                }}
+              >
+                <SettingsOutlined fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          }
+        >
           <Stack spacing={1}>
             <TextField
               disabled={busy}
@@ -326,6 +612,12 @@ export function KnowledgeAnswer({
               onChange={(e) => {
                 setQuestion(e.target.value);
                 setResult(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void ask();
+                }
               }}
             />
             <DocumentPicker
@@ -341,11 +633,7 @@ export function KnowledgeAnswer({
               }}
               disabled={!enabled || busy}
             />
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-            >
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
               <FormControlLabel
                 control={
                   <Switch
@@ -360,31 +648,41 @@ export function KnowledgeAnswer({
                 label="Enable RAG"
               />
               <Button
-                disabled={
-                  busy ||
-                  noScope ||
-                  !endpointSupported ||
-                  !model ||
-                  invalidK ||
-                  false
-                }
+                disabled={!canAsk}
                 variant="contained"
                 onClick={() => void ask()}
               >
                 Ask
               </Button>
             </Stack>
-          </Stack>
-        </KnowledgeCard>
-        <KnowledgeCard title="Model Settings" icon={<TuneOutlined />}>
-          <Stack spacing={1}>
             {!endpointSupported && (
               <Alert severity="warning">
-                The saved conversational connection requires the provider’s
-                standard endpoint.
+                The saved conversational connection requires the provider’s standard
+                endpoint.
               </Alert>
             )}
-            <Stack direction="column" gap={1}>
+          </Stack>
+          <Popover
+            id="rag-model-settings"
+            open={!!modelSettingsAnchor}
+            anchorEl={modelSettingsAnchor}
+            onClose={() => setModelSettingsAnchor(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "top", horizontal: "right" }}
+            marginThreshold={16}
+            slotProps={{
+              backdrop: {
+                invisible: true,
+                sx: { backgroundColor: "transparent", backdropFilter: "none" },
+              },
+              paper: {
+                role: "dialog",
+                "aria-label": "Model Settings",
+                sx: { p: 2, width: 320, maxWidth: "calc(100vw - 32px)" },
+              },
+            }}
+          >
+            <Stack spacing={1.5}>
               <TextField
                 select
                 fullWidth
@@ -400,9 +698,7 @@ export function KnowledgeAnswer({
                 {registry
                   .executionOptions()
                   .filter((p) =>
-                    ["openai", "opencode-console", "opencode-go"].includes(
-                      p.id,
-                    ),
+                    ["openai", "opencode-console", "opencode-go"].includes(p.id),
                   )
                   .map((p) => (
                     <MenuItem key={p.id} value={p.id}>
@@ -428,44 +724,209 @@ export function KnowledgeAnswer({
                 ))}
               </TextField>
             </Stack>
-          </Stack>
+          </Popover>
         </KnowledgeCard>
         <KnowledgeCard title="Retrieval Settings" icon={<TuneOutlined />}>
-          <Stack spacing={1}>
-            <TextField select label="Retrieval mode" value={retrievalMode} disabled={!enabled || busy}
-              onChange={e => {setRetrievalMode(e.target.value as "vector" | "lexical");setResult(null);}}>
+          <Stack spacing={1.5} sx={{ containerType: "inline-size" }}>
+            <StrategyField
+              disabled={!enabled || busy}
+              value={strategy}
+              change={(v) => {
+                setStrategy(v);
+                setResult(null);
+              }}
+            />
+            <TextField
+              fullWidth
+              select
+              label="Retrieval mode"
+              value={retrievalMode}
+              disabled={!enabled || busy}
+              onChange={(e) => {
+                setRetrievalMode(e.target.value as RetrievalMode);
+                setResult(null);
+              }}
+            >
               <MenuItem value="vector">Vector Search</MenuItem>
               <MenuItem value="lexical">Lexical Search</MenuItem>
+              <MenuItem value="hybrid">Hybrid Search</MenuItem>
             </TextField>
-            <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
-              <StrategyField
-                label="Index"
-                fullWidth
-                disabled={!enabled || busy}
-                value={strategy}
-                change={(v) => {
-                  setStrategy(v);
-                  setResult(null);
-                }}
-              />
-              <TextField
-                fullWidth
-                type="number"
-                label={retrievalMode === "lexical" ? "Lexical Top K" : "Top K"}
-                disabled={!enabled || busy}
-                value={retrievalMode === "lexical" ? lexicalK : k}
-                error={invalidK}
-                helperText={
-                  invalidK ? "Choose 1–" + ragConfig.maxTopK : undefined
-                }
-                onChange={(e) => {
-                  (retrievalMode === "lexical" ? setLexicalK : setK)(e.target.value);
-                  setResult(null);
-                }}
-              />
-            </Stack>
-            {retrievalMode === "vector" && <><FormControlLabel control={<Switch checked={thresholdEnabled} disabled={!enabled || busy} onChange={(_,v)=>setThresholdEnabled(v)}/>} label="Enable Similarity Threshold" />
-            <Tooltip title="Cosine similarity measures vector similarity. It is not an answer confidence percentage."><Box><Typography>Similarity threshold · {threshold.toFixed(2)}</Typography><Slider aria-label="Similarity threshold" disabled={!enabled || busy || !thresholdEnabled} value={threshold} onChange={(_,v)=>setThreshold(v as number)} min={0} max={1} step={0.01} marks={[{value:0,label:"0.00 Low"},{value:.25,label:"0.25"},{value:.5,label:"0.50"},{value:.75,label:"0.75"},{value:1,label:"1.00 High"}]} /></Box></Tooltip></>}
+            {(retrievalMode === "hybrid"
+              ? ([
+                  ["Vector Top K", hybridVectorK, setHybridVectorK],
+                  ["Lexical Top K", hybridLexicalK, setHybridLexicalK],
+                  ["Final Top K", finalK, setFinalK],
+                ] as const)
+              : retrievalMode === "lexical"
+                ? ([["Lexical Top K", lexicalK, setLexicalK]] as const)
+                : ([["Vector Top K", k, setK]] as const)
+            ).map(([label, value, setValue]) => {
+              const invalid = invalidValue(value);
+              const change = (next: string) => {
+                setValue(next);
+                setResult(null);
+              };
+              const labelId = "rag-" + label.toLowerCase().replaceAll(" ", "-");
+              return (
+                <Stack key={label} spacing={0.5}>
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    justifyContent="space-between"
+                    gap={1}
+                  >
+                    <Typography
+                      id={labelId}
+                      sx={{ minWidth: 0, overflowWrap: "anywhere" }}
+                    >
+                      {label}
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        height: 34,
+                        flexShrink: 0,
+                        border: 1,
+                        borderColor: invalid ? "error.main" : "divider",
+                        borderRadius: 1,
+                      }}
+                    >
+                      <IconButton
+                        size="small"
+                        sx={{ width: 32, height: 32, p: 0, borderRadius: 0 }}
+                        aria-label={"Decrease " + label}
+                        disabled={!enabled || busy || invalid || Number(value) <= 1}
+                        onClick={() => change(String(Number(value) - 1))}
+                      >
+                        <RemoveOutlined fontSize="small" />
+                      </IconButton>
+                      <TextField
+                        type="number"
+                        label={label}
+                        value={value}
+                        disabled={!enabled || busy}
+                        error={invalid}
+                        variant="standard"
+                        sx={{
+                          width: 40,
+                          height: 32,
+                          m: 0,
+                          "& .MuiInputBase-root": { height: 32, m: 0, p: 0 },
+                          "& input": {
+                            height: 32,
+                            boxSizing: "border-box",
+                            textAlign: "center",
+                            p: 0,
+                            m: 0,
+                            lineHeight: "32px",
+                            fontVariantNumeric: "tabular-nums",
+                            MozAppearance: "textfield",
+                          },
+                          "& input::-webkit-inner-spin-button,& input::-webkit-outer-spin-button":
+                            { WebkitAppearance: "none", m: 0 },
+                        }}
+                        slotProps={{
+                          inputLabel: {
+                            sx: {
+                              position: "absolute",
+                              width: 1,
+                              height: 1,
+                              p: 0,
+                              overflow: "hidden",
+                              clip: "rect(0,0,0,0)",
+                              whiteSpace: "nowrap",
+                            },
+                          },
+                          input: { disableUnderline: true },
+                          htmlInput: {
+                            min: 1,
+                            max: ragConfig.maxTopK,
+                            step: 1,
+                            "aria-labelledby": labelId,
+                            "aria-describedby": invalid
+                              ? labelId + "-error"
+                              : undefined,
+                          },
+                        }}
+                        onChange={(e) => change(e.target.value)}
+                      />
+                      <IconButton
+                        size="small"
+                        sx={{ width: 32, height: 32, p: 0, borderRadius: 0 }}
+                        aria-label={"Increase " + label}
+                        disabled={
+                          !enabled ||
+                          busy ||
+                          invalid ||
+                          Number(value) >= ragConfig.maxTopK
+                        }
+                        onClick={() => change(String(Number(value) + 1))}
+                      >
+                        <AddOutlined fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  </Stack>
+                  {invalid && (
+                    <Typography
+                      id={labelId + "-error"}
+                      variant="caption"
+                      color="error"
+                      role="alert"
+                    >
+                      Choose 1–{ragConfig.maxTopK}
+                    </Typography>
+                  )}
+                </Stack>
+              );
+            })}
+            {retrievalMode !== "lexical" && (
+              <>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={thresholdEnabled}
+                      disabled={!enabled || busy}
+                      onChange={(_, v) => setThresholdEnabled(v)}
+                    />
+                  }
+                  label="Enable Similarity Threshold"
+                />
+                <Tooltip title="Cosine similarity measures vector similarity. It is not an answer confidence percentage.">
+                  <Box>
+                    <Typography>
+                      Similarity threshold · {threshold.toFixed(2)}
+                    </Typography>
+                    <Box sx={{ px: 2.5, pt: 0.5 }}>
+                      <Slider
+                        aria-label="Similarity threshold"
+                        disabled={!enabled || busy || !thresholdEnabled}
+                        value={threshold}
+                        onChange={(_, v) => setThreshold(v as number)}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        marks={[
+                          { value: 0, label: "0.00" },
+                          { value: 0.25, label: "0.25" },
+                          { value: 0.5, label: "0.50" },
+                          { value: 0.75, label: "0.75" },
+                          { value: 1, label: "1.00" },
+                        ]}
+                      />
+                      <Stack direction="row" justifyContent="space-between">
+                        <Typography variant="caption" color="text.secondary">
+                          Low
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          High
+                        </Typography>
+                      </Stack>
+                    </Box>
+                  </Box>
+                </Tooltip>
+              </>
+            )}
           </Stack>
         </KnowledgeCard>
       </Stack>
