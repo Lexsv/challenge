@@ -72,7 +72,7 @@ function setup() {
         actualOutputTokens: 7,
         estimatedRequestCost: 0.001,
       });
-      return { text: "North [S1]" };
+      return { text: JSON.stringify({outcome:"answer",answer:"North [S1]",quotations:[{ref:"S1",text:"café"}]}) };
     },
   };
   const service = new RagService(
@@ -195,19 +195,17 @@ test("invalid settings, incompatible models, embedding, vector and missing crede
     assert(!r.body.answer);
   }
 });
-test("source references fail closed; explicit abstention is accepted and unreported usage stays unknown", async () => {
-  for (const [answer, ok] of [
-    ["Missing", false],
-    ["Exact [S01]", false],
-    ["North [S1] and [S9]", false],
-    ["North [S1]", true],
-    [insufficient, true],
-  ]) {
+test("unsupported citation-only responses are withheld as insufficient; explicit abstention and usage remain honest", async () => {
+  for (const answer of ["Missing", "Exact [S01]", "North [S1] and [S9]", "North [S1]", insufficient]) {
     const f = setup();
     f.adapter.complete = async () => ({ text: answer });
     const r = await f.service.ask(q);
-    assert.equal(r.status === 200, ok);
-    assert.equal(r.body.stats.totalCost, null);
+    assert.equal(r.status,200);
+    assert.equal(r.body.insufficient,true);
+    assert.match(r.body.answer,/Insufficient knowledge base context/);
+    assert(!r.body.answer.includes("North"));
+    assert.equal(r.body.quotationValidation.confirmed.length,0);
+    assert.equal(r.body.stats.totalCost,null);
   }
 });
 test("actual conversational transport caps output and exposes sanitized missing credential and context errors", async () => {

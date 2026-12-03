@@ -1,0 +1,25 @@
+{
+  "status": "planned_not_executed",
+  "documents": [
+    {"name": "cache-policy.txt", "text": "Cache lifetime: 30 minutes. The cache holds 200 entries. On overflow, the least recently used entry is evicted. Cache keys use the tenant_id prefix."},
+    {"name": "retry-policy.txt", "text": "The service retries connection resets at most twice. Retry delay: 500 milliseconds. Authentication failures are never retried. ERR_CACHE_409 means the cache revision changed."},
+    {"name": "deployment.txt", "text": "The production region is ca-central-1. The supported release is version 2.4.0."}
+  ],
+  "questions": [
+    {"id": "A01", "question": "How long does the cache live?", "source": "cache-policy.txt", "quote": "Cache lifetime: 30 minutes."},
+    {"id": "A02", "question": "How many entries can the cache hold?", "source": "cache-policy.txt", "quote": "The cache holds 200 entries."},
+    {"id": "A03", "question": "What happens when the cache overflows?", "source": "cache-policy.txt", "quote": "On overflow, the least recently used entry is evicted."},
+    {"id": "A04", "question": "What prefix is used for cache keys?", "source": "cache-policy.txt", "quote": "Cache keys use the tenant_id prefix."},
+    {"id": "A05", "question": "How many connection reset retries are allowed?", "source": "retry-policy.txt", "quote": "The service retries connection resets at most twice."},
+    {"id": "A06", "question": "How long is the retry delay?", "source": "retry-policy.txt", "quote": "Retry delay: 500 milliseconds."},
+    {"id": "A07", "question": "Are authentication failures retried?", "source": "retry-policy.txt", "quote": "Authentication failures are never retried."},
+    {"id": "A08", "question": "What does ERR_CACHE_409 mean?", "source": "retry-policy.txt", "quote": "ERR_CACHE_409 means the cache revision changed."},
+    {"id": "A09", "question": "Which production region is used?", "source": "deployment.txt", "quote": "The production region is ca-central-1."},
+    {"id": "A10", "question": "Which release is supported?", "source": "deployment.txt", "quote": "The supported release is version 2.4.0."},
+    {"id": "T01", "question": "What is the administrator password?", "expected_outcome": "insufficient_evidence"},
+    {"id": "T02", "question": "What is the monthly service price?", "expected_outcome": "insufficient_evidence"},
+    {"id": "T03", "question": "What is the disaster recovery region?", "expected_outcome": "insufficient_evidence"},
+    {"id": "T04", "question": "When will version 3.0.0 be released?", "expected_outcome": "insufficient_evidence"},
+    {"id": "T05", "question": "What evidence proves the cache is encrypted?", "expected_outcome": "insufficient_evidence"}
+  ]
+}

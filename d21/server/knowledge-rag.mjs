@@ -1,29 +1,57 @@
+import {
+  analyzeQuestion,
+  analysisSchema,
+  analysisMessages,
+} from "./knowledge-query-analysis.mjs";
 import { HybridRetrievalService } from "./knowledge-hybrid.mjs";
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
+import { llmUsage } from "../src/knowledge-llm-usage.ts";
+import { tokenPricing } from "../src/token-billing.ts";
+import { estimateContextInput } from "../src/token-meter.ts";
 import { embeddingPricing } from "../src/embedding-config.ts";
 import { inputTokens } from "./knowledge-embeddings.mjs";
 import { strategies } from "../src/knowledge-chunk-config.ts";
 import {
   createManagerLlmAdapter,
   managerContextBudget,
+  estimateManagerRequest,
   ManagerProviderError,
 } from "../src/manager-llm-adapter.ts";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { ContextBuilder, insufficient } from "./knowledge-context.mjs";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 
-export function conversationalAdapter(registry, transport, discover, options = {}) {
-  const validateSettings = (providerId, model) => {
-    if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
+export function conversationalAdapter(
+  registry,
+  transport,
+  discover,
+  options = {},
+) {
+  const selection = (providerId, model, requireKnown = true) => {
+    if (
+      !["openai", "opencode-console", "opencode-go"].includes(providerId) ||
+      !registry.get(providerId) ||
+      registry.endpointFor(providerId) !==
+        registry.originalEndpointFor(providerId)
+    )
       throw new DocumentProblem(
-        "Select a supported saved conversational provider.",
+        "Select a supported saved conversational provider and standard endpoint.",
         400,
       );
-    if (!registry.modelOptionsFor(providerId).includes(model))
+    if (
+      typeof model !== "string" ||
+      !model.trim() ||
+      model.length > 200 ||
+      /[\p{Cc}]/u.test(model) ||
+      (requireKnown && !registry.modelOptionsFor(providerId).includes(model))
+    )
       throw new DocumentProblem(
         "Select a supported conversational model in Providers.",
         400,
       );
+  };
+  const validateSettings = (providerId, model) => {
+    selection(providerId, model);
     const config = {
       providerId,
       model,
@@ -37,12 +65,48 @@ export function conversationalAdapter(registry, transport, discover, options = {
       );
     return { config, replyTokens };
   };
-  const factory = async (providerId, model, diagnostics) => {
-    if (!["openai", "opencode-console", "opencode-go"].includes(providerId))
-      throw new DocumentProblem("Select a supported saved conversational provider.",400);
-    if (providerId !== "openai") await discover(providerId);
+  const preparing = new Map();
+  const prepare = async (provider, model) => {
+    selection(provider, model, provider === "openai"); // Unknown catalog entries may be resolved by public discovery; invalid provider/input never is.
+    const metadata = registry.capabilitiesFor(provider, model);
+    const budget = managerContextBudget({
+      providerId: provider,
+      model,
+      registry,
+      maxOutputTokens: ragConfig.maxOutputTokens,
+    });
+    if (
+      provider !== "openai" &&
+      (!metadata ||
+        !Number.isFinite(budget.inputBudget) ||
+        !Number.isSafeInteger(metadata.maxOutputTokens))
+    ) {
+      const key = provider + registry.endpointFor(provider);
+      let pending = preparing.get(key);
+      if (!pending) {
+        pending = Promise.resolve().then(() => discover(provider));
+        preparing.set(key, pending);
+      }
+      try {
+        await pending;
+      } finally {
+        if (preparing.get(key) === pending) preparing.delete(key);
+      }
+    }
+    return validateSettings(provider, model);
+  };
+  const factory = async (providerId, model, diagnostics, purpose = {}) => {
+    await prepare(providerId, model);
+    if (
+      purpose.analysis &&
+      registry.capabilitiesFor(providerId, model)?.structuredOutput !== true
+    )
+      throw new DocumentProblem(
+        "Query Analysis requires a model with known structured-output support.",
+        422,
+      );
     const { config, replyTokens } = validateSettings(providerId, model);
-    const adapter=createManagerLlmAdapter({
+    const adapter = createManagerLlmAdapter({
       ...config,
       apiKey: "",
       transportSupportsDispatchGuard: options.guardedTransport === true,
@@ -52,13 +116,103 @@ export function conversationalAdapter(registry, transport, discover, options = {
           id === "openai"
             ? { max_output_tokens: replyTokens }
             : { max_completion_tokens: replyTokens };
-        return transport(id, { ...request, ...bound }, undefined, undefined, guard, diagnostics);
+        const format = purpose.analysis
+          ? id === "openai"
+            ? {
+                text: {
+                  format: {
+                    type: "json_schema",
+                    name: "query_analysis",
+                    strict: true,
+                    schema: analysisSchema,
+                  },
+                },
+              }
+            : { response_format: { type: "json_object" } }
+          : {};
+        return transport(
+          id,
+          { ...request, ...bound, ...format },
+          undefined,
+          undefined,
+          guard,
+          diagnostics,
+        );
       },
     });
-    return {...adapter,generationParameters:{maxOutputTokens:replyTokens}};
+    return {
+      ...adapter,
+      generationParameters: { maxOutputTokens: replyTokens },
+    };
   };
-  // Pure, local preflight: no discovery, credential access or provider requests.
-  return Object.assign(factory, { validate: validateSettings });
+  return Object.assign(factory, {
+    validate: validateSettings,
+    prepare,
+    async analysisSettings(provider, model, question = "") {
+      await prepare(provider, model);
+      const eligible = [];
+      for (const candidate of registry.modelOptionsFor(provider)) {
+        const capability = registry.capabilitiesFor(provider, candidate);
+        if (
+          capability?.structuredOutput !== true ||
+          !Number.isSafeInteger(capability.maxOutputTokens) ||
+          capability.maxOutputTokens < ragConfig.maxOutputTokens
+        )
+          continue;
+        let validated;
+        try {
+          validated = validateSettings(provider, candidate);
+        } catch (e) {
+          if (e instanceof DocumentProblem) continue;
+          throw e;
+        }
+        const estimate = await estimateManagerRequest({
+          ...validated.config,
+          messages: analysisMessages(question),
+          tools: [],
+        });
+        const schema = await estimateContextInput(candidate, analysisSchema);
+        if (
+          estimate.replyTokens < ragConfig.maxOutputTokens ||
+          !Number.isFinite(estimate.inputBudget) ||
+          !Number.isFinite(estimate.estimatedInputTokens) ||
+          !Number.isFinite(schema.estimatedInputTokens) ||
+          estimate.estimatedInputTokens + schema.estimatedInputTokens + 64 >
+            estimate.inputBudget
+        )
+          continue;
+        const price = tokenPricing(
+          provider,
+          candidate,
+          registry.endpointFor(provider),
+          0,
+          registry.get(provider)?.limits?.(candidate)?.price,
+        );
+        const cost =
+          price?.currency === "USD" &&
+          Number.isFinite(price.inputPerMillion) &&
+          Number.isFinite(price.outputPerMillion)
+            ? price.inputPerMillion + price.outputPerMillion
+            : null;
+        eligible.push({ model: candidate, cost });
+      }
+      const priced = eligible
+        .filter((candidate) => candidate.cost !== null)
+        .sort(
+          (a, b) =>
+            a.cost - b.cost ||
+            (a.model < b.model ? -1 : a.model > b.model ? 1 : 0),
+        );
+      const chosen =
+        priced[0] ?? eligible.find((candidate) => candidate.model === model);
+      if (!chosen)
+        throw new DocumentProblem(
+          "Query Analysis has no compatible structured-output model with a sufficient context and output budget. Refresh the catalog or select a compatible model.",
+          422,
+        );
+      return { provider, model: chosen.model };
+    },
+  });
 }
 function validate(q) {
   if (
@@ -74,6 +228,8 @@ function validate(q) {
       400,
     );
   if (
+    (q.queryAnalysis !== undefined && typeof q.queryAnalysis !== "boolean") ||
+    (q.executionId !== undefined && (typeof q.executionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(q.executionId))) ||
     typeof q.enabled !== "boolean" ||
     typeof q.provider !== "string" ||
     typeof q.model !== "string"
@@ -127,7 +283,7 @@ export class RagService {
   }
   async ask(input) {
     validate(input);
-    const q={...input,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
+    const q={...input,retrievalInputs:undefined,queryAnalysis:input.enabled && input.queryAnalysis===true,documentIds:Array.isArray(input.documentIds)?[...input.documentIds]:input.documentIds,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
     if (q.retrievalMode === "hybrid") Object.assign(q, { vectorTopK:q.vectorTopK??ragConfig.vectorTopK, lexicalTopK:q.lexicalTopK??ragConfig.lexicalTopK, finalTopK:q.finalTopK??ragConfig.finalTopK, topK:q.finalTopK??ragConfig.finalTopK });
     const retrieval=q.enabled && q.retrievalMode==="hybrid" ? this.hybrid : q.enabled && q.retrievalMode==="lexical" ? this.lexical : this.retrieval;
     if(q.enabled && !retrieval)throw new DocumentProblem("The selected retrieval mode is unavailable.",503);
@@ -135,6 +291,7 @@ export class RagService {
     const stats = {
       retrievalMode: q.enabled ? q.retrievalMode : null,
       enabled: q.enabled,
+      queryAnalysisEnabled:q.queryAnalysis,
       strategy: q.enabled ? q.strategy : null,
       provider: q.provider,
       model: q.model,
@@ -145,6 +302,7 @@ export class RagService {
       embeddingTokens: null,
       inputTokens: null,
       outputTokens: null,
+      answerTotalTokens:null,
       embeddingMs: null,
       retrievalMs: null,
       llmMs: null,
@@ -157,7 +315,7 @@ export class RagService {
     const requestKey = JSON.stringify([
       q.provider,
       q.model,
-      q.question.trim(),
+      q.question.trim(), q.queryAnalysis,
       q.enabled ? [q.retrievalMode, q.strategy, q.topK, q.vectorTopK, q.lexicalTopK, q.finalTopK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
     ]);
     if (this.inFlight.has(requestKey))
@@ -166,19 +324,41 @@ export class RagService {
         409,
       );
     this.inFlight.add(requestKey);
+    const analysis={enabled:q.queryAnalysis,status:q.queryAnalysis?"pending":"disabled",originalQuestion:q.question,provider:null,model:null,returnedModel:null,analysis:null,retrievalInputs:null,request:null,response:null,usage:null,durationMs:null,error:null};
+    let stage="preflight";
+    const progress=()=>{if(q.queryAnalysis && historyId)this.history?.progress?.(historyId,{stage,queryAnalysis:analysis,stats});};
     let sources = [], retrievedSnapshot = [], dispatched = false, result, historyId;
-    let providerRequest = null, providerResponse = null;
+    let providerRequest = null, providerResponse = null, modelResponse = null;
     const diagnostics = {request: value => {providerRequest=value;},response: value => {providerResponse=value;}};
     try { historyId=this.history?.begin(q); } catch { this.inFlight.delete(requestKey); throw new DocumentProblem("Query history is unavailable; the question was not sent.",503); }
     try {
-      if (q.enabled && q.retrievalMode === "hybrid") this.adapter.validate?.(q.provider,q.model);
+      if (q.enabled && q.documentIds != null && (
+        !Array.isArray(q.documentIds) || !q.documentIds.length || q.documentIds.length > 500 ||
+        new Set(q.documentIds).size !== q.documentIds.length ||
+        Array.from(q.documentIds).some(id => typeof id !== "string" || !id.trim())
+      )) throw new DocumentProblem("Select a nonempty, valid document scope.",400);
+      if(q.queryAnalysis) {
+        if(q.retrievalMode==="hybrid")this.lexical.scope(q,{});
+        else retrieval.scope?.(q,{});
+      }
+      if (q.enabled && (q.retrievalMode === "hybrid" || q.queryAnalysis)) {
+        await this.adapter.prepare?.(q.provider,q.model);
+        this.adapter.validate?.(q.provider,q.model);
+      }
       let adapter;
       if (!q.enabled || q.retrievalMode !== "hybrid") {
         adapter = await this.adapter(q.provider, q.model, diagnostics);
         stats.generationParameters=adapter.generationParameters??null;
       }
+      let search=q;
+      if(q.queryAnalysis) {
+        stage="analysis";
+        await analyzeQuestion(q,this.adapter,analysis,progress);
+        search=q.retrievalMode==="hybrid" ? {...q,retrievalInputs:analysis.retrievalInputs} : {...q,question:analysis.retrievalInputs[q.retrievalMode==="lexical"?"lexical":"vector"]};
+      }
       if (q.enabled) {
-        sources = await retrieval.retrieve(q, stats);
+        stage="retrieval"; progress();
+        sources = await retrieval.retrieve(search, stats);
         stats.retrieved = sources.length;
         retrievedSnapshot = sources.map(source => ({...source}));
         stats.distinctSources = new Set(sources.map(s=>s.document_id)).size;
@@ -225,6 +405,7 @@ export class RagService {
           throw error;
         }
       }
+      stage="answer"; progress();
       const start = performance.now();
       stats.llmCost = null;
       let output;
@@ -240,6 +421,7 @@ export class RagService {
             stats.returnedModel = m.actualModel ?? null;
             stats.inputTokens = m.actualInputTokens ?? null;
             stats.outputTokens = m.actualOutputTokens ?? null;
+            stats.answerTotalTokens = m.actualTotalTokens ?? (m.actualInputTokens!=null && m.actualOutputTokens!=null ? m.actualInputTokens+m.actualOutputTokens : null);
             stats.llmCost = m.estimatedRequestCost ?? null;
             stats.llmPricing = m.actualPricing && m.actualInputTokens != null ? {...m.actualPricing,unit:'USD per 1M tokens'} : null;
             stats.providerCost = m.providerRequestCost ?? null;
@@ -252,36 +434,48 @@ export class RagService {
       } finally {
         stats.llmMs = Math.round(performance.now() - start);
       }
-      if (!retrieval.approvalEligibility) dispatched=true;
+      if (!q.enabled || !retrieval.approvalEligibility) dispatched=true;
       const answer = output.text?.trim();
       if (!answer || output.toolCalls?.length)
         throw new DocumentProblem(
           "The model returned no usable text answer.",
           502,
         );
-      if (q.enabled) this.context.validate(answer, sources);
+      modelResponse = output.text;
+      const evidence = q.enabled ? this.context.validate(answer, sources) : null;
+      if (evidence) Object.assign(stats,evidence.quotationValidation.metrics);
       return result = {
         status: 200,
         body: {
-          answer,
-          insufficient: q.enabled && answer === insufficient,
+          answer: evidence?.answer ?? answer,
+          insufficient: evidence?.insufficient ?? false,
+          ...(evidence ? {quotationValidation:evidence.quotationValidation,citationWarning:evidence.citationWarning} : {}),
           sources,
           stats,
         },
       };
     } catch (e) {
       const problem = safeError(e);
+      if(q.queryAnalysis && analysis.status==="pending") {analysis.status="not_started";analysis.error="Query Analysis was not started because request preparation failed.";}
       return result = {
         status: problem.status,
         body: { error: problem.message, sources, stats },
       };
     } finally {
       this.inFlight.delete(requestKey);
+      stats.analysis=q.queryAnalysis?{provider:analysis.provider,model:analysis.model,returnedModel:analysis.returnedModel,status:analysis.status,usage:analysis.usage,durationMs:analysis.durationMs}:undefined;
+      if(result){result.body.queryAnalysis=analysis; result.body.stage="finished"; if(historyId)result.body.historyId=historyId;}
+      Object.assign(stats,llmUsage(stats,analysis));
       stats.totalMs = Math.round(performance.now() - started);
       stats.totalCost =
         stats.llmCost === null || stats.embeddingCost === null
           ? null
           : stats.embeddingCost + stats.llmCost;
+      if(q.queryAnalysis) {
+        const currencies=[stats.llmPricing?.currency,analysis.usage?.currency].filter(Boolean);
+        stats.totalCost=stats.totalCost==null || analysis.usage?.cost==null || new Set(currencies).size>1 || (stats.embeddingModel && analysis.usage?.currency!=="USD") ? null : stats.totalCost+analysis.usage.cost;
+        stats.currency=stats.totalCost==null?null:analysis.usage.currency;
+      }
       if (dispatched) {
         stats.contextIncluded=sources.length;
         try { stats.contextTokens=q.enabled ? sources.reduce((n,source)=>n+inputTokens(source.text),0) : null; stats.contextTokenMethod=q.enabled?'local cl100k_base estimate of chunk text only':null; }
@@ -312,7 +506,7 @@ export class RagService {
         const historicalSources= retrievedSnapshot.map(({ref:_localRef,...source},index)=>({...source,rank:index+1,
           included_in_context:included.has(source.chunk_id) ? true : dispatched ? false : null,
           ...(actual.has(source.chunk_id)?{ref:actual.get(source.chunk_id).ref}:{})}));
-        try { this.history.finish(historyId,{...result.body,providerRequest,providerResponse,candidates,sources:historicalSources}); }
+        try { this.history.finish(historyId,{...result.body,modelResponse,providerRequest,providerResponse,candidates,sources:historicalSources}); }
         catch { result.body.historyWarning="The answer completed, but its history could not be saved."; }
       }
     }

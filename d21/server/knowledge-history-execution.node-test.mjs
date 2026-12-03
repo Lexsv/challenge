@@ -52,7 +52,7 @@ function fixture(t, { status = 200, guard = true } = {}) {
     output: [
       {
         type: "message",
-        content: [{ type: "output_text", text: "Evidence [S1]" }],
+        content: [{ type: "output_text", text: JSON.stringify({outcome:"answer",answer:"Evidence [S1]",quotations:[{ref:"S1",text:chunk.text}]}) }],
       },
     ],
     usage: { input_tokens: 20, output_tokens: 5, total_tokens: 25 },

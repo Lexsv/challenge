@@ -1,6 +1,8 @@
+import { WarningDonut, warningChartColors } from "./knowledge-warning-donut";
 import {
   Alert,
   Box,
+  Card,
   Paper,
   Stack,
   Table,
@@ -59,23 +61,56 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
     });
   const percent = (n: number, total: number) =>
     n + " (" + ((100 * n) / total).toFixed(1) + "%)";
-  const rows = [
-    row("Total chunks", (s) => s.count),
-    row("Minimum size", (s) => s.min),
-    row("Average size", (s) => s.avg),
-    row("Maximum size", (s) => s.max),
-    ...structuralMetrics.map(metric),
-    ...contextMetrics.map(metric),
-    row("Chunks with structural warnings", (s) =>
-      percent(s.structural, s.count),
-    ),
-    row("Chunks with context warnings", (s) => percent(s.context, s.count)),
-    row("Exact duplicate occurrences", (s) => s.duplicates),
-    row("Integrity validation", (s) => s.integrity),
+  const warningCount = (s: S, key: "structural" | "context") => {
+    const field =
+      key === "structural" ? "structuralAffected" : "contextAffected";
+    return s.rows.length &&
+      s.rows.every((b) => {
+        const value = b.summary?.[field];
+        return (
+          typeof value === "number" &&
+          Number.isSafeInteger(value) &&
+          value >= 0 &&
+          value <= b.summary!.count
+        );
+      })
+      ? s[key]
+      : null;
+  };
+  const warningRow = (label: string, key: "structural" | "context") =>
+    row(label, (s) => {
+      const value = warningCount(s, key);
+      return value === null ? "Unsupported" : percent(value, s.count);
+    });
+  const groups = [
+    {
+      title: "Chunk Statistics",
+      rows: [
+        row("Total chunks", (s) => s.count),
+        row("Minimum size", (s) => s.min),
+        row("Average size", (s) => s.avg),
+        row("Maximum size", (s) => s.max),
+      ],
+    },
+    { title: "Structural Integrity", rows: structuralMetrics.map(metric) },
+    { title: "Context Integrity", rows: contextMetrics.map(metric) },
+    {
+      title: "Quality & Validation",
+      rows: [
+        warningRow("Chunks with structural warnings", "structural"),
+        warningRow("Chunks with context warnings", "context"),
+        row("Exact duplicate occurrences", (s) => s.duplicates),
+        row("Integrity validation", (s) => s.integrity),
+      ],
+    },
   ];
   const grid = {
     display: "grid",
-    gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))", lg: "repeat(4,minmax(0,1fr))" },
+    gridTemplateColumns: {
+      xs: "1fr",
+      sm: "repeat(2,minmax(0,1fr))",
+      lg: "repeat(4,minmax(0,1fr))",
+    },
     gap: 1,
   };
   return (
@@ -140,36 +175,182 @@ export function StoredComparison({ batches }: { batches: ChunkBatch[] }) {
           }))}
         />
       </Box>
-      <Paper variant="outlined" sx={{ minWidth: 0 }}>
-        <Typography variant="h6" p={2}>
+      <Box
+        component="section"
+        aria-label="Detailed comparison"
+        sx={{ minWidth: 0 }}
+      >
+        <Typography variant="h6" sx={{ mb: 0.5 }}>
           Detailed comparison
         </Typography>
-        <Typography px={2} variant="body2">
+        <Typography variant="body2" sx={{ mb: 1.5 }}>
           Structural totals count distinct source boundaries per document and
           category. Context totals count affected chunks.
         </Typography>
-        <TableContainer>
-          <Table size="small" aria-label="Detailed comparison">
-            <TableHead>
-              <TableRow>
-                {["Metric", ...strategies].map((x) => (
-                  <TableCell key={x}>{x}</TableCell>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "minmax(0,1fr)",
+              md: "repeat(2,minmax(0,1fr))",
+            },
+            gap: 1.5,
+            alignItems: "stretch",
+          }}
+        >
+          {groups.map((group) => (
+            <Card
+              key={group.title}
+              variant="outlined"
+              component="section"
+              aria-label={group.title}
+              sx={{ minWidth: 0, p: 1.5, borderRadius: 1.5 }}
+            >
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {group.title}
+              </Typography>
+              <TableContainer>
+                <Table
+                  size="small"
+                  aria-label={`${group.title} comparison`}
+                  sx={{
+                    tableLayout: "fixed",
+                    "& th,& td": {
+                      px: { xs: 0.5, sm: 1 },
+                      py: 0.5,
+                      fontSize: 12,
+                      verticalAlign: "top",
+                      overflowWrap: "anywhere",
+                      borderColor: "divider",
+                    },
+                    "& tbody tr:last-child th,& tbody tr:last-child td": {
+                      borderBottom: 0,
+                    },
+                  }}
+                >
+                  <colgroup>
+                    <col style={{ width: "44%" }} />
+                    <col style={{ width: "28%" }} />
+                    <col style={{ width: "28%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      {["Metric", ...strategies].map((name, i) => (
+                        <TableCell
+                          key={name}
+                          align={i ? "right" : "left"}
+                          sx={{
+                            color: "text.secondary",
+                            bgcolor: "action.hover",
+                          }}
+                        >
+                          {name}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {group.rows.map((r) => (
+                      <TableRow key={r.label}>
+                        <TableCell
+                          component="th"
+                          scope="row"
+                          sx={{ fontWeight: 400, color: "text.secondary" }}
+                        >
+                          {r.label}
+                        </TableCell>
+                        {r.values.map((value, i) => (
+                          <TableCell
+                            key={i}
+                            align="right"
+                            sx={{ fontWeight: 600 }}
+                          >
+                            {value ?? "—"}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Card>
+          ))}
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "minmax(0,1fr)",
+              md: "repeat(2,minmax(0,1fr))",
+            },
+            gap: 1.5,
+            mt: 2,
+          }}
+        >
+          {(["structural", "context"] as const).map((key) => (
+            <Box
+              key={key}
+              component="section"
+              aria-label={`${key === "structural" ? "Structural" : "Context"} warning rates`}
+              sx={{ minWidth: 0 }}
+            >
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                {key === "structural" ? "Structural" : "Context"} warnings
+              </Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+                  gap: 1.5,
+                }}
+              >
+                {summaries.map((summary, i) => (
+                  <WarningDonut
+                    key={strategies[i]}
+                    kind={key === "structural" ? "Structural" : "Context"}
+                    strategy={strategies[i]}
+                    affected={warningCount(summary, key)}
+                    total={summary.count}
+                  />
                 ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.label}>
-                  <TableCell>{r.label}</TableCell>
-                  {r.values.map((v, i) => (
-                    <TableCell key={i}>{v ?? "—"}</TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Paper>
+              </Box>
+            </Box>
+          ))}
+        </Box>
+        <Stack
+          direction="row"
+          flexWrap="wrap"
+          gap={2}
+          sx={{ mt: 1 }}
+          aria-label="Warning chart legend"
+        >
+          {[
+            { label: "With warnings", color: warningChartColors.warning },
+            {
+              label: "Without corresponding warnings",
+              color: warningChartColors.clear,
+            },
+          ].map(({ label, color }) => (
+            <Stack key={label} direction="row" alignItems="center" gap={0.75}>
+              <Box
+                component="span"
+                sx={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 0.5,
+                  bgcolor: color,
+                }}
+              />
+              <Typography variant="caption">{label}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+        <Typography variant="caption" color="text.secondary">
+          Warning rates use affected chunks, not structural boundary totals.
+          Structural and context warnings can overlap. Unavailable values are
+          not zero.
+        </Typography>
+      </Box>
     </Stack>
   );
 }

@@ -1,6 +1,7 @@
+import { llmUsage } from "./knowledge-llm-usage";
 import { compareBatches } from "./knowledge-comparison-data";
 import { HybridCandidates } from "./knowledge-hybrid-candidates";
-import type { HybridDiagnostics } from "./knowledge-rag-config";
+import type { HybridDiagnostics, RagStats, QueryAnalysisSnapshot } from "./knowledge-rag-config";
 import {isHybridRequest,isLexicalRequest,retrievalModeLabel,bm25Label} from "./knowledge-rag-config";
 import type { ChunkBatch, QualityMetric } from "./knowledge-chunk-config";
 import { useCallback, useEffect, useState } from "react";
@@ -44,7 +45,7 @@ type Source = {
   rejection_reason?: string | null;
   included_in_context?: boolean | null;
 };
-type Stats = {
+type Stats = Pick<RagStats,"analysis"|"queryAnalysisEnabled"|"answerTotalTokens"|"llmInputTokens"|"llmOutputTokens"> & {
   hybrid?: HybridDiagnostics;
   retrieved?: N;
   rawCandidateCount?: N;
@@ -102,6 +103,7 @@ type RecordRow = {
     answer: string | null;
     error: string | null;
     sources: Source[];
+    queryAnalysis?: QueryAnalysisSnapshot | null;
     stats: Stats;
   };
 };
@@ -741,6 +743,7 @@ export function HistoryOverview({
   );
 }
 export function QueryDetailBody({ row }: { row: RecordRow }) {
+  const tokens=llmUsage(row.result?.stats,row.result?.queryAnalysis);
   const s = row.result?.stats ?? {},
     price = s.pricingSnapshot, lexical=isLexicalRequest(row.request), hybrid=isHybridRequest(row.request);
   const line = (label: string, value: unknown) => (
@@ -864,8 +867,13 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
         )}
         {line(
           "Input / output / total LLM tokens",
-          `${fmt(s.inputTokens)} / ${fmt(s.outputTokens)} / ${fmt(s.totalLlmTokens)}`,
+          `${fmt(tokens.llmInputTokens)} / ${fmt(tokens.llmOutputTokens)} / ${fmt(tokens.totalLlmTokens)}`,
         )}
+        {(row.result?.queryAnalysis?.enabled || s.queryAnalysisEnabled) && <>
+          {line("Conversational input / output / total tokens",`${fmt(s.inputTokens)} / ${fmt(s.outputTokens)} / ${fmt(tokens.answerTotalTokens)}`)}
+          {line("Analysis requested / returned model",`${row.result?.queryAnalysis?.model??s.analysis?.model??"Unavailable"} / ${row.result?.queryAnalysis?.returnedModel??s.analysis?.returnedModel??"Unavailable"}`)}
+          {line("Analysis input / output / total tokens",`${fmt((row.result?.queryAnalysis??s.analysis)?.usage?.inputTokens)} / ${fmt((row.result?.queryAnalysis??s.analysis)?.usage?.outputTokens)} / ${fmt((row.result?.queryAnalysis??s.analysis)?.usage?.totalTokens)}`)}
+        </>}
         {line("LLM token source", s.tokenUsageSource)}
         {line("Historical LLM rates", price?.llm)}
         {line("Historical embedding rates", price?.embedding)}

@@ -20,7 +20,7 @@ export class HybridRetrievalService {
   async retrieve(q, stats) {
     const started = performance.now();
     // Shared scope/input validation happens before either independent search.
-    lexicalQuery(q.question);
+    lexicalQuery(q.retrievalInputs?.lexical ?? q.question);
     const scopeStats = {};
     this.lexical.scope(q, scopeStats);
     Object.assign(stats, scopeStats, {
@@ -31,12 +31,12 @@ export class HybridRetrievalService {
       lexicalStats = {};
     const settled = await Promise.allSettled([
       Promise.resolve().then(() =>
-        this.vector.retrieve({ ...q, topK: q.vectorTopK }, vectorStats, {
+        this.vector.retrieve({ ...q, question:q.retrievalInputs?.vector ?? q.question, topK: q.vectorTopK }, vectorStats, {
           hybrid: true,
         }),
       ),
       Promise.resolve().then(() =>
-        this.lexical.retrieve({ ...q, topK: q.lexicalTopK }, lexicalStats, {
+        this.lexical.retrieve({ ...q, question:q.retrievalInputs?.lexical ?? q.question, topK: q.lexicalTopK }, lexicalStats, {
           hybrid: true,
         }),
       ),

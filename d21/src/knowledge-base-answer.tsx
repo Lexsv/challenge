@@ -1,3 +1,8 @@
+import { llmUsage } from "./knowledge-llm-usage";
+import { QueryAnalysisDetails } from "./knowledge-query-analysis-details";
+import { AnswerMarkdown } from "./answer-markdown";
+import { RetrievedChunks } from "./knowledge-retrieved-chunks";
+export { chunkRetrievalDetails } from "./knowledge-retrieved-chunks";
 import { ExecutionTable } from "./knowledge-execution-table";
 import { DocumentPicker } from "./knowledge-document-picker";
 import {
@@ -15,7 +20,6 @@ import {
   Button,
   IconButton,
   Popover,
-  Chip,
   FormControlLabel,
   LinearProgress,
   MenuItem,
@@ -41,9 +45,8 @@ import {
   type RetrievalMode,
   type RagResult,
   type RagStats,
-  type RagSource,
 } from "./knowledge-rag-config";
-import { answerRequest } from "./knowledge-api";
+import { answerRequest, watchExecution } from "./knowledge-api";
 import type { ProviderRegistry } from "./provider-registry";
 
 const metric = (value: number | null | undefined) =>
@@ -53,6 +56,7 @@ const metric = (value: number | null | undefined) =>
 const time = (value: number | null | undefined) =>
   value == null ? "Unavailable" : `${metric(value)} ms`;
 export function RequestStatistics({ s }: { s: RagStats }) {
+  const tokens = llmUsage(s);
   const mode = s.retrievalMode ?? "vector",
     embedding =
       s.embeddingModel != null ||
@@ -60,7 +64,7 @@ export function RequestStatistics({ s }: { s: RagStats }) {
       s.embeddingMs != null,
     conversational =
       s.llmMs != null || s.inputTokens != null || s.outputTokens != null;
-  const configuration = [
+  const configuration: { label: string; value: string; note?: string }[] = [
     { label: "Conversational provider", value: s.provider ?? "Unavailable" },
     {
       label: "Conversational model",
@@ -100,6 +104,17 @@ export function RequestStatistics({ s }: { s: RagStats }) {
         ]
       : []),
   ];
+  if (s.analysis)
+    configuration.push(
+      { label: "Query Analysis", value: s.analysis.status },
+      {
+        label: "Analysis model",
+        value: `${s.analysis.provider??"Unavailable"} / ${s.analysis.model??"Unavailable"}`,
+        note: s.analysis.returnedModel
+          ? `Returned model: ${s.analysis.returnedModel}`
+          : undefined,
+      },
+    );
   const usage = [
     ...(embedding
       ? [
@@ -122,12 +137,7 @@ export function RequestStatistics({ s }: { s: RagStats }) {
           },
           {
             label: "Total conversational tokens",
-            value: metric(
-              s.totalLlmTokens ??
-                (s.inputTokens != null && s.outputTokens != null
-                  ? s.inputTokens + s.outputTokens
-                  : null),
-            ),
+            value: metric(tokens.answerTotalTokens),
           },
         ]
       : []),
@@ -137,7 +147,9 @@ export function RequestStatistics({ s }: { s: RagStats }) {
             label: "Usage reporting source",
             value:
               s.tokenUsageSource ??
-              (s.inputTokens != null || s.outputTokens != null
+              (s.inputTokens != null ||
+              s.outputTokens != null ||
+              s.answerTotalTokens != null
                 ? "provider-reported"
                 : !conversational
                   ? (s.embeddingTokenSource ?? "Unavailable")
@@ -146,6 +158,33 @@ export function RequestStatistics({ s }: { s: RagStats }) {
         ]
       : []),
   ];
+  if (s.analysis)
+    usage.push(
+      {
+        label: "Analysis input tokens",
+        value: metric(s.analysis.usage?.inputTokens),
+      },
+      {
+        label: "Analysis output tokens",
+        value: metric(s.analysis.usage?.outputTokens),
+      },
+      {
+        label: "Analysis total tokens",
+        value: metric(s.analysis.usage?.totalTokens),
+      },
+    );
+  if (s.analysis)
+    usage.push(
+      {
+        label: "Overall LLM input tokens",
+        value: metric(tokens.llmInputTokens),
+      },
+      {
+        label: "Overall LLM output tokens",
+        value: metric(tokens.llmOutputTokens),
+      },
+      { label: "Overall LLM tokens", value: metric(tokens.totalLlmTokens) },
+    );
   const retrieval = [
     {
       label: "Document scope",
@@ -199,7 +238,43 @@ export function RequestStatistics({ s }: { s: RagStats }) {
           ? "Unavailable"
           : `${metric(s.totalCost)} ${s.currency ?? "USD"}`,
     },
+    ...(s.totalQuotationCount === undefined
+      ? []
+      : [
+          { label: "Cited source count", value: metric(s.citedSourceCount) },
+          {
+            label: "Total quotation count",
+            value: metric(s.totalQuotationCount),
+          },
+          {
+            label: "Verified quotation count",
+            value: metric(s.verifiedQuotationCount),
+          },
+          {
+            label: "Unverified quotation count",
+            value: metric(s.unverifiedQuotationCount),
+          },
+          {
+            label: "Unverified quotation percentage",
+            value:
+              s.unverifiedQuotationPercentage == null
+                ? "Not applicable (zero quotations)"
+                : `${metric(s.unverifiedQuotationPercentage)}%`,
+          },
+        ]),
   ];
+  if (s.analysis)
+    performance.push(
+      { label: "Analysis duration", value: time(s.analysis.durationMs) },
+      {
+        label: "Analysis cost",
+        value:
+          s.analysis.usage?.cost == null
+            ? "Unavailable"
+            : `${metric(s.analysis.usage.cost)} ${s.analysis.usage.currency ?? ""}`,
+        note: s.analysis.usage?.costSource ?? undefined,
+      },
+    );
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography variant="subtitle2" sx={{ mb: 1 }}>
@@ -229,76 +304,47 @@ export function RequestStatistics({ s }: { s: RagStats }) {
     </Box>
   );
 }
-export function chunkRetrievalDetails(source: RagSource, stats?: RagStats) {
-  const candidate = stats?.hybrid?.candidates.find(
-      (c) => c.chunk_id === source.chunk_id,
-    ),
-    raw = stats?.rawCandidates?.find((c) => c.chunk_id === source.chunk_id);
-  const merged = !!stats?.hybrid || source.search_source === "hybrid";
-  const validRank = (rank: number | null | undefined) =>
-    typeof rank === "number" && Number.isInteger(rank) && rank > 0;
-  const vectorRank =
-    source.vector_rank ??
-    candidate?.vector_rank ??
-    (!merged && source.search_source === "vector" ? source.rank : undefined) ??
-    (!merged && raw?.rank != null ? raw.rank : undefined);
-  const lexicalRank =
-    source.lexical_rank ??
-    candidate?.lexical_rank ??
-    (source.search_source === "lexical" ? source.rank : undefined);
-  const vector =
-    validRank(source.vector_rank ?? candidate?.vector_rank) ||
-    source.search_source === "vector" ||
-    raw?.search_source === "vector" ||
-    Number.isFinite(source.cosine_similarity ?? candidate?.cosine_similarity) ||
-    (!merged &&
-      !source.search_source &&
-      !!raw &&
-      !!stats?.collection &&
-      !!stats.embeddingModel);
-  const lexical =
-    validRank(lexicalRank) ||
-    source.search_source === "lexical" ||
-    raw?.search_source === "lexical" ||
-    Number.isFinite(source.bm25_score ?? candidate?.bm25_score);
-  const cosine =
-    source.cosine_similarity ??
-    candidate?.cosine_similarity ??
-    (vector && !merged ? source.score : null);
-  const bm25 =
-    source.bm25_score ??
-    candidate?.bm25_score ??
-    (source.search_source === "lexical" ? source.score : null);
-  const rrf = source.rrf_score ?? candidate?.rrf_score;
-  return {
-    vector,
-    lexical,
-    vectorRank: vector ? vectorRank : undefined,
-    lexicalRank: lexical ? lexicalRank : undefined,
-    cosine,
-    bm25,
-    rrf,
-    included:
-      source.included_in_context ??
-      candidate?.included_in_context ??
-      raw?.included_in_context,
-  };
-}
 export function AnswerContent({
   busy,
   result,
+  stage,
 }: {
+  stage?: string;
   busy: boolean;
   result: RagResult | null;
 }) {
+  const [citationFocus, setCitationFocus] = useState<{
+    ref: string;
+    request: number;
+  } | null>(null);
   return (
     <Stack spacing={2}>
+      {result?.queryAnalysis?.enabled && (
+        <Box component="details">
+          <Typography
+            component="summary"
+            variant="subtitle2"
+            sx={{ cursor: "pointer" }}
+          >
+            Query Analysis
+          </Typography>
+          <QueryAnalysisDetails snapshot={result.queryAnalysis} />
+        </Box>
+      )}
       <KnowledgeCard title="Answer" icon={<FormatQuoteOutlined />}>
         <Stack spacing={2} aria-live="polite" aria-busy={busy}>
           {busy ? (
             <>
               <LinearProgress />
-              <Typography role="status">Processing question…</Typography>
+              <Typography role="status">
+                {stage === "analysis"
+                  ? "Analyzing query…"
+                  : stage === "retrieval"
+                    ? "Retrieving evidence…"
+                    : stage === "answer"
+                      ? "Generating answer…"
+                      : "Processing question…"}
+              </Typography>
             </>
           ) : result ? (
             <>
@@ -314,9 +360,24 @@ export function AnswerContent({
                   {result.answer} {result.detail}
                 </Alert>
               ) : (
-                <Typography sx={{ whiteSpace: "pre-wrap" }}>
-                  {result.answer}
-                </Typography>
+                <AnswerMarkdown
+                  text={result.answer ?? ""}
+                  verifiedRefs={result.quotationValidation?.confirmed.map(
+                    (q) => q.ref,
+                  )}
+                  unverifiedRefs={result.quotationValidation?.unverifiedReferences?.map(
+                    (r) => r.ref,
+                  )}
+                  onCitation={(ref) =>
+                    setCitationFocus((previous) => ({
+                      ref,
+                      request: (previous?.request ?? 0) + 1,
+                    }))
+                  }
+                />
+              )}
+              {result.citationWarning && (
+                <Alert severity="warning">{result.citationWarning}</Alert>
               )}
               {result.historyWarning && (
                 <Alert severity="warning">{result.historyWarning}</Alert>
@@ -331,156 +392,12 @@ export function AnswerContent({
         </Stack>
       </KnowledgeCard>
       <KnowledgeCard title="Retrieved chunks" icon={<SegmentOutlined />}>
-        <Stack spacing={1}>
-          {result?.sources?.length ? (
-            result.sources.map((s, index) => {
-              const details = chunkRetrievalDetails(s, result.stats);
-              return (
-                <Box
-                  key={s.chunk_id}
-                  component="details"
-                  sx={{
-                    p: 1.25,
-                    border: "1px solid",
-                    borderColor: "divider",
-                    borderRadius: 1,
-                  }}
-                >
-                  <Box
-                    component="summary"
-                    sx={{ cursor: "pointer", overflowWrap: "anywhere" }}
-                  >
-                    <Typography component="span" variant="subtitle2">
-                      [{s.ref}] {s.file_name}
-                    </Typography>
-                    <Box
-                      component="span"
-                      sx={{
-                        display: "inline-flex",
-                        gap: 0.5,
-                        mx: 1,
-                        verticalAlign: "middle",
-                      }}
-                    >
-                      {details.vector && (
-                        <Chip
-                          component="span"
-                          size="small"
-                          variant="outlined"
-                          color="primary"
-                          label="Vector"
-                          sx={{ height: 20, fontSize: 11 }}
-                        />
-                      )}
-                      {details.lexical && (
-                        <Chip
-                          component="span"
-                          size="small"
-                          variant="outlined"
-                          color="secondary"
-                          label="BM25"
-                          sx={{ height: 20, fontSize: 11 }}
-                        />
-                      )}
-                      {!details.vector && !details.lexical && (
-                        <Typography
-                          component="span"
-                          variant="caption"
-                          color="text.secondary"
-                        >
-                          Retrieval source unavailable
-                        </Typography>
-                      )}
-                    </Box>
-                    {` · rank ${s.final_rank ?? index + 1} · `}
-                    {details.rrf != null
-                      ? `RRF ${metric(details.rrf)}`
-                      : details.lexical
-                        ? `BM25 ${metric(details.bm25)}`
-                        : details.vector
-                          ? `Cosine similarity ${metric(details.cosine)}`
-                          : "Score unavailable"}
-                  </Box>
-                  {details.vector && (
-                    <Typography variant="caption" display="block">
-                      Vector rank: {metric(details.vectorRank)} · Cosine
-                      similarity: {metric(details.cosine)}
-                    </Typography>
-                  )}
-                  {details.lexical && (
-                    <Typography variant="caption" display="block">
-                      BM25 rank: {metric(details.lexicalRank)} · BM25 score:{" "}
-                      {metric(details.bm25)}
-                    </Typography>
-                  )}
-                  {details.rrf != null && (
-                    <Typography variant="caption" display="block">
-                      RRF score: {metric(details.rrf)}
-                    </Typography>
-                  )}
-                  <Typography variant="caption" display="block">
-                    Included in context:{" "}
-                    {details.included === true
-                      ? "Yes"
-                      : details.included === false
-                        ? "No"
-                        : "Unavailable"}
-                  </Typography>
-                  <Typography variant="caption">
-                    {[
-                      s.section,
-                      s.page_references.length
-                        ? "Pages " + s.page_references.join(", ")
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Typography>
-                  <Typography
-                    sx={{
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                      my: 1,
-                    }}
-                  >
-                    {s.text}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ overflowWrap: "anywhere" }}
-                  >
-                    {s.source} · {s.chunking_strategy} · {s.chunk_id}
-                  </Typography>
-                </Box>
-              );
-            })
-          ) : (
-            <Typography color="text.secondary">
-              {result?.stats?.enabled === false
-                ? "Retrieval was disabled for this question."
-                : "No retrieved chunks to display."}
-            </Typography>
-          )}
-          {!!result?.sources?.length && (
-            <Typography variant="caption" color="text.secondary">
-              {result.sources.some(
-                (s) => chunkRetrievalDetails(s, result.stats).rrf != null,
-              )
-                ? "Ranked by Reciprocal Rank Fusion (RRF), not cosine similarity."
-                : result.sources.every((s) => {
-                      const detail = chunkRetrievalDetails(s, result.stats);
-                      return detail.lexical && !detail.vector;
-                    })
-                  ? "Ranked by BM25: lower scores are better. Scores are not comparable with vector similarity."
-                  : result.sources.every(
-                        (s) => chunkRetrievalDetails(s, result.stats).vector,
-                      )
-                    ? "Ranked by Cosine similarity."
-                    : "Ranking scores use their recorded retrieval source. Missing values are unavailable."}
-            </Typography>
-          )}
-        </Stack>
+        <RetrievedChunks
+          sources={result?.sources}
+          stats={result?.stats}
+          validation={result?.quotationValidation}
+          focus={citationFocus}
+        />
       </KnowledgeCard>
     </Stack>
   );
@@ -500,14 +417,18 @@ export function KnowledgeAnswer({
 }) {
   const [question, setQuestion] = useState(""),
     [enabled, setEnabled] = useState(ragConfig.enabled),
-    [retrievalMode, setRetrievalMode] = useState<RetrievalMode>(ragConfig.retrievalMode),
+    [retrievalMode, setRetrievalMode] = useState<RetrievalMode>(
+      ragConfig.retrievalMode,
+    ),
     [strategy, setStrategy] = useState<Strategy>(ragConfig.strategy),
     [k, setK] = useState(String(ragConfig.topK)),
     [lexicalK, setLexicalK] = useState(String(ragConfig.topK)),
     [hybridVectorK, setHybridVectorK] = useState(String(ragConfig.vectorTopK)),
-    [hybridLexicalK, setHybridLexicalK] = useState(String(ragConfig.lexicalTopK)),
+    [hybridLexicalK, setHybridLexicalK] = useState(
+      String(ragConfig.lexicalTopK),
+    ),
     [finalK, setFinalK] = useState(String(ragConfig.finalTopK)),
-    [threshold, setThreshold] = useState(0.30),
+    [threshold, setThreshold] = useState(0.3),
     [thresholdEnabled, setThresholdEnabled] = useState(false),
     [provider, setProvider] = useState("openai"),
     [model, setModel] = useState(() =>
@@ -517,13 +438,18 @@ export function KnowledgeAnswer({
     ),
     [result, setResult] = useState<RagResult | null>(null),
     [busy, setBusy] = useState(false),
-    [modelSettingsAnchor, setModelSettingsAnchor] = useState<HTMLElement | null>(null);
+    [modelSettingsAnchor, setModelSettingsAnchor] =
+      useState<HTMLElement | null>(null);
   const lock = useRef(false);
   const [selection, setSelection] = useState<string[] | null>(null);
+  const [queryAnalysis, setQueryAnalysis] = useState(false);
+  const [stage, setStage] = useState("preflight");
   const selectedIds = docs
     .filter(
       (d) =>
-        (retrievalMode !== "vector" ? lexicalAvailable(d,strategy,batches) : lifecycle(d, strategy, batches, index).available) &&
+        (retrievalMode !== "vector"
+          ? lexicalAvailable(d, strategy, batches)
+          : lifecycle(d, strategy, batches, index).available) &&
         (selection === null || selection.includes(d.document_id)),
     )
     .map((d) => d.document_id);
@@ -531,28 +457,60 @@ export function KnowledgeAnswer({
   const models = registry.modelOptionsFor(provider);
   const endpointSupported =
     registry.endpointFor(provider) === registry.originalEndpointFor(provider);
-  const invalidValue = (value: string) => !Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > ragConfig.maxTopK;
-  const invalidK = enabled && (retrievalMode === "hybrid"
-    ? [hybridVectorK, hybridLexicalK, finalK].some(invalidValue)
-    : invalidValue(retrievalMode === "lexical" ? lexicalK : k));
+  const invalidValue = (value: string) =>
+    !Number.isInteger(Number(value)) ||
+    Number(value) < 1 ||
+    Number(value) > ragConfig.maxTopK;
+  const invalidK =
+    enabled &&
+    (retrievalMode === "hybrid"
+      ? [hybridVectorK, hybridLexicalK, finalK].some(invalidValue)
+      : invalidValue(retrievalMode === "lexical" ? lexicalK : k));
   const questionText = question.trim();
-  const canAsk = !!questionText && !busy && !noScope && endpointSupported && !invalidK && !!model;
+  const canAsk =
+    !!questionText &&
+    !busy &&
+    !noScope &&
+    endpointSupported &&
+    !invalidK &&
+    !!model;
   async function ask() {
     if (lock.current || !canAsk) return;
     lock.current = true;
     setBusy(true);
     setResult(null);
+    setStage("preflight");
+    const effectiveAnalysis = enabled && queryAnalysis;
+    const executionId = effectiveAnalysis ? crypto.randomUUID() : undefined;
+    const stop = executionId ? watchExecution(executionId, setStage) : () => {};
     try {
       setResult(
         await answerRequest({
           question: questionText,
           enabled,
+          queryAnalysis: effectiveAnalysis,
+          ...(executionId ? { executionId } : {}),
           retrievalMode,
           strategy,
           documentIds: enabled && selection !== null ? selectedIds : null,
-          topK: Number(retrievalMode === "hybrid" ? finalK : retrievalMode === "lexical" ? lexicalK : k),
-          ...(retrievalMode === "hybrid" ? {vectorTopK:Number(hybridVectorK),lexicalTopK:Number(hybridLexicalK),finalTopK:Number(finalK)} : {}),
-          threshold: enabled && retrievalMode !== "lexical" && thresholdEnabled ? threshold : null,
+          topK: Number(
+            retrievalMode === "hybrid"
+              ? finalK
+              : retrievalMode === "lexical"
+                ? lexicalK
+                : k,
+          ),
+          ...(retrievalMode === "hybrid"
+            ? {
+                vectorTopK: Number(hybridVectorK),
+                lexicalTopK: Number(hybridLexicalK),
+                finalTopK: Number(finalK),
+              }
+            : {}),
+          threshold:
+            enabled && retrievalMode !== "lexical" && thresholdEnabled
+              ? threshold
+              : null,
           provider,
           model,
         }),
@@ -564,6 +522,7 @@ export function KnowledgeAnswer({
         sources: [],
       });
     } finally {
+      stop();
       lock.current = false;
       setBusy(false);
     }
@@ -591,10 +550,14 @@ export function KnowledgeAnswer({
                 aria-label="Open Model Settings"
                 aria-haspopup="dialog"
                 aria-expanded={!!modelSettingsAnchor}
-                aria-controls={modelSettingsAnchor ? "rag-model-settings" : undefined}
+                aria-controls={
+                  modelSettingsAnchor ? "rag-model-settings" : undefined
+                }
                 onClick={(event) => {
                   const anchor = event.currentTarget;
-                  setModelSettingsAnchor((current) => (current ? null : anchor));
+                  setModelSettingsAnchor((current) =>
+                    current ? null : anchor,
+                  );
                 }}
               >
                 <SettingsOutlined fontSize="small" />
@@ -614,7 +577,11 @@ export function KnowledgeAnswer({
                 setResult(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                if (
+                  e.key === "Enter" &&
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.nativeEvent.isComposing
+                ) {
                   e.preventDefault();
                   void ask();
                 }
@@ -633,7 +600,26 @@ export function KnowledgeAnswer({
               }}
               disabled={!enabled || busy}
             />
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
+            <Stack direction="row" alignItems="center">
+              <FormControlLabel
+                label="Query Analysis"
+                control={
+                  <Switch
+                    checked={queryAnalysis}
+                    disabled={!enabled || busy}
+                    onChange={(_, value) => {
+                      setQueryAnalysis(value);
+                      setResult(null);
+                    }}
+                  />
+                }
+              />
+            </Stack>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+            >
               <FormControlLabel
                 control={
                   <Switch
@@ -657,8 +643,8 @@ export function KnowledgeAnswer({
             </Stack>
             {!endpointSupported && (
               <Alert severity="warning">
-                The saved conversational connection requires the provider’s standard
-                endpoint.
+                The saved conversational connection requires the provider’s
+                standard endpoint.
               </Alert>
             )}
           </Stack>
@@ -698,7 +684,9 @@ export function KnowledgeAnswer({
                 {registry
                   .executionOptions()
                   .filter((p) =>
-                    ["openai", "opencode-console", "opencode-go"].includes(p.id),
+                    ["openai", "opencode-console", "opencode-go"].includes(
+                      p.id,
+                    ),
                   )
                   .map((p) => (
                     <MenuItem key={p.id} value={p.id}>
@@ -796,7 +784,9 @@ export function KnowledgeAnswer({
                         size="small"
                         sx={{ width: 32, height: 32, p: 0, borderRadius: 0 }}
                         aria-label={"Decrease " + label}
-                        disabled={!enabled || busy || invalid || Number(value) <= 1}
+                        disabled={
+                          !enabled || busy || invalid || Number(value) <= 1
+                        }
                         onClick={() => change(String(Number(value) - 1))}
                       >
                         <RemoveOutlined fontSize="small" />
@@ -930,7 +920,7 @@ export function KnowledgeAnswer({
           </Stack>
         </KnowledgeCard>
       </Stack>
-      <AnswerContent busy={busy} result={result} />
+      <AnswerContent busy={busy} result={result} stage={stage} />
     </Box>
   );
 }

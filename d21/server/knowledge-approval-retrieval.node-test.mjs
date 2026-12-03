@@ -171,7 +171,7 @@ test('all RAG conversational providers enforce the guard at the saved transport 
   for(const provider of Object.keys(endpoints)) for(const exclude of [false,true]) {
     const f=fixture(t),collection=collections['Fixed Size'],model=provider==='openai'?'gpt-5.6-luna':'fixture-model';
     f.db.prepare('UPDATE kb_index_jobs SET collection=?').run(collection);
-    const registry={modelOptionsFor:()=>[model],endpointFor:id=>endpoints[id],get:()=>({limits:()=>({contextWindow:100000,maxOutputTokens:1000})})};
+    const registry={modelOptionsFor:()=>[model],endpointFor:id=>endpoints[id],originalEndpointFor:id=>endpoints[id],capabilitiesFor:()=>({structuredOutput:true,maxOutputTokens:1000}),get:()=>({limits:()=>({contextWindow:100000,maxOutputTokens:1000})})};
     let providerCalls=0;
     const credentials={status:async()=>{if(exclude)f.db.prepare("UPDATE knowledge_chunk_approval SET state='EXCLUDED' WHERE chunk_id='b'").run();return true;},read:async()=> 'fixture-only'};
     const fetcher=async(_url,init)=>{providerCalls++;assert(JSON.stringify(JSON.parse(init.body)).includes('same text'));return new Response(JSON.stringify(provider==='openai'?{model,output:[{type:'message',content:[{type:'output_text',text:'Answer [S1]'}]}]}:{model,choices:[{message:{content:'Answer [S1]'},finish_reason:'stop'}]}),{status:200});};

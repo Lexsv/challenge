@@ -480,7 +480,7 @@ test("Q&A uses lexical context and guarded dispatch, preserves BM25 history afte
           actualOutputTokens: 3,
           estimatedRequestCost: 0.001,
         });
-        return { text: "ERR_CACHE-409 [S1]" };
+        return { text: JSON.stringify({outcome:"answer",answer:"ERR_CACHE-409 [S1]",quotations:[{ref:"S1",text:"ERR_CACHE-409"}]}) };
       }),
   };
   const never = () => {
@@ -526,7 +526,7 @@ test("Q&A uses lexical context and guarded dispatch, preserves BM25 history afte
 
 test("history clearing preserves real knowledge tables and snapshots survive regeneration and document deletion", async (t) => {
   const f=fixture(t),batch=f.add(["historical_function original evidence"]),history=createQueryHistory(f.db);
-  const adapter={dispatchGuardSupported:true,context:{assess:async()=>({tokens:1,limit:1000})},complete:({dispatchGuard})=>dispatchGuard(()=>Promise.resolve({text:'Evidence [S1]'}))};
+  const adapter={dispatchGuardSupported:true,context:{assess:async()=>({tokens:1,limit:1000})},complete:({dispatchGuard})=>dispatchGuard(()=>Promise.resolve({text:JSON.stringify({outcome:'answer',answer:'Evidence [S1]',quotations:[{ref:'S1',text:'historical_function original evidence'}]})}))};
   const rag=new RagService({},async()=>adapter,undefined,history,f.service);
   await rag.ask({question:'historical_function',enabled:true,retrievalMode:'lexical',strategy:'Fixed Size',topK:5,threshold:null,provider:'openai',model:'mock'});
   const row=history.list().items[0];assert.equal(row.result.candidates[0].text,batch.items[0].text);assert.equal(row.result.candidates[0].ref,'S1');
@@ -534,7 +534,7 @@ test("history clearing preserves real knowledge tables and snapshots survive reg
   const before=tables();assert.equal(history.clear().deleted,1);assert.deepEqual(tables(),before);
   // Restore a synthetic snapshot to verify independence through both lifecycle changes.
   const id=history.begin({...row.request,question:'Preserve snapshot'});history.finish(id,row.result);
-  const snapshot=history.read(id).result;
+  const snapshot=history.read(id).result;assert.equal(snapshot.quotationValidation.confirmed[0].text,'historical_function original evidence');
   f.chunks.generate(batch.doc,batch.strategy,{...defaults[batch.strategy],size:20,overlap:0});await f.chunks.idle();
   assert.deepEqual(history.read(id).result,snapshot);f.documents.remove(batch.doc);assert.deepEqual(history.read(id).result,snapshot);
   assert.equal(history.read(id).result.candidates[0].text,'historical_function original evidence');

@@ -75,3 +75,31 @@ export async function answerRequest(question:RagQuestion):Promise<RagResult> {
   if(!res.ok && !data?.error) throw Error("Answer service unavailable.");
   return {...data,sources:data.sources??[]};
 }
+
+// Read-only progress from the existing history entity; never retries provider work.
+export function watchExecution(id: string, update: (stage: string) => void) {
+  const controller = new AbortController();
+  let stopped = false,
+    timer: ReturnType<typeof setTimeout>;
+  const deadline = Date.now() + 5 * 60_000;
+  const poll = async () => {
+    try {
+      const record = await apiRequest<{
+        status: string;
+        result?: { stage?: string };
+      }>(`/api/knowledge/query-history/${id}`, { signal: controller.signal });
+      if (!stopped && record.result?.stage) update(record.result.stage);
+      if (record.status !== "running") return;
+    } catch {
+      /* History may not exist yet; request completion remains authoritative. */
+    }
+    if (!stopped && Date.now() < deadline)
+      timer = setTimeout(() => void poll(), 750);
+  };
+  timer = setTimeout(() => void poll(), 350);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    controller.abort();
+  };
+}

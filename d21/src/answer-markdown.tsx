@@ -1,3 +1,9 @@
+import {
+  answerElements,
+  canonicalCitations,
+  mapCitationText,
+  type CitationTextNode,
+} from "./knowledge-citation-markdown";
 import { centeredTable } from "./table-alignment";
 import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
@@ -175,60 +181,147 @@ const components: Components = {
     <TableCell align={alignment(align)}>{children}</TableCell>
   ),
 };
-const allowedElements = [
-  "p",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "strong",
-  "em",
-  "del",
-  "ul",
-  "ol",
-  "li",
-  "blockquote",
-  "a",
-  "code",
-  "pre",
-  "table",
-  "thead",
-  "tbody",
-  "tr",
-  "th",
-  "td",
-  "hr",
-  "br",
-  "sup",
-  "span",
-];
+const allowedElements = answerElements;
 
 // Replace only server-issued placeholders in Markdown text nodes, preserving the
 // surrounding paragraph, emphasis, list or code structure.
-type MarkdownNode = {type:string; value?:string; tagName?:string; properties?:Record<string,string>; children?:MarkdownNode[]};
+type MarkdownNode = {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: Record<string, string>;
+  children?: MarkdownNode[];
+};
 function accessibleRedactions() {
-  function visit(node:MarkdownNode) {
-    if(!node.children)return;
-    node.children=node.children.flatMap(child=>{
-      if(child.type!=='text' || !child.value?.includes('████████')){visit(child);return [child];}
-      return child.value.split(/(████████)/).filter(Boolean).map(value=>value==='████████'
-        ? {type:'element',tagName:'span',properties:{role:'img',ariaLabel:'Redacted content',className:'invariant-redaction'},children:[{type:'text',value}]}
-        : {type:'text',value});
+  function visit(node: MarkdownNode) {
+    if (!node.children) return;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "text" || !child.value?.includes("████████")) {
+        visit(child);
+        return [child];
+      }
+      return child.value
+        .split(/(████████)/)
+        .filter(Boolean)
+        .map((value) =>
+          value === "████████"
+            ? {
+                type: "element",
+                tagName: "span",
+                properties: {
+                  role: "img",
+                  ariaLabel: "Redacted content",
+                  className: "invariant-redaction",
+                },
+                children: [{ type: "text", value }],
+              }
+            : { type: "text", value },
+        );
     });
   }
   return visit;
 }
 
-export function AnswerMarkdown({ text }: { text: string }) {
+// Only nodes created by this transform enter the per-render provenance map.
+// An authored Markdown destination can never grant itself citation controls.
+function citationLinks(controls: WeakMap<object, string>) {
+  return () => (tree: CitationTextNode) =>
+    mapCitationText(tree, (node) => {
+      const text = node.value ?? "",
+        parts: CitationTextNode[] = [];
+      let offset = 0;
+      for (const citation of canonicalCitations(text)) {
+        if (citation.start > offset)
+          parts.push({
+            type: "text",
+            value: text.slice(offset, citation.start),
+          });
+        const link: CitationTextNode = {
+          type: "element",
+          tagName: "a",
+          properties: { href: "#rag-citation-" + citation.ref },
+          children: [{ type: "text", value: `[${citation.ref}]` }],
+        };
+        controls.set(link, citation.ref);
+        parts.push(link);
+        offset = citation.end;
+      }
+      if (offset < text.length)
+        parts.push({ type: "text", value: text.slice(offset) });
+      return parts.length ? parts : [node];
+    });
+}
+
+export function AnswerMarkdown({
+  text,
+  onCitation,
+  verifiedRefs,
+  unverifiedRefs,
+}: {
+  text: string;
+  onCitation?: (ref: string) => void;
+  verifiedRefs?: string[];
+  unverifiedRefs?: string[];
+}) {
+  const controls = new WeakMap<object, string>();
+  const renderedComponents: Components = onCitation
+    ? {
+        ...components,
+        a: ({ node, href, children, ...rest }) => {
+          const ref = node && controls.get(node);
+          if (ref)
+            return (
+              <Link
+                component="button"
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onCitation(ref);
+                }}
+                aria-label={
+                  unverifiedRefs?.includes(ref)
+                    ? `[${ref}] — unverified source reference`
+                    : `[${ref}]`
+                }
+                title={
+                  verifiedRefs?.includes(ref)
+                    ? "Literal quotation verified; semantic correctness is not guaranteed"
+                    : unverifiedRefs?.includes(ref)
+                      ? "Unverified source reference — no verified quotation supports this citation"
+                      : "Source reference — quotation validation unavailable"
+                }
+                sx={{
+                  font: "inherit",
+                  ...(unverifiedRefs?.includes(ref)
+                    ? { color: "warning.dark", textDecorationStyle: "dotted" }
+                    : {}),
+                  verticalAlign: "baseline",
+                  bgcolor: verifiedRefs?.includes(ref) ? "#fff2ad" : undefined,
+                }}
+              >
+                {`[${ref}]`}
+              </Link>
+            );
+          const Anchor = components.a! as React.ComponentType<any>;
+          return (
+            <Anchor href={href} {...rest}>
+              {children}
+            </Anchor>
+          );
+        },
+      }
+    : components;
   return (
     <Box
       sx={{
         minWidth: 0,
         maxWidth: "100%",
         overflowWrap: "anywhere",
-        "& .invariant-redaction": { bgcolor: "#000", color: "#000", borderRadius: "1px" },
+        "& .invariant-redaction": {
+          bgcolor: "#000",
+          color: "#000",
+          borderRadius: "1px",
+        },
         "& > :first-of-type": { mt: 0 },
         "& > :last-of-type": { mb: 0 },
         "& ul, & ol": { pl: 3, my: 1 },
@@ -246,11 +339,15 @@ export function AnswerMarkdown({ text }: { text: string }) {
         skipHtml
         allowedElements={allowedElements}
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[accessibleRedactions]}
+        rehypePlugins={
+          onCitation
+            ? [accessibleRedactions, citationLinks(controls)]
+            : [accessibleRedactions]
+        }
         urlTransform={(url, key) =>
           key === "href" ? safeMarkdownLink(url) : undefined
         }
-        components={components}
+        components={renderedComponents}
       >
         {text}
       </Markdown>

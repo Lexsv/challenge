@@ -1,6 +1,6 @@
-# Week 5 — Days 21–23
+# Week 5 — Days 21–24
 
-Days 21, 22 and 23 share this existing `d21/` project. The shared [application configuration](src/app-config.ts) centrally defines all five laboratory week names and day ranges; selectors, headers, page titles and related labels derive from it. The stable project identity remains `day21`. The first four labs, including Week 4 multi-server MCP chat, remain available. Local development uses a separate browser origin, API listener and database for this project.
+Days 21–24 share this existing `d21/` project. The shared [application configuration](src/app-config.ts) centrally defines all five laboratory week names and day ranges; selectors, headers, page titles and related labels derive from it. The stable project identity remains `day21`. The first four labs, including Week 4 multi-server MCP chat, remain available. Local development uses a separate browser origin, API listener and database for this project.
 
 Week 4 lets a chat use tools from several MCP servers in one conversation. Register connections in **Plugins**, then choose which ones the chat can use.
 
@@ -293,3 +293,36 @@ Week 4 chat refreshes authorized, attached catalogs that have expired solely bec
 
 - Give canceled Streamable HTTP sessions a bounded opportunity to terminate the remote session after the in-flight request is aborted.
 - Separate declared JSON Schema dialect validation from provider adaptation, including legacy nullable handling and bounded local references.
+
+## Day 24 — Verified citations and optional Query Analysis
+
+Structured RAG answers include source references and exact quotations. Backend
+[quotation validation](docs/day24/citations.md) checks literal matches against the
+actual supplied context and returns insufficient evidence when no cited quotation
+is verified. Clickable citations open source chunks with quotation highlighting;
+literal verification does not establish semantic correctness.
+
+Optional [Query Analysis](docs/day24/query-analysis.md) prepares separate semantic
+and lexical retrieval inputs while answer generation retains the original question.
+It remains disabled by default. History Execution Details preserves captured JSON,
+historical chunks, analysis diagnostics, and separate usage and cost accounting.
+Chunking comparisons use outlined metric cards and separate structural/context
+warning donut charts.
+
+The completed owner-reviewed comparison used 10 answerable questions and 5 traps
+per configuration, preserving all 30 experimental History records:
+
+| Metric | Analysis OFF | Analysis ON |
+|---|---:|---:|
+| Correct answers | 10/10 | 9/10 |
+| Correct abstentions | 5/5 | 5/5 |
+| Hallucinations | 0 | 0 |
+| Unverified quotations | 0% | 0% |
+| Retrieval precision | 25.0% | 33.3% |
+| Average latency | 3.05 s | 4.79 s |
+| Average estimated cost | $0.003082 | $0.002875 |
+
+These small-corpus results do not establish general quality; Query Analysis improved
+retrieval precision here but increased latency and missed one answer. No paid
+evaluation was repeated for release. The development [evaluation fixture](docs/day24/evaluation.json)
+is retained separately and is not a captured experiment result.

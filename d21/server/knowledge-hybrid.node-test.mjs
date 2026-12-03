@@ -343,7 +343,7 @@ function mockServices(vectorResults = [], lexicalResults = []) {
     complete: ({ dispatchGuard }) =>
       dispatchGuard(() => {
         dispatches++;
-        return Promise.resolve({ text: "Evidence [S1]" });
+        return Promise.resolve({ text: JSON.stringify({outcome:"answer",answer:"Evidence [S1]",quotations:[{ref:"S1",text:"evidence"}]}) });
       }),
   };
   const rag = new RagService(
@@ -459,6 +459,8 @@ for (const failed of ["vector", "lexical"]) {
     );
     assert.equal(r.body.stats.hybrid.degraded, true);
     assert.equal(f.dispatches, 1);
+    assert.equal(r.body.insufficient,false);
+    assert.equal(r.body.quotationValidation.confirmed.length,1);
   });
   test(`${failed} failure with successful empty search returns insufficient evidence without conversational discovery/dispatch`, async () => {
     const f = mockServices();
@@ -782,7 +784,7 @@ test("Hybrid history persists all candidates/outcomes/settings and snapshots sur
     generationParameters: { maxOutputTokens: 10 },
     context: { assess: async () => ({ tokens: 10, limit: 1000 }) },
     complete: ({ dispatchGuard }) =>
-      dispatchGuard(() => Promise.resolve({ text: "Evidence [S1]" })),
+      dispatchGuard(() => Promise.resolve({ text: JSON.stringify({outcome:"answer",answer:"Evidence [S1]",quotations:[{ref:"S1",text:"evidence"}]}) })),
   };
   const rag = new RagService(
     vector,
@@ -827,7 +829,7 @@ test("Hybrid defaults are independent of legacy Top K, and omitted retrieval mod
   assert.equal(r.body.stats.hybrid.finalTopK, 5);
   const g = mockServices([candidate("v")], []);
   g.vector.checkCurrent = () => {};
-  g.adapter.complete = () => Promise.resolve({ text: "Evidence [S1]" });
+  g.adapter.complete = () => Promise.resolve({ text: JSON.stringify({outcome:"answer",answer:"Evidence [S1]",quotations:[{ref:"S1",text:"evidence"}]}) });
   const old = await g.rag.ask({ ...question, retrievalMode: undefined });
   assert.equal(old.body.stats.retrievalMode, "vector");
   assert.deepEqual(
@@ -970,7 +972,7 @@ async function remediationFixture(t) {
             output: [
               {
                 type: "message",
-                content: [{ type: "output_text", text: "Evidence [S1]" }],
+                content: [{ type: "output_text", text: JSON.stringify({outcome:"answer",answer:"Evidence [S1]",quotations:[{ref:"S1",text:"evidence"}]}) }],
               },
             ],
             usage: { input_tokens: 7, output_tokens: 2 },
@@ -1352,6 +1354,10 @@ function assertBoundaryOutcome(
   else assert.equal(result.body.warning ?? null, null);
   if (!dispatches)
     assert(!result.body.answer || result.body.insufficient === true);
+  else if(status===200) {
+    assert.equal(result.body.insufficient,false);
+    assert.equal(result.body.quotationValidation.confirmed.length,1);
+  }
   const saved = f.history.list().items[0];
   assert.equal(saved.request.retrievalMode, "hybrid");
   assert.deepEqual(saved.result.stats.hybrid, hybrid);

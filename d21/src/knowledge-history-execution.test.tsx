@@ -39,7 +39,7 @@ vi.mock("react", async (original) => ({
     }
   },
 }));
-import { isValidElement } from "react";
+import { isValidElement, cloneElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, Dialog } from "@mui/material";
 import { HistoryTable, SimpleQueryHistory } from "./knowledge-history-simple";
@@ -49,6 +49,12 @@ import {
   historicalCandidates,
   type HistoryRecord,
 } from "./knowledge-history-details";
+function OpenExecutionDetails({ record }: { record: HistoryRecord }) {
+  return cloneElement(
+    HistoryExecutionDetails({ record, navigation: { tab: 0, focus: null } }),
+    { disablePortal: true, transitionDuration: 0 },
+  );
+}
 const source = {
   chunk_id: "both",
   file_name: "deleted.txt",
@@ -249,7 +255,7 @@ it("a failed clear preserves the displayed records and reports an actionable err
   expect(text(tree)).toContain("Existing records were preserved");
   expect(changed).not.toHaveBeenCalled();
 });
-it("expanded rows retain full answers and actual errors while compact rows remain five columns", () => {
+it("expanded rows retain full answers and actual errors while compact rows remain six columns", () => {
   const failed = {
     ...record,
     id: "failed",
@@ -268,13 +274,12 @@ it("expanded rows retain full answers and actual errors while compact rows remai
   expect(html).toContain("Full original question");
   expect(html).toContain("Execution details");
   expect(html).toContain("HTTP 401");
-  expect(html).toContain('colSpan="5"');
+  expect(html).not.toContain("colSpan=");
+  expect(html).not.toContain("Configuration execution metrics");
 });
 it("keeps concise statistics and warnings while removing historical chunk tables without changing snapshots", () => {
   const before = structuredClone(record);
-  const html = renderToStaticMarkup(
-    <HistoryExecutionDetails record={record} />,
-  );
+  const html = renderToStaticMarkup(<OpenExecutionDetails record={record} />);
   for (const value of [
     "Vector Top K",
     "Lexical Top K",
@@ -295,9 +300,7 @@ it("keeps concise statistics and warnings while removing historical chunk tables
   expect(record).toEqual(before);
 });
 it("renders three compact Metric/Value tables without a status badge and preserves applicable settings", () => {
-  const html = renderToStaticMarkup(
-    <HistoryExecutionDetails record={record} />,
-  );
+  const html = renderToStaticMarkup(<OpenExecutionDetails record={record} />);
   for (const group of [
     "Configuration",
     "Token Usage",
@@ -331,7 +334,7 @@ it("renders three compact Metric/Value tables without a status badge and preserv
   expect(html).toContain("font-weight:600");
   expect(html).toContain("overflow-wrap:anywhere");
   const lexical = renderToStaticMarkup(
-    <HistoryExecutionDetails
+    <OpenExecutionDetails
       record={{
         ...record,
         request: { ...record.request, retrievalMode: "lexical", topK: 4 },
@@ -342,7 +345,7 @@ it("renders three compact Metric/Value tables without a status badge and preserv
   expect(lexical).not.toContain("Vector Top K");
   expect(lexical).not.toContain("Similarity threshold");
   const direct = renderToStaticMarkup(
-    <HistoryExecutionDetails
+    <OpenExecutionDetails
       record={{ ...record, request: { ...record.request, enabled: false } }}
     />,
   );
@@ -362,11 +365,12 @@ it("legacy records remain honest about absent snapshots, usage and context infor
       ],
     },
   };
-  const html = renderToStaticMarkup(
-    <HistoryExecutionDetails record={legacy} />,
-  );
+  const html = renderToStaticMarkup(<OpenExecutionDetails record={legacy} />);
   expect(html).toContain("Vector Search");
-  expect(html).toContain("no captured payload");
+  expect(html).not.toContain(">JSON<");
+  expect(
+    renderToStaticMarkup(<SnapshotJson title="Request JSON" expanded />),
+  ).toContain("no captured payload");
   expect(html).toContain("Unavailable");
   expect(html).not.toContain("Actual system prompt");
   expect(html).not.toContain("provider-reported");
@@ -391,7 +395,7 @@ it("keeps reported, estimated and unknown cost provenance and explicit usage sou
       },
     };
     const before = structuredClone(fixture),
-      html = renderToStaticMarkup(<HistoryExecutionDetails record={fixture} />);
+      html = renderToStaticMarkup(<OpenExecutionDetails record={fixture} />);
     expect(html).toContain(`>${label}</th>`);
     expect(html).toContain("recorded usage source");
     expect(fixture).toEqual(before);

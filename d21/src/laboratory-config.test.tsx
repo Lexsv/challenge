@@ -21,7 +21,7 @@ it("defines all five laboratory names and day ranges in one immutable configurat
     { id: "week2", label: "Week 2", dayLabel: "Day 6–10" },
     { id: "week3", label: "Week 3", dayLabel: "Day 11–15" },
     { id: "week4", label: "Week 4", dayLabel: "Day 16–20" },
-    { id: "week5", label: "Week 5", dayLabel: "Day 21–23" },
+    { id: "week5", label: "Week 5", dayLabel: "Day 21–24" },
   ]);
   expect(Object.isFrozen(laboratoryWeeks)).toBe(true);
   for (const laboratory of laboratoryWeeks) {
@@ -60,7 +60,7 @@ it("a single range change in a disposable configuration updates derived applicat
       "utf8",
     );
     const changed = source.replace(
-      "week: 5, firstDay: 21, lastDay: 23",
+      "week: 5, firstDay: 21, lastDay: 24",
       "week: 5, firstDay: 21, lastDay: 29",
     );
     expect(changed).not.toBe(source);
@@ -82,7 +82,7 @@ it("a single range change in a disposable configuration updates derived applicat
     expect(output.app.displayTitle).toBe(`Day 21–29 — ${appConfig.name}`);
     expect(output.app.id).toBe(appConfig.id);
     expect(output.server).toEqual(localServer);
-    expect(laboratoryWeek("week5").dayLabel).toBe("Day 21–23");
+    expect(laboratoryWeek("week5").dayLabel).toBe("Day 21–24");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

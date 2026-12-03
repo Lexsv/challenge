@@ -78,8 +78,8 @@ export function finishMeter(meter: RequestMeter, response: unknown, endpoint: st
   const billed = billingUsage(result.provider, usage, payload?.service_tier);
   result.actualInputTokens = billed?.input;
   result.actualOutputTokens = billed?.output;
-  result.actualTotalTokens = billed?.input !== undefined && billed.output !== undefined
-    ? tokens(billed.input + billed.output) : tokens(usage?.total_tokens);
+  result.actualTotalTokens = tokens(usage?.total_tokens) ?? (billed?.input !== undefined && billed.output !== undefined
+    ? tokens(billed.input + billed.output) : undefined);
   result.cachedInputTokens = billed?.cachedInput;
   result.cacheWriteTokens = billed?.cacheWriteInput;
   result.longCacheWriteTokens = billed?.longCacheWriteInput;

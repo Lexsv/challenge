@@ -1,13 +1,31 @@
-import { useState } from "react";
-import { JsonView } from "./json-view";
+import { llmUsage } from "./knowledge-llm-usage";
+import { RetrievedChunks } from "./knowledge-retrieved-chunks";
+import { SnapshotJson } from "./knowledge-snapshot-json";
+export { SnapshotJson } from "./knowledge-snapshot-json";
+import { QueryAnalysisDetails } from "./knowledge-query-analysis-details";
 import { ExecutionTable } from "./knowledge-execution-table";
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Tabs,
+  Tab,
+  Stack,
+  Typography,
+} from "@mui/material";
 import {
   retrievalModeLabel,
   type HybridCandidate,
   type RagQuestion,
   type RagStats,
   type RetrievalMode,
+  type QuotationValidation,
+  type QueryAnalysisSnapshot,
 } from "./knowledge-rag-config";
 
 export type HistoryCandidate = Partial<HybridCandidate> & {
@@ -34,6 +52,10 @@ export type HistoryRecord = {
     strategy?: RagQuestion["strategy"] | null;
   };
   result?: null | {
+    queryAnalysis?: QueryAnalysisSnapshot | null;
+    quotationValidation?: QuotationValidation | null;
+    citationWarning?: string | null;
+    modelResponse?: string | null;
     answer?: string | null;
     error?: string | null;
     warning?: string | null;
@@ -74,78 +96,27 @@ export function historicalCandidates(
       }))
     : (result?.sources ?? []);
 }
-export function SnapshotJson({
-  title,
-  snapshot,
+export function HistoryExecutionDetails({
+  record,
+  navigation,
+  onNavigate,
+  onClose,
 }: {
-  title: string;
-  snapshot?: ProviderSnapshot | null;
+  record: HistoryRecord;
+  navigation?: HistoryNavigation | null;
+  onNavigate?: (tab: number, ref?: string) => void;
+  onClose?: () => void;
 }) {
-  const [notice, setNotice] = useState("");
-  const json = snapshot ? JSON.stringify(snapshot, null, 2) : null;
-  return (
-    <Box
-      component="details"
-      sx={{
-        border: 1,
-        borderColor: "divider",
-        borderRadius: 1,
-        p: 1,
-        minWidth: 0,
-        maxWidth: "100%",
-      }}
-    >
-      <Box component="summary" sx={{ cursor: "pointer", fontWeight: 600 }}>
-        {title}
-      </Box>
-      {json ? (
-        <>
-          <Typography variant="caption">
-            {snapshot?.representation === "stream-collected"
-              ? "Collected streaming response"
-              : "Captured JSON body (authentication data redacted)"}
-          </Typography>
-          <Button
-            size="small"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(json);
-                setNotice("JSON copied.");
-              } catch {
-                setNotice(
-                  "Could not copy JSON. Select and copy the text below.",
-                );
-              }
-            }}
-          >
-            Copy JSON
-          </Button>
-          {notice && (
-            <Typography role="status" variant="caption">
-              {notice}
-            </Typography>
-          )}
-          <JsonView value={snapshot} editor />
-        </>
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          Unavailable — no captured payload was recorded for this execution.
-        </Typography>
-      )}
-    </Box>
-  );
-}
-export function HistoryExecutionDetails({ record }: { record: HistoryRecord }) {
+  const current = navigation ?? null;
+  const navigate = (tab: number, ref?: string) => onNavigate?.(tab, ref);
+  const close = () => onClose?.();
   const { request: q, result: r } = record,
     s = r?.stats,
     mode = q.retrievalMode ?? "vector";
   const warning = r?.warning ?? s?.hybrid?.warning;
-  const total =
-    s?.totalLlmTokens ??
-    (s?.inputTokens != null && s?.outputTokens != null
-      ? s.inputTokens + s.outputTokens
-      : null);
-  const configuration = [
+  const tokens = llmUsage(s, r?.queryAnalysis);
+  const total = tokens.answerTotalTokens;
+  const configuration: { label: string; value: string; note?: string }[] = [
     { label: "Provider", value: q.provider ?? "Unavailable" },
     { label: "Model", value: q.model ?? "Unavailable" },
     { label: "Retrieval mode", value: retrievalModeLabel(q) },
@@ -181,16 +152,56 @@ export function HistoryExecutionDetails({ record }: { record: HistoryRecord }) {
         ]
       : []),
   ];
+  configuration.push({
+    label: "Query Analysis",
+    value:
+      q.queryAnalysis === undefined
+        ? "Unavailable"
+        : q.queryAnalysis
+          ? "Enabled"
+          : "Disabled",
+  });
+  if (r?.queryAnalysis?.enabled)
+    configuration.push(
+      {
+        label: "Analysis provider",
+        value: r.queryAnalysis.provider ?? "Unavailable",
+      },
+      {
+        label: "Analysis model",
+        value: r.queryAnalysis.model ?? "Unavailable",
+        note: r.queryAnalysis.returnedModel
+          ? `Returned model: ${r.queryAnalysis.returnedModel}`
+          : undefined,
+      },
+    );
   const usage = [
-    { label: "Input tokens", value: number(s?.inputTokens) },
-    { label: "Output tokens", value: number(s?.outputTokens) },
-    { label: "Total tokens", value: number(total) },
+    {
+      label: r?.queryAnalysis?.enabled
+        ? "Conversational input tokens"
+        : "Input tokens",
+      value: number(s?.inputTokens),
+    },
+    {
+      label: r?.queryAnalysis?.enabled
+        ? "Conversational output tokens"
+        : "Output tokens",
+      value: number(s?.outputTokens),
+    },
+    {
+      label: r?.queryAnalysis?.enabled
+        ? "Total conversational tokens"
+        : "Total tokens",
+      value: number(total),
+    },
     { label: "Query embedding tokens", value: number(s?.embeddingTokens) },
     {
       label: "Usage reporting source",
       value:
         s?.tokenUsageSource ??
-        (s?.inputTokens != null || s?.outputTokens != null
+        (s?.inputTokens != null ||
+        s?.outputTokens != null ||
+        s?.answerTotalTokens != null
           ? "provider-reported"
           : "Unavailable"),
       note: s?.embeddingTokenSource
@@ -198,6 +209,36 @@ export function HistoryExecutionDetails({ record }: { record: HistoryRecord }) {
         : undefined,
     },
   ];
+  if (r?.queryAnalysis?.enabled)
+    usage.push(
+      {
+        label: "Analysis input tokens",
+        value: number(r.queryAnalysis.usage?.inputTokens),
+      },
+      {
+        label: "Analysis output tokens",
+        value: number(r.queryAnalysis.usage?.outputTokens),
+      },
+      {
+        label: "Analysis total tokens",
+        value: number(r.queryAnalysis.usage?.totalTokens),
+        note: r.queryAnalysis.usage?.reportingSource ?? undefined,
+      },
+    );
+  if (r?.queryAnalysis?.enabled)
+    usage.push(
+      {
+        label: "Overall LLM input tokens",
+        value: number(tokens.llmInputTokens),
+      },
+      {
+        label: "Overall LLM output tokens",
+        value: number(tokens.llmOutputTokens),
+      },
+      { label: "Overall LLM tokens", value: number(tokens.totalLlmTokens) },
+    );
+  const validation = r?.quotationValidation;
+  const inclusion = historicalInclusion(record);
   const performance = [
     {
       label: "Execution duration",
@@ -231,37 +272,226 @@ export function HistoryExecutionDetails({ record }: { record: HistoryRecord }) {
       ),
     },
     { label: "Final context chunk count", value: number(s?.contextIncluded) },
+    ...quotationMetricRows(validation),
   ];
+  if (r?.queryAnalysis?.enabled)
+    performance.push(
+      {
+        label: "Analysis duration",
+        value:
+          r.queryAnalysis.durationMs == null
+            ? "Unavailable"
+            : `${number(r.queryAnalysis.durationMs)} ms`,
+      },
+      {
+        label: "Analysis cost",
+        value:
+          r.queryAnalysis.usage?.cost == null
+            ? "Unavailable"
+            : `${number(r.queryAnalysis.usage.cost)} ${r.queryAnalysis.usage.currency ?? ""}`,
+        note: r.queryAnalysis.usage?.costSource ?? undefined,
+      },
+    );
   return (
-    <Stack
-      spacing={1}
-      sx={{
-        p: 1,
-        minWidth: 0,
-        width: "100%",
-        maxWidth: "calc(100cqw - 32px)",
-        boxSizing: "border-box",
-        overflowWrap: "anywhere",
+    <Dialog
+      open={!!current}
+      aria-labelledby={`execution-title-${record.id}`}
+      onClose={close}
+      maxWidth={false}
+      fullWidth
+      PaperProps={{
+        sx: { width: "90vw", maxWidth: "90vw", height: "85vh", m: 1 },
       }}
     >
-      <Typography variant="subtitle2">Execution details</Typography>
-      {r?.error && <Alert severity="error">{r.error}</Alert>}
-      {warning && <Alert severity="warning">{warning}</Alert>}
-      {r?.detail && <Typography variant="body2">{r.detail}</Typography>}
-      <Box
-        sx={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "flex-start",
-          gap: 1.5,
-        }}
+      <DialogTitle id={`execution-title-${record.id}`}>
+        Execution details
+      </DialogTitle>
+      <Tabs
+        value={current?.tab ?? 0}
+        onChange={(_, tab) => navigate(tab)}
+        aria-label="Execution details tabs"
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
       >
-        <ExecutionTable title="Configuration" rows={configuration} />
-        <ExecutionTable title="Token Usage" rows={usage} />
-        <ExecutionTable title="Performance & Retrieval" rows={performance} />
-      </Box>
-      <SnapshotJson title="Request JSON" snapshot={r?.providerRequest} />
-      <SnapshotJson title="Response JSON" snapshot={r?.providerResponse} />
-    </Stack>
+        <Tab
+          id={`details-${record.id}`}
+          aria-controls={`snapshot-${record.id}`}
+          label="Details"
+        />
+        <Tab
+          id={`analysis-${record.id}`}
+          aria-controls={`snapshot-${record.id}`}
+          label="Query Analysis"
+        />
+        <Tab
+          id={`request-${record.id}`}
+          aria-controls={`snapshot-${record.id}`}
+          label="Request"
+        />
+        <Tab
+          id={`response-${record.id}`}
+          aria-controls={`snapshot-${record.id}`}
+          label="Response"
+        />
+        <Tab
+          id={`chunks-${record.id}`}
+          aria-controls={`snapshot-${record.id}`}
+          label="Chunks"
+        />
+      </Tabs>
+      <DialogContent dividers sx={{ minWidth: 0, overflow: "auto" }}>
+        <Stack spacing={1} sx={{ mb: 1 }}>
+          {r?.citationWarning && (
+            <Alert severity="warning">{r.citationWarning}</Alert>
+          )}
+          {r?.error && <Alert severity="error">{r.error}</Alert>}
+          {warning && <Alert severity="warning">{warning}</Alert>}
+          {r?.detail && <Typography variant="body2">{r.detail}</Typography>}
+        </Stack>
+        <Box
+          role="tabpanel"
+          id={`snapshot-${record.id}`}
+          aria-labelledby={`${["details", "analysis", "request", "response", "chunks"][current?.tab ?? 0]}-${record.id}`}
+        >
+          {current?.tab === 0 && (
+            <Box
+              sx={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "stretch",
+                gap: 1.5,
+              }}
+            >
+              {[
+                { title: "Configuration", rows: configuration },
+                { title: "Token Usage", rows: usage },
+                { title: "Performance & Retrieval", rows: performance },
+              ].map(({ title, rows }) => (
+                <Card
+                  key={title}
+                  variant="outlined"
+                  sx={{
+                    flex: "1 1 260px",
+                    minWidth: 0,
+                    p: 1.5,
+                    borderRadius: 1.5,
+                  }}
+                >
+                  <ExecutionTable title={title} rows={rows} />
+                </Card>
+              ))}
+            </Box>
+          )}
+          {current?.tab === 1 && (
+            <QueryAnalysisDetails
+              snapshot={r?.queryAnalysis}
+              disabled={q.queryAnalysis === false}
+            />
+          )}
+          {current?.tab === 2 && (
+            <SnapshotJson
+              title="Request JSON"
+              snapshot={r?.providerRequest}
+              expanded
+            />
+          )}
+          {current?.tab === 3 && (
+            <SnapshotJson
+              title="Response JSON"
+              snapshot={r?.providerResponse}
+              expanded
+            />
+          )}
+          {current?.tab === 4 && (
+            <>
+              <Typography variant="caption">
+                {validation
+                  ? "Verification indicates literal quotation matching only, not factual correctness."
+                  : "Historical quotation validation unavailable."}
+              </Typography>
+              {(inclusion.unknown > 0 || inclusion.excluded > 0) && (
+                <Typography variant="body2" color="text.secondary">
+                  {inclusion.confirmed} confirmed context chunks ·{" "}
+                  {inclusion.unknown} unknown inclusion · {inclusion.excluded}{" "}
+                  excluded candidates. Unknown and excluded candidates are not
+                  shown as supplied context.
+                </Typography>
+              )}
+              {inclusion.legacy > 0 && (
+                <Typography variant="body2" color="text.secondary">
+                  Legacy snapshots: context inclusion was not recorded and
+                  remains unavailable.
+                </Typography>
+              )}
+              <RetrievedChunks
+                sources={historicalContext(record)}
+                stats={s}
+                validation={validation}
+                compact
+                focus={current.focus}
+              />
+            </>
+          )}
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={close}>Close</Button>
+      </DialogActions>
+    </Dialog>
   );
+}
+
+export type HistoryNavigation = {
+  tab: number;
+  focus: { ref: string; request: number } | null;
+};
+// Use immutable snapshots only. Never request current chunks or infer missing text.
+export function historicalContext(record: HistoryRecord): HistoryCandidate[] {
+  return (record.result?.sources ?? []).filter(
+    (source) =>
+      source.included_in_context === true ||
+      !Object.hasOwn(source, "included_in_context"),
+  );
+}
+export function historicalInclusion(record: HistoryRecord) {
+  const sources = record.result?.sources ?? [];
+  return {
+    confirmed: sources.filter((s) => s.included_in_context === true).length,
+    excluded: sources.filter((s) => s.included_in_context === false).length,
+    unknown: sources.filter(
+      (s) =>
+        Object.hasOwn(s, "included_in_context") &&
+        s.included_in_context !== true &&
+        s.included_in_context !== false,
+    ).length,
+    legacy: sources.filter((s) => !Object.hasOwn(s, "included_in_context"))
+      .length,
+  };
+}
+export function quotationMetricRows(validation?: QuotationValidation | null) {
+  const metrics = validation?.metrics;
+  return [
+    { label: "Cited source count", value: number(metrics?.citedSourceCount) },
+    {
+      label: "Total quotation count",
+      value: number(metrics?.totalQuotationCount),
+    },
+    {
+      label: "Verified quotation count",
+      value: number(metrics?.verifiedQuotationCount),
+    },
+    {
+      label: "Unverified quotation count",
+      value: number(metrics?.unverifiedQuotationCount),
+    },
+    {
+      label: "Unverified quotation percentage",
+      value: metrics
+        ? metrics.unverifiedQuotationPercentage === null
+          ? "Not applicable (zero quotations)"
+          : `${number(metrics.unverifiedQuotationPercentage)}%`
+        : "Unavailable",
+    },
+  ];
 }

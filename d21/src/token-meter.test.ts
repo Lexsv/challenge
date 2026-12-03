@@ -179,3 +179,9 @@ it('uses the collapsed tool accordion pattern with an accessible summary and met
   expect(expanded).toContain('Estimated request cost:');
   expect(meter).toEqual(before);
 });
+it('preserves reported total-only usage and returned model without inventing input/output splits',async()=>{
+ const initial=await beginMeter('openai','gpt-4o-mini',{},'https://api.openai.com/v1/responses');
+ const reported=finishMeter(initial,{model:'gpt-4o-mini-snapshot',usage:{total_tokens:130}},'https://api.openai.com/v1/responses');
+ expect(reported.actualModel).toBe('gpt-4o-mini-snapshot');expect(reported.actualTotalTokens).toBe(130);expect(reported.actualInputTokens).toBeUndefined();expect(reported.actualOutputTokens).toBeUndefined();
+ const distinct=finishMeter(initial,{usage:{input_tokens:100,output_tokens:30,total_tokens:135}},'https://api.openai.com/v1/responses');expect(distinct.actualTotalTokens).toBe(135);
+});

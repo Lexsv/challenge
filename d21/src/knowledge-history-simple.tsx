@@ -1,8 +1,10 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import InfoOutlined from "@mui/icons-material/InfoOutlined";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
   Button,
+  IconButton,
   Collapse,
   Dialog,
   DialogTitle,
@@ -22,6 +24,7 @@ import {
 import {
   HistoryExecutionDetails,
   type HistoryRecord,
+  type HistoryNavigation,
 } from "./knowledge-history-details";
 export type { HistoryRecord } from "./knowledge-history-details";
 import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
@@ -41,11 +44,17 @@ function ExpandableCell({
   open,
   markdown,
   id,
+  onCitation,
+  verifiedRefs,
+  unverifiedRefs,
 }: {
   text: string;
   open: boolean;
   markdown?: boolean;
   id?: string;
+  onCitation?: (ref: string) => void;
+  verifiedRefs?: string[];
+  unverifiedRefs?: string[];
 }) {
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
@@ -61,7 +70,12 @@ function ExpandableCell({
           }}
         >
           {markdown ? (
-            <AnswerMarkdown text={text} />
+            <AnswerMarkdown
+              text={text}
+              onCitation={onCitation}
+              verifiedRefs={verifiedRefs}
+              unverifiedRefs={unverifiedRefs}
+            />
           ) : (
             <Typography
               variant="body2"
@@ -74,6 +88,7 @@ function ExpandableCell({
       </Collapse>
       {!open && (
         <Typography
+          component="div"
           variant="body2"
           title={text}
           sx={{
@@ -86,7 +101,16 @@ function ExpandableCell({
             height: 21,
           }}
         >
-          {text}
+          {onCitation ? (
+            <AnswerMarkdown
+              text={text}
+              onCitation={onCitation}
+              verifiedRefs={verifiedRefs}
+              unverifiedRefs={unverifiedRefs}
+            />
+          ) : (
+            text
+          )}
         </Typography>
       )}
     </Box>
@@ -104,6 +128,21 @@ export function HistoryTable({
   expanded: string | null;
   onToggle: (id: string) => void;
 }) {
+  const [dialog, setDialog] = useState<{
+    id: string;
+    navigation: HistoryNavigation;
+  } | null>(null);
+  const navigate = (id: string, tab: number, ref?: string) =>
+    setDialog((previous) => ({
+      id,
+      navigation: {
+        tab,
+        focus: ref
+          ? { ref, request: (previous?.navigation.focus?.request ?? 0) + 1 }
+          : null,
+      },
+    }));
+  const active = rows.find((row) => row.id === dialog?.id);
   return (
     <TableContainer
       sx={{ bgcolor: "background.paper", containerType: "inline-size" }}
@@ -113,7 +152,7 @@ export function HistoryTable({
         aria-label="Query history"
         sx={{
           tableLayout: "fixed",
-          minWidth: 600,
+          minWidth: 660,
           "& > thead > tr > th": {
             fontWeight: 700,
             bgcolor: "action.hover",
@@ -131,6 +170,7 @@ export function HistoryTable({
           <col />
           <col style={{ width: 136 }} />
           <col style={{ width: 72 }} />
+          <col style={{ width: 64 }} />
         </colgroup>
         <TableHead>
           <TableRow>
@@ -139,6 +179,7 @@ export function HistoryTable({
             <TableCell>Answer</TableCell>
             <TableCell>Retrieval Mode</TableCell>
             <TableCell align="center">RAG</TableCell>
+            <TableCell align="center">Details</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -154,89 +195,107 @@ export function HistoryTable({
               row.result?.answer ?? row.result?.error ?? "Unavailable";
             const isOpen = expanded === row.id;
             return (
-              <Fragment key={row.id}>
-                <TableRow
-                  key={row.id}
-                  hover
-                  tabIndex={0}
-                  aria-label={`Toggle answer for request ${executionNumber(offset, index)}`}
-                  aria-expanded={isOpen}
-                  aria-controls={`history-answer-${row.id}`}
-                  onClick={() => onToggle(row.id)}
-                  onKeyDown={(e) => {
-                    if (
-                      e.target === e.currentTarget &&
-                      (e.key === "Enter" || e.key === " ")
-                    ) {
-                      e.preventDefault();
-                      onToggle(row.id);
-                    }
-                  }}
-                  sx={{
-                    cursor: "pointer",
-                    "& td": { verticalAlign: "top" },
-                    "&:focus-visible": {
-                      outline: 2,
-                      outlineColor: "primary.main",
-                      outlineOffset: -2,
-                    },
-                  }}
-                >
-                  <TableCell>{executionNumber(offset, index)}</TableCell>
-                  <TableCell>
-                    <ExpandableCell
-                      text={row.request.question}
-                      open={isOpen}
-                      markdown
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <ExpandableCell
-                      id={`history-answer-${row.id}`}
-                      text={answer}
-                      open={isOpen}
-                      markdown
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {known && row.request.enabled
-                      ? retrievalModeLabel(row.request).replace(" Search", "")
-                      : "—"}
-                  </TableCell>
-                  <TableCell align="center">
-                    <Tooltip title={title}>
-                      <Box
-                        component="span"
-                        role="img"
-                        aria-label={title}
-                        sx={{ display: "inline-flex" }}
-                      >
-                        {!known ? (
-                          <HelpOutline color="disabled" fontSize="small" />
-                        ) : row.request.enabled ? (
-                          <CheckCircleOutline
-                            color="success"
-                            fontSize="small"
-                          />
-                        ) : (
-                          <CancelOutlined color="error" fontSize="small" />
-                        )}
-                      </Box>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-                {isOpen && (
-                  <TableRow>
-                    <TableCell colSpan={5}>
-                      <HistoryExecutionDetails record={row} />
-                    </TableCell>
-                  </TableRow>
-                )}
-              </Fragment>
+              <TableRow
+                key={row.id}
+                hover
+                tabIndex={0}
+                aria-label={`Toggle answer for request ${executionNumber(offset, index)}`}
+                aria-expanded={isOpen}
+                aria-controls={`history-answer-${row.id}`}
+                onClick={() => onToggle(row.id)}
+                onKeyDown={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    (e.key === "Enter" || e.key === " ")
+                  ) {
+                    e.preventDefault();
+                    onToggle(row.id);
+                  }
+                }}
+                sx={{
+                  cursor: "pointer",
+                  "& td": { verticalAlign: "top" },
+                  "&:focus-visible": {
+                    outline: 2,
+                    outlineColor: "primary.main",
+                    outlineOffset: -2,
+                  },
+                }}
+              >
+                <TableCell>{executionNumber(offset, index)}</TableCell>
+                <TableCell>
+                  <ExpandableCell
+                    text={row.request.question}
+                    open={isOpen}
+                    markdown
+                  />
+                </TableCell>
+                <TableCell>
+                  <ExpandableCell
+                    id={`history-answer-${row.id}`}
+                    text={answer}
+                    onCitation={(ref) => navigate(row.id, 4, ref)}
+                    unverifiedRefs={row.result?.quotationValidation?.unverifiedReferences?.map(
+                      (r) => r.ref,
+                    )}
+                    verifiedRefs={row.result?.quotationValidation?.confirmed.map(
+                      (q) => q.ref,
+                    )}
+                    open={isOpen}
+                    markdown
+                  />
+                </TableCell>
+                <TableCell>
+                  {known && row.request.enabled
+                    ? retrievalModeLabel(row.request).replace(" Search", "")
+                    : "—"}
+                </TableCell>
+                <TableCell align="center">
+                  <Tooltip title={title}>
+                    <Box
+                      component="span"
+                      role="img"
+                      aria-label={title}
+                      sx={{ display: "inline-flex" }}
+                    >
+                      {!known ? (
+                        <HelpOutline color="disabled" fontSize="small" />
+                      ) : row.request.enabled ? (
+                        <CheckCircleOutline color="success" fontSize="small" />
+                      ) : (
+                        <CancelOutlined color="error" fontSize="small" />
+                      )}
+                    </Box>
+                  </Tooltip>
+                </TableCell>
+                <TableCell align="center">
+                  <Tooltip title="Execution details">
+                    <IconButton
+                      size="small"
+                      color="primary"
+                      aria-label={`Execution details for request ${executionNumber(offset, index)}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        navigate(row.id, 0);
+                      }}
+                    >
+                      <InfoOutlined fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </TableCell>
+              </TableRow>
             );
           })}
         </TableBody>
       </Table>
+      {active && (
+        <HistoryExecutionDetails
+          record={active}
+          navigation={dialog!.navigation}
+          onNavigate={(tab, ref) => navigate(active.id, tab, ref)}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </TableContainer>
   );
 }

@@ -355,3 +355,8 @@ it("overview metrics retain unknown values and disclose partial cost coverage", 
     "2 average",
   );
 });
+it('separates answer and analysis usage from overall LLM statistics',()=>{
+ const row={id:'analysis',started_at:0,status:'completed',request:{question:'q',enabled:true,strategy:'Fixed Size',provider:'openai',model:'answer'},result:{answer:'a',error:null,sources:[],stats:{queryAnalysisEnabled:true,inputTokens:40,outputTokens:10,answerTotalTokens:50,totalLlmTokens:180,llmMs:1,analysis:{provider:'openai',model:'requested-analysis',returnedModel:'returned-analysis',status:'succeeded',durationMs:1,usage:{inputTokens:100,outputTokens:30,totalTokens:130,cost:null,currency:null,costSource:null,reportingSource:'provider-reported'}}}}} as Parameters<typeof QueryDetailBody>[0]['row'];
+ const html=renderToStaticMarkup(<QueryDetailBody row={row}/>);
+ expect(html).toContain('140 / 40 / 180');expect(html).toContain('40 / 10 / 50');expect(html).toContain('100 / 30 / 130');expect(html).toContain('requested-analysis / returned-analysis');
+});

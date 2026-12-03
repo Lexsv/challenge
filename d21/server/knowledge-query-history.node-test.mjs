@@ -134,3 +134,36 @@ test('query embedding timing and token provenance distinguish reported usage fro
  const {embedQuestion}=await import('./knowledge-embedding-service.mjs');const profile={provider:'openai',model:'text-embedding-3-small',dimensions:1536};
  for(const tokens of [5,null]){const stats={};const vector=await embedQuestion({embedOne:async()=>({model:profile.model,vectors:[Array(1536).fill(.1)],tokens,durationMs:0})},profile,'Synthetic question',stats);assert.equal(vector.length,1536);assert.equal(stats.embeddingTokens,tokens);assert.equal(stats.embeddingTokenSource,tokens===null?null:'provider-reported');assert.ok(stats.embeddingMs>=0);}
 });
+test('stage-aware token totals normalize prior analysis snapshots without changing stored history',()=>{
+ const db=new DatabaseSync(':memory:'),history=createQueryHistory(db);
+ const insert=(name,status,result)=>{const id=history.begin({question:name,provider:'openai',model:'synthetic',enabled:true,queryAnalysis:name!=='legacy'});db.prepare('UPDATE knowledge_query_history SET status=?,result=? WHERE id=?').run(status,JSON.stringify(result),id);return id;};
+ const legacy=insert('legacy','completed',{stats:{inputTokens:40,outputTokens:10,totalLlmTokens:50,llmMs:1}});
+ const analyzed=insert('analysis-old','completed',{queryAnalysis:{enabled:true,status:'succeeded',usage:{inputTokens:100,outputTokens:30,totalTokens:130}},stats:{inputTokens:40,outputTokens:10,totalLlmTokens:50,llmMs:1}});
+ const failed=insert('failed','failed',{queryAnalysis:{enabled:true,status:'failed',usage:{totalTokens:130}},stats:{llmMs:null}});
+ const partial=insert('partial','failed',{queryAnalysis:{enabled:true,status:'failed',usage:{inputTokens:100}},stats:{llmMs:null}});
+ const before=db.prepare('SELECT * FROM knowledge_query_history ORDER BY id').all();
+ assert.equal(history.read(legacy).result.stats.totalLlmTokens,50);assert.equal(history.read(analyzed).result.stats.totalLlmTokens,180);assert.equal(history.read(failed).result.stats.totalLlmTokens,130);assert.equal(history.read(partial).result.stats.totalLlmTokens,null);
+ const overview=history.overview();assert.equal(overview.total_llm_tokens,360);assert.equal(overview.average_total_llm_tokens,120);assert.equal(overview.measured_total_llm_tokens,3);assert.equal(overview.input_tokens,280);assert.equal(overview.output_tokens,50);
+ const list=history.list({sort:'tokens',direction:'desc'});assert.deepEqual(list.items.map(row=>row.id),[analyzed,failed,legacy,partial]);assert.deepEqual(db.prepare('SELECT * FROM knowledge_query_history ORDER BY id').all(),before);
+ db.close();
+});
+test('final review: CSV uses shared execution-wide usage for analysis, failed, partial, disabled and legacy records',async()=>{
+ const {queryHistoryRoutes}=await import('./knowledge-query-history.mjs'),db=new DatabaseSync(':memory:'),history=createQueryHistory(db);
+ const snapshot=(enabled=true,usage={inputTokens:100,outputTokens:30,totalTokens:130},status='succeeded')=>({enabled,status,usage});
+ const cases=[
+  {name:'analysis',analysis:snapshot(),stats:{inputTokens:40,outputTokens:10,llmMs:1},expected:['140','40']},
+  {name:'disabled',analysis:snapshot(false),stats:{inputTokens:40,outputTokens:10,llmMs:1},expected:['40','10']},
+  {name:'failed-analysis',error:'Query Analysis failed',analysis:snapshot(true,undefined,'failed'),stats:{inputTokens:null,outputTokens:null,llmMs:null},expected:['100','30']},
+  {name:'failed-answer',error:'Answer failed',analysis:snapshot(),stats:{inputTokens:40,outputTokens:10,llmMs:1},expected:['140','40']},
+  {name:'partial',analysis:snapshot(true,{inputTokens:100,outputTokens:null,totalTokens:null}),stats:{inputTokens:40,outputTokens:10,llmMs:1},expected:['140','']},
+  {name:'total-only',analysis:snapshot(true,{inputTokens:null,outputTokens:null,totalTokens:130}),stats:{inputTokens:null,outputTokens:null,answerTotalTokens:50,llmMs:1},expected:['','']},
+  {name:'legacy, "quoted"',stats:{inputTokens:40,outputTokens:10,totalLlmTokens:50,llmMs:1},expected:['40','10']},
+ ];
+ for(const c of cases){const id=history.begin({question:c.name,queryAnalysis:c.analysis?.enabled,enabled:true,provider:'openai',model:'fixture'});history.finish(id,{error:c.error,queryAnalysis:c.analysis,stats:c.stats});}
+ const before=db.prepare('SELECT * FROM knowledge_query_history ORDER BY id').all();
+ const route=queryHistoryRoutes(history),req={method:'GET',url:'/api/knowledge/query-history/export',headers:{host:'127.0.0.1:1','x-day18-ui':'knowledge'},socket:{remoteAddress:'127.0.0.1'}};let response;
+ await route(req,'/api/knowledge/query-history/export',(status,body)=>response={status,body});assert.equal(response.status,200);
+ const rows=response.body.split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(match=>match[1].replaceAll('""','"'))),header=rows.shift();
+ for(const c of cases){const row=rows.find(row=>row[header.indexOf('Question')]===c.name);assert(row);assert.deepEqual([row[header.indexOf('Input tokens')],row[header.indexOf('Output tokens')]],c.expected,c.name);}
+ assert.equal(header.length,14);assert.deepEqual(db.prepare('SELECT * FROM knowledge_query_history ORDER BY id').all(),before);db.close();
+});

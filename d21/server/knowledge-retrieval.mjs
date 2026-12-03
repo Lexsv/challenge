@@ -14,8 +14,7 @@ export class RetrievalService {
     Object.assign(this, { index, embeddingProvider, getStore });
     this.approvalEligibility = options.approvalEligibility ?? null;
   }
-  async retrieve(q, stats, options = {}) {
-    const remote = (invoke) => options.hybrid ? independentRequest("vector", invoke) : invoke();
+  scope(q,stats={},options={}) {
     const name = collections[q.strategy];
     const eligible = this.index
       .activeBatches()
@@ -48,6 +47,11 @@ export class RetrievalService {
     const chosen = new Set(ids);
     const batches = eligible.filter((b) => chosen.has(b.document_id));
     stats.indexRevision=batches.map(b=>({document_id:b.document_id,source_hash:b.source_hash??null,batch_id:b.batch_id,index_job:b.job??null})).sort((a,b)=>a.document_id.localeCompare(b.document_id));
+    return {name,ids,chosen,batches};
+  }
+  async retrieve(q, stats, options = {}) {
+    const remote = (invoke) => options.hybrid ? independentRequest("vector", invoke) : invoke();
+    const {name,ids,chosen,batches}=this.scope(q,stats,options);
     if (!batches.length) return [];
     const profile = selectModel(batches[0].model);
     if (
