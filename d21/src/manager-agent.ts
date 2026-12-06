@@ -164,6 +164,7 @@ export class ManagerAgent {
       prerequisiteCallIds?: readonly string[]; stateScope?:string;
       invoke: DurableInvocation;
     }) => Promise<ToolExecutionResult<unknown>>;
+    answerRequest?: (request: Parameters<ManagerLlmAdapter["complete"]>[0], invoke: ManagerLlmAdapter["complete"]) => Promise<ManagerLlmResponse>;
     userText: string;
     agentId?: string;
     maxIterations?: number;
@@ -436,7 +437,8 @@ export class ManagerAgent {
               ...(compacted || selectedTurns.length < turns.length ? {beforeInputTokens: full.tokens, afterInputTokens: sent.tokens} : {}) };
           }
           try {
-            const reply=await this.llm.complete({ messages: answerMessages(llmMessages), tools: executableTools, scopedToolNames:!!available,
+            const complete = input.answerRequest ? (request: Parameters<ManagerLlmAdapter["complete"]>[0]) => input.answerRequest!(request, args => this.llm.complete(args)) : (args: Parameters<ManagerLlmAdapter["complete"]>[0]) => this.llm.complete(args);
+            const reply=await complete({ messages: answerMessages(llmMessages), tools: executableTools, scopedToolNames:!!available,
               ...(personalizationSnapshot ? {personalizationSnapshot} : {}),
               onMeter: meter => onMeter({ ...meter, ...comparison }) });
             if (connectedLookup === "edit" && reply.toolCalls?.length)
@@ -469,6 +471,8 @@ export class ManagerAgent {
             memoryConfirmation = writeConfirmation(receipts, input.userText, personalizationSnapshot?.habits, input.receiptRequiredLiterals);
             response = available?.tools.some(t => t.kind === "mcp")
               ? await requestWithMemoryRecovery() : {text:memoryConfirmation};
+          } else if (input.sessionMemory?.clarificationReply) {
+            response={text:[input.sessionMemory.clarificationReply,...(input.receiptRequiredLiterals ?? [])].join(" ")};
           } else {
             response = memoryAmbiguous ? {text:memoryClarification} : await requestWithMemoryRecovery();
           }

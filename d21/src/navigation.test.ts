@@ -20,11 +20,11 @@ describe("initial navigation", () => {
   });
 });
 
-it("uses the explicitly selected custom provider rather than model name", async () => {
+it("uses the explicitly selected Console provider rather than model name", async () => {
   const { ProviderRegistry } = await import("./provider-registry");
   const custom = new ProviderRegistry([
     {
-      id: "custom",
+      id: "opencode-console",
       catalog: () => ["gpt-5.6-terra"],
       capabilities: () => ({
         structuredOutput: false,
@@ -38,7 +38,7 @@ it("uses the explicitly selected custom provider rather than model name", async 
   expect(
     initialLabTab(
       "dummy",
-      { provider: "custom", model: "gpt-5.6-terra", maxTokens: 100 },
+      { provider: "opencode-console", model: "gpt-5.6-terra", maxTokens: 100 },
       custom,
     ),
   ).toBe("settings");

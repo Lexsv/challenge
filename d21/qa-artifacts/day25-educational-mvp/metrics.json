@@ -1,0 +1,114 @@
+{
+  "ru-cache": {
+    "turns": 12,
+    "medianMs": 3760.5,
+    "minMs": 1694,
+    "maxMs": 8241,
+    "input": 38140,
+    "output": 3084,
+    "total": 41224,
+    "requests": 18,
+    "missingInputRequests": 0,
+    "missingOutputRequests": 0,
+    "estimatedUSD": 0.01248328,
+    "providerReportedCostRequests": 0,
+    "persistence": {
+      "events": true,
+      "memory": true,
+      "usage": true
+    }
+  },
+  "ru-auth": {
+    "turns": 12,
+    "medianMs": 4408.0,
+    "minMs": 1915,
+    "maxMs": 9291,
+    "input": 37714,
+    "output": 3133,
+    "total": 40847,
+    "requests": 18,
+    "missingInputRequests": 0,
+    "missingOutputRequests": 0,
+    "estimatedUSD": 0.012922050000000001,
+    "providerReportedCostRequests": 0,
+    "persistence": {
+      "events": true,
+      "memory": true,
+      "usage": true
+    }
+  },
+  "ru": {
+    "turns": 24,
+    "http200": 23,
+    "answerPass": 17,
+    "verifiedQuotes": 15,
+    "rejectedQuotes": 2,
+    "literalSupported": 15,
+    "claimSupportingQuotes": 15,
+    "contextual": 10,
+    "semanticReconstructionPass": 7,
+    "contextualAnswerPass": 7,
+    "originalHits": 5,
+    "actualHits": 8,
+    "oracleHits": 10,
+    "snapshotDiscrepancies": [],
+    "measuredSnapshots": 24,
+    "sessionTokenSumsMatch": true
+  },
+  "cache": {
+    "turns": 12,
+    "medianMs": 3826.0,
+    "minMs": 2039,
+    "maxMs": 18385,
+    "input": 37822,
+    "output": 5025,
+    "total": 42847,
+    "requests": 20,
+    "missingInputRequests": 0,
+    "missingOutputRequests": 0,
+    "estimatedUSD": 0.014872550000000002,
+    "providerReportedCostRequests": 0,
+    "persistence": {
+      "events": true,
+      "memory": true,
+      "usage": true
+    }
+  },
+  "retention": {
+    "turns": 12,
+    "medianMs": 4022.0,
+    "minMs": 1790,
+    "maxMs": 11083,
+    "input": 31937,
+    "output": 2840,
+    "total": 34777,
+    "requests": 20,
+    "missingInputRequests": 0,
+    "missingOutputRequests": 0,
+    "estimatedUSD": 0.010268379999999999,
+    "providerReportedCostRequests": 0,
+    "persistence": {
+      "events": true,
+      "memory": true,
+      "usage": true
+    }
+  },
+  "en": {
+    "turns": 24,
+    "http200": 22,
+    "answerPass": 18,
+    "verifiedQuotes": 19,
+    "rejectedQuotes": 0,
+    "literalSupported": 19,
+    "claimSupportingQuotes": 19,
+    "contextual": 10,
+    "semanticReconstructionPass": 10,
+    "contextualAnswerPass": 10,
+    "originalHits": 7,
+    "actualHits": 10,
+    "oracleHits": 10,
+    "snapshotDiscrepancies": [],
+    "measuredSnapshots": 24,
+    "sessionTokenSumsMatch": true
+  }
+}

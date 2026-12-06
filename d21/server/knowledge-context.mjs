@@ -1,6 +1,13 @@
 import { validateQuotations } from "./knowledge-citations.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 export const insufficient = "Insufficient knowledge base context.";
+const russian = (question) => /[а-яё]/iu.test(question ?? "");
+export function ragFallback(question, clarify = false) {
+  if (russian(question)) return clarify
+    ? "Пожалуйста, уточните, к чему относится ваш вопрос."
+    : "Недостаточно данных в базе знаний. Уточните вопрос или добавьте источник с необходимыми сведениями.";
+  return clarify ? "Please clarify what your question refers to." : insufficient;
+}
 export class ContextBuilder {
   async build(q, sources, adapter) {
     const instructions = q.enabled
@@ -22,7 +29,10 @@ export class ContextBuilder {
         })
       : q.question;
     const messages = [
-      { role: "system", content: instructions },
+      { role: "system", content: instructions +
+        " Use the supplied resolved question as the answer target: preserve its specific entity, requested attribute or parameter, and environment. Do not substitute an older topic or broaden a specific parameter into all settings. Dialogue and task memory supply context, not external evidence; a task's review scope does not change where a documented policy applies. Respond in " +
+        (russian(q.originalQuestion ?? q.question) ? "Russian" : "English") +
+        "; keep source quotations verbatim in their original language." },
       { role: "user", content },
     ];
     const { tokens, limit } = await adapter.context.assess(messages, []);
@@ -38,7 +48,10 @@ export class ContextBuilder {
       );
     return messages;
   }
-  validate(answer, sources) {
-    return validateQuotations(answer, sources);
+  validate(answer, sources, question) {
+    const result = validateQuotations(answer, sources);
+    // Localization does not change any citation decision or evidence metadata.
+    if (result.insufficient && russian(question)) result.answer = ragFallback(question);
+    return result;
   }
 }

@@ -20,7 +20,7 @@ import { openTemplates, saveTemplates, switchTemplateModel } from "./provider-te
 import { DEFAULT_ENDPOINTS, consoleBaseEndpoint, consoleConfiguredEndpoint } from "./provider-endpoints";
 import { consoleVerificationPlan } from "./opencode-console-verification";
 
-type BuiltinId = "openai" | "opencode-console" | "opencode-go" | "gemini";
+type BuiltinId = "openai" | "opencode-console" | "gemini";
 type RefreshError = { credential: SavedCredentialStatus; endpoint?: string; message: string };
 type CustomProvider = { id: string; name: string; endpoint: string; key: string; models: { id: string; parameters: ApiParameter[] }[] };
 const LEGACY_STORAGE = "expert-lab:d5:custom-providers";
@@ -211,7 +211,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     setProviders((current) => current.map((provider) => ids.includes(provider.id) ? { ...provider, key: '' } : provider));
     setCandidateCheck(undefined);
     setStatus('Not verified');
-    for (const id of ids) if (['openai', 'opencode-console', 'opencode-go', 'gemini'].includes(id)) onSaveBuiltin?.(id as BuiltinId, '', id === 'openai' ? model : savedModels[id] ?? '', false);
+    for (const id of ids) if (['openai', 'opencode-console', 'gemini'].includes(id)) onSaveBuiltin?.(id as BuiltinId, '', id === 'openai' ? model : savedModels[id] ?? '', false);
   };
   const remove = async () => {
     if (!draft || forgetting) return;
@@ -331,9 +331,9 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     {storageWarning && <Alert severity="warning">Custom provider settings could not be retained across reloads.</Alert>}
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(210px, 1fr) minmax(0, 3.4fr)" }, gap: 2, alignItems: "start" }}>
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="h6" component="h2">Connections ({builtins.length + providers.length})</Typography>
+        <Typography variant="h6" component="h2">Connections ({builtins.length})</Typography>
         <List aria-label="Providers" sx={{ my: 0.5 }}>
-          {[...builtins, ...providers].map((provider) => (
+          {builtins.map((provider) => (
             <ListItemButton key={provider.id} selected={selectedId === provider.id} onClick={() => { setSelectedId(provider.id); setView("models"); }} sx={{ borderRadius: 1.5, mb: 0.5 }}>
               <ListItemIcon sx={{ minWidth: 34 }}><StorageOutlined color="primary" fontSize="small" /></ListItemIcon>
               <ListItemText primary={provider.name} slotProps={{ secondary: { component: "span", sx: { display: "block", mt: 0.5 } } }} secondary={<CredentialIndicator plain provider={provider.name} showProvider={false} status={providerStatus(provider.id)} />} sx={{ overflowWrap: "anywhere" }} />
@@ -400,7 +400,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
         </Paper>}
       </Stack>
     </Box>
-    {draft && <ProviderConfigurationDialog key={draft.id} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && !refreshing.has(draft.id as SavedProvider) ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console" || draft.id === "opencode-go") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
+    {draft && <ProviderConfigurationDialog key={draft.id} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && !refreshing.has(draft.id as SavedProvider) ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
     <Dialog open={confirmEndpoint} onClose={() => setConfirmEndpoint(false)}><DialogTitle>Confirm custom endpoint</DialogTitle><DialogContent><Typography>Requests for {draft?.name} will send its API credential to {draft?.endpoint}. Confirm only if you trust this destination.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmEndpoint(false)}>Cancel</Button><Button onClick={() => save(true)}>Confirm endpoint</Button></DialogActions></Dialog>
     <Dialog open={confirmDelete} onClose={() => { if (!forgetting) setConfirmDelete(false); }}><DialogTitle>Forget key?</DialogTitle><DialogContent><Typography>This clears the saved key and temporary credential. Provider settings and all conversation history are preserved.</Typography>{forgetError && <Alert severity="error">{forgetError}</Alert>}</DialogContent><DialogActions><Button disabled={forgetting} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button disabled={forgetting} color="error" onClick={() => void remove()}>Forget key</Button></DialogActions></Dialog>
     <Dialog open={confirmForgetAll} onClose={() => setConfirmForgetAll(false)}><DialogTitle>Forget all keys?</DialogTitle><DialogContent><Typography>Clear all saved provider keys and temporary credentials? Provider settings, sessions, messages, and Timeline entries will be preserved.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmForgetAll(false)}>Cancel</Button><Button color="error" onClick={() => void forgetAll()}>Forget all keys</Button></DialogActions></Dialog>

@@ -1,3 +1,4 @@
+import { isActiveProvider } from "../src/active-providers.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { isDeepStrictEqual } from "node:util";
 import { executionError } from "../src/execution-policy.ts";
@@ -199,7 +200,7 @@ function createSchemaValidator(output = false) {
   return function prepareSchema(schema, now, provider, { normalizeNullableInput = false } = {}) {
     let diagnostic = "Unsupported provider or root schema.";
     try {
-      if (!output && !["openai", "opencode-console", "opencode-go"].includes(provider)) incompatible("", "Unsupported provider profile.");
+      if (!output && !isActiveProvider(provider)) incompatible("", "Unsupported provider profile.");
       if (schema?.type !== "object") incompatible("/type", "The root schema must declare type object.");
       diagnostic = "Schema exceeds the admitted JSON structure or dialect.";
       const json = jsonTree(schema);

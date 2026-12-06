@@ -1,0 +1,10 @@
+{
+  "openai": {
+    "label": "OpenAI",
+    "endpoint": "https://api.openai.com/v1/responses"
+  },
+  "opencode-console": {
+    "label": "OpenCode Console",
+    "endpoint": "https://opencode.ai/inference/openai/v1/chat/completions"
+  }
+}

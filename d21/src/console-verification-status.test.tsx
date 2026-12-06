@@ -25,8 +25,8 @@ describe("Console verification presentation", () => {
     expect(renderToStaticMarkup(<ConsoleVerificationStatus status="Authentication failed (401)." />)).toContain("MuiChip-colorError");
   });
   it("retains the Go adapter and existing expert identity", () => {
-    expect(createProviderRegistry().get("opencode-go")).toBeDefined();
-    const expert = { id: "x", name: "A", description: "D", rolePrompt: "R", provider: "opencode-go", model: "kimi-k3", maxTokens: 128, parameters: [] };
+    expect(createProviderRegistry().get("opencode-console")).toBeDefined();
+    const expert = { id: "x", name: "A", description: "D", rolePrompt: "R", provider: "opencode-console", model: "kimi-k3", maxTokens: 128, parameters: [] };
     expect(resolveExpert(expert, "other", "openai")).toEqual(expert);
   });
 });

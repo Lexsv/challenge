@@ -1,7 +1,7 @@
 type Schedule = {kind:'once'; at:number} | {kind:'interval'; startAt:number; everyMs:number};
 type ToolPermission = {connectionId:string; toolId:string};
 type TaskDefinition = {
-  name?:string; instructions:string; provider:'openai'|'opencode-console'|'opencode-go';
+  name?:string; instructions:string; provider:'openai'|'opencode-console';
   model:string; schedule:Schedule; timezone:string; enabled:boolean; permissions?:ToolPermission[];
 };
 type SavedTask = Omit<TaskDefinition,'permissions'> & {
@@ -49,6 +49,6 @@ export function createSessionServer(databasePath?: string, options?: {
     executeOccurrence(id:string):Promise<Occurrence>;
   };
   executeWeek4Turn(sessionId:string, command:{
-    turnId:string; provider:'openai'|'opencode-console'|'opencode-go'; model:string; question:string;
+    turnId:string; provider:'openai'|'opencode-console'; model:string; question:string;
   }):Promise<{status:'completed'; redacted:boolean; maintenanceFailed?:boolean; instructionOutcome?:import('../src/week3-session-api').InstructionTurnOutcome}>;
 };

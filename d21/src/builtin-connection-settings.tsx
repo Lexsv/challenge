@@ -3,7 +3,7 @@ import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/mate
 import { CatalogModelField } from "./model-field";
 import type { ProviderRegistry } from "./provider-registry";
 
-export type OpenCodeConnection = "opencode-console" | "opencode-go";
+export type OpenCodeConnection = "opencode-console";
 export type OpenCodeKeys = Record<OpenCodeConnection, string>;
 
 export function verificationError(error: string | undefined, key: string): string {
@@ -37,10 +37,10 @@ export function BuiltinConnectionSettings({ registry, keys, setKey, onDiscovery 
   onDiscovery?: () => void;
 }) {
   const [connection, setConnection] = useState<OpenCodeConnection>("opencode-console");
-  const [models, setModels] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "", "opencode-go": "" });
-  const [statuses, setStatuses] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "Not verified", "opencode-go": "Not verified" });
-  const [discovery, setDiscovery] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "Capabilities not discovered", "opencode-go": "Capabilities not discovered" });
-  const version = useRef<Record<OpenCodeConnection, number>>({ "opencode-console": 0, "opencode-go": 0 });
+  const [models, setModels] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "" });
+  const [statuses, setStatuses] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "Not verified" });
+  const [discovery, setDiscovery] = useState<Record<OpenCodeConnection, string>>({ "opencode-console": "Capabilities not discovered" });
+  const version = useRef<Record<OpenCodeConnection, number>>({ "opencode-console": 0 });
   const invalidate = (id: OpenCodeConnection) => {
     version.current[id]++;
     setStatuses((current) => ({ ...current, [id]: "Not verified" }));

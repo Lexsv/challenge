@@ -70,7 +70,7 @@ history performs no LLM, embedding or vector-search request.
 
 The completed owner-reviewed Query Analysis OFF/ON comparison contains 10
 answerable questions and 5 traps per configuration. Results are summarized in the
-[project README](../../README.md#day-24--verified-citations-and-optional-query-analysis).
+[project README](../technical-reference.md#day-24--verified-citations-and-optional-query-analysis).
 All 30 experimental History records are preserved. The synthetic corpus in
 [evaluation.json](evaluation.json) remains a development fixture, not a raw result
 archive. Answer correctness and evidence relevance require semantic assessment

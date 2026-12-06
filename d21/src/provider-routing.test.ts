@@ -22,13 +22,13 @@ describe("provider-aware execution", () => {
       .mockResolvedValueOnce(ok);
     const team = [
       expert("legacy"),
-      { ...expert("go", "opencode-go"), model: "go-model" },
+      { ...expert("go", "opencode-console"), model: "go-model" },
     ];
     const registry = createProviderRegistry(openai);
     const providers = new ProviderRegistry([
       registry.get("openai")!,
       {
-        id: "opencode-go",
+        id: "opencode-console",
         catalog: () => ["go-model"],
         capabilities: () => ({
           structuredOutput: true,
@@ -55,7 +55,7 @@ describe("provider-aware execution", () => {
     await engine.execute(run, credentials, 1);
     expect(run.snapshot.experts.map((e) => e.provider)).toEqual([
       "openai",
-      "opencode-go",
+      "opencode-console",
     ]);
     expect(openai).toHaveBeenCalledTimes(1);
     expect(openai.mock.calls[0][0]).toBe("openai-dummy");
@@ -95,7 +95,7 @@ it("rejects missing provider and cross-provider model inheritance before dispatc
     createRun(
       "q",
       "",
-      [{ ...expert("one"), provider: "opencode-go", model: "" }],
+      [{ ...expert("one"), provider: "opencode-console", model: "" }],
       "gpt-5.6-terra",
       "openai",
       registry,

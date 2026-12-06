@@ -534,13 +534,13 @@ export function createWeek4Execution(db, options = {}) {
       };
     },
     transport(base) {
-      return (provider, body) => {
+      return (provider, body, isCurrent, signal, guard, diagnostics) => {
         const ctx = local.getStore();
         return ctx
           ? service.transport(ctx, provider, body, (signal) =>
-              base(provider, body, () => !signal.aborted, signal),
+              base(provider, body, () => !signal.aborted && (!isCurrent || isCurrent()), signal, guard, diagnostics),
             )
-          : base(provider, body);
+          : base(provider, body, isCurrent, signal, guard, diagnostics);
       };
     },
   };

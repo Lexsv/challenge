@@ -1,3 +1,6 @@
+import { discloseDiagnostics } from "./invariant-disclosure.mjs";
+import { persistFailedUsage } from "./turn-usage.mjs";
+import { validateChatRag } from "./conversational-rag.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { executeChatTurn, InvariantError } from "./invariant-turn.mjs";
 import { policyIssue } from "./invariant-validator.mjs";
@@ -8,15 +11,16 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function validate(body, scope, providerAvailable) {
   if (!body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).some(k => !["model", "provider", "question", "turnId", ...(scope.week3 ? ["execute"] : [])].includes(k)) ||
+      Object.keys(body).some(k => !["model", "provider", "question", "turnId", ...(scope.week3 ? ["execute", "rag"] : [])].includes(k)) ||
       (body.execute !== undefined && body.execute !== true) ||
       (body.turnId !== undefined && (typeof body.turnId !== "string" || !uuid.test(body.turnId))) ||
       !providerAvailable(body.provider) ||
       typeof body.model !== "string" || !body.model.trim() || body.model.length > 200 ||
       typeof body.question !== "string" || !body.question.trim() || body.question.length > 32000)
     throw new InvariantError(400, "Invalid chat request.");
+  try { validateChatRag(body.rag); } catch { throw new InvariantError(400,"Invalid conversational RAG settings or document selection."); }
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([scope.id, body.provider, body.model, body.question])).digest("hex");
+    .update(JSON.stringify([scope.id, body.provider, body.model, body.question, ...(body.rag===undefined?[]:[body.rag])])).digest("hex");
   return {...body, turnId: body.turnId ?? randomUUID(), fingerprint};
 }
 
@@ -28,6 +32,7 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
 
   async function submit(s, body, {week4 = false, interactive = false, issueLease, trace} = {}) {
     const input = validate(body, s, options.providerAvailable);
+    if (input.rag && !week4) throw new InvariantError(400, "Conversational RAG requires the durable chat pipeline.");
     if (trace) Object.assign(trace, {turnId: input.turnId, stage: "session_initialization"});
     if (options.scheduledTasks?.reserved(input.turnId))
       throw new InvariantError(403, "Turn ID belongs to a scheduled occurrence.");
@@ -38,7 +43,13 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
       if (prior.fingerprint !== input.fingerprint) throw new InvariantError(409, "Turn identifier already used.");
       if (prior.action === "blocked")
         throw new InvariantError(422, "Request blocked", rules.find(r => r.id === prior.invariant_id));
-      return {status: "completed", redacted: receipt ? !!receipt.redacted : true};
+      // The outcome is committed with the original run, not recomputed from
+      // today's memory. Older receipts retain their original response contract.
+      const run = db.prepare("SELECT json_extract(payload,'$.memoryOutcome') AS outcome FROM " +
+        (s.week3 ? "week3_history_events" : "history_events") +
+        " WHERE sessionId=? AND type='run' AND json_extract(payload,'$.id')=? ORDER BY sequence DESC LIMIT 1").get(s.id,input.turnId);
+      const memoryOutcome = ["committed","needs_clarification","unchanged"].includes(run?.outcome) ? run.outcome : undefined;
+      return {status: "completed", ...(memoryOutcome && {memoryOutcome}), redacted: receipt ? !!receipt.redacted : true};
     }
     const issue = policyIssue(rules);
     if (issue) throw new InvariantError(409, issue);
@@ -53,6 +64,8 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
       if (week4) {
         durable = foundation.begin(s.id, input, interactive);
         durable.ctx.turnDiagnostics = {};
+        durable.ctx.usageMeters = new Map();
+        durable.ctx.discloseDiagnostics = value => discloseDiagnostics(value, rules);
         durable.ctx.privatePayloads = rules.length > 0;
       }
       // Protected turns never enter the separate profile-instruction workflow.
@@ -82,8 +95,11 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
         const ctx = durable.ctx;
         const answer = ctx.failure?.code === "refusal" ? "refused" : ctx.controller.signal.aborted ? "cancelled" : "failed";
         const failure = trace?.stage === "commit" ? "persistence" : "execution_error";
-        foundation.service.journal.transaction(() => foundation.service.finish(ctx, answer, failure));
-        if (trace && Object.keys(ctx.turnDiagnostics).length) trace.diagnostics = ctx.turnDiagnostics;
+        foundation.service.journal.transaction(() => {
+          persistFailedUsage(db, store, s, ctx.usageMeters, input.turnId, rules);
+          foundation.service.finish(ctx, answer, failure);
+        });
+        if (trace && Object.keys(ctx.turnDiagnostics).length) trace.diagnostics = discloseDiagnostics(ctx.turnDiagnostics, rules);
       }
       throw error;
     } finally {

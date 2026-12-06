@@ -105,15 +105,12 @@ it("uses OpenCode billed buckets and the provider receipt, including reasoning i
     providerReportedRequests: 1,
     subtotals: [{ currency: "USD", subtotal: 0.00412, requests: 1 }],
   });
-  expect(providerCost("opencode-go", { cost: 0 })).toMatchObject({
-    usd: 0,
-    estimated: false,
-  });
+  expect(providerCost("opencode-go", { cost: 0 })).toBeUndefined();
   expect(
     providerCost(consoleId, { cost: 0.1, opencode: { estimated: true } }),
   ).toMatchObject({ usd: 0.1, estimated: true });
   expect(
-    tokenPricing("opencode-go", model, DEFAULT_ENDPOINTS["opencode-go"]),
+    tokenPricing("opencode-go", model, "https://opencode.ai/inference/go/openai/v1/chat/completions"),
   ).toBeUndefined();
   expect(
     finishMeter(base, { usage }, "https://example.org").providerRequestCost,

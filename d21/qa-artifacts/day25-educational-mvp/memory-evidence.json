@@ -1,0 +1,4315 @@
+[
+  {
+    "id": "cache.01",
+    "write": true,
+    "changed": true,
+    "previous": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 1,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "committed",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Deploy SKU-AB_42 v2.4.0",
+                  "tags": [
+                    "SKU-AB_42",
+                    "v2.4.0"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember my goal is to deploy SKU-AB_42 v2.4.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Keep latency <30 ms and never cache authentication errors."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "cache.02",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 1,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 2,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.03",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 2,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 3,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.04",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 3,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 4,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.05",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 4,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 5,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.06",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 5,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 6,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "recall",
+            "quote": "the least recently used entry is removed when the cache overflows"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "cache.07",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 6,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.08",
+    "write": true,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "rejected",
+    "validation": [
+      {
+        "attempt": 0,
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "description",
+                    "value": "Deploy SKU-AB_42 v2.5.0",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "attempt": 1,
+        "reason": "Memory repair changed the proposed edits.",
+        "issue": {
+          "code": "repair_authority",
+          "path": "topic",
+          "message": "Memory repair changed the proposed edits.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "tag",
+                    "value": "v2.5.0",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "cache.09",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 8,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.10",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 8,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 9,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.11",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 9,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 10,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "cache.12",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 10,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 11,
+      "active": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "changes": [
+            {
+              "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+              "at": 1796580530263,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Keep latency <30 ms and never cache authentication errors."
+              ],
+              "evidence": "Keep latency <30 ms and never cache authentication errors.",
+              "evidenceStart": 48,
+              "targetEvidence": {
+                "text": "Remember my goal is to deploy SKU-AB_42 v2.4.0.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-dfe14b12-bc8f-4e63-b81f-4588f1920a3f",
+          "description": "Deploy SKU-AB_42 v2.4.0",
+          "tags": [
+            "SKU-AB_42",
+            "v2.4.0"
+          ],
+          "fields": {
+            "notes": [
+              "Keep latency <30 ms and never cache authentication errors."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.01",
+    "write": true,
+    "changed": false,
+    "previous": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "rejected",
+    "validation": [
+      {
+        "attempt": 0,
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [
+            {
+              "subject": "User",
+              "attribute": "recommendation constraint",
+              "value": "Never recommend retrying authentication failures.",
+              "evidence": "Never recommend retrying authentication failures.",
+              "status": "confirmed",
+              "correction": false
+            }
+          ],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Prepare an ERR-42 retention audit",
+                  "tags": [
+                    "ERR-42",
+                    "retention audit"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember our goal is to prepare an ERR-42 retention audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "attempt": 1,
+        "reason": "Memory repair changed the proposed edits.",
+        "issue": {
+          "code": "repair_authority",
+          "path": "topic",
+          "message": "Memory repair changed the proposed edits.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [
+            {
+              "subject": "User",
+              "attribute": "recommendation constraint",
+              "value": "Never recommend retrying authentication failures.",
+              "evidence": "Never recommend retrying authentication failures.",
+              "status": "confirmed",
+              "correction": false
+            }
+          ],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "prepare an ERR-42 retention audit",
+                  "tags": [
+                    "ERR-42",
+                    "retention audit"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember our goal is to prepare an ERR-42 retention audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "retention.02",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 1,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.03",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 1,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 2,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.04",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 2,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 3,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "recall",
+            "quote": "ERR-42 production logs must remain available for 30 days after closure."
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "retention.05",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 3,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 4,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.06",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 4,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 5,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.07",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 5,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 6,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.08",
+    "write": true,
+    "changed": true,
+    "previous": {
+      "revision": 6,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "memoryOutcome": "committed",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Audit covers production only, not staging.",
+                  "tags": [
+                    "audit",
+                    "production"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the audit covers production only, not staging."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "retention.09",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "state": {
+      "revision": 8,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.10",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 8,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "state": {
+      "revision": 9,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.11",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 9,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "state": {
+      "revision": 10,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "retention.12",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 10,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "state": {
+      "revision": 11,
+      "active": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "changes": []
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-e9b78ad6-d13e-4168-b6d0-8bb3206659c1",
+          "description": "Audit covers production only, not staging.",
+          "tags": [
+            "audit",
+            "production"
+          ],
+          "fields": {}
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.01",
+    "write": true,
+    "changed": true,
+    "previous": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 1,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "committed",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "проверить настройки кеша сервиса «Маяк»",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "моя цель — проверить настройки кеша сервиса «Маяк»"
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "только production, не testing",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Ограничение: только production, не testing."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-cache.02",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 1,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 2,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.03",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 2,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 3,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.04",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 3,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 4,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "recall",
+            "quote": "записи удаляются через 180 секунд после записи"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-cache.05",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 4,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 5,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.06",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 5,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 6,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": {
+        "intent": "read",
+        "question": "Какое значение вы хотите увеличить: CACHE_TTL_SECONDS (время хранения записей), CACHE_MAX_ENTRIES (максимальное число записей) или другое?",
+        "text": "А если увеличить это значение?",
+        "source": {
+          "id": "user-29640124-6264-494e-b895-c43a57a87cee",
+          "at": 1796580556402,
+          "order": 11
+        }
+      },
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "needs_clarification",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "clarify",
+            "intent": "read",
+            "question": "Какое значение вы хотите увеличить: CACHE_TTL_SECONDS (время хранения записей), CACHE_MAX_ENTRIES (максимальное число записей) или другое?"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-cache.07",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 6,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": {
+        "intent": "read",
+        "question": "Какое значение вы хотите увеличить: CACHE_TTL_SECONDS (время хранения записей), CACHE_MAX_ENTRIES (максимальное число записей) или другое?",
+        "text": "А если увеличить это значение?",
+        "source": {
+          "id": "user-29640124-6264-494e-b895-c43a57a87cee",
+          "at": 1796580556402,
+          "order": 11
+        }
+      },
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.08",
+    "write": true,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "rejected",
+    "validation": [
+      {
+        "attempt": 0,
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "value_mismatch",
+          "path": "topic.updates[0].edits[0].value",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "только testing, не production",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "attempt": 1,
+        "reason": "Memory repair changed the proposed edits.",
+        "issue": {
+          "code": "repair_authority",
+          "path": "topic",
+          "message": "Memory repair changed the proposed edits.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "проверка охватывает только testing, не production",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-cache.09",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 8,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.10",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 8,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 9,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.11",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 9,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 10,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-cache.12",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 10,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 11,
+      "active": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+              "at": 1796580528025,
+              "order": 1,
+              "field": "requirement",
+              "value": "только production, не testing",
+              "evidence": "только production, не testing",
+              "evidenceStart": 74,
+              "targetEvidence": {
+                "text": "моя цель — проверить настройки кеша сервиса «Маяк»",
+                "start": 9
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-64bc6c94-863a-4db0-8a8e-6d165bef201f",
+          "description": "проверить настройки кеша сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "requirement": "только production, не testing"
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.01",
+    "write": true,
+    "changed": true,
+    "previous": {
+      "revision": 0,
+      "active": null,
+      "pending": null,
+      "cards": [],
+      "facts": [],
+      "effective": []
+    },
+    "state": {
+      "revision": 1,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "committed",
+    "validation": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "проверить аутентификацию сервиса «Маяк»",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-auth.02",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 1,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 2,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.03",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 2,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 3,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.04",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 3,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 4,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.05",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 4,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 5,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.06",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 5,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 6,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.07",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 6,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 7,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.08",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 7,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 8,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.09",
+    "write": true,
+    "changed": true,
+    "previous": {
+      "revision": 8,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 9,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "committed",
+    "validation": [
+      {
+        "attempt": 0,
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        },
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+                  "mention": {
+                    "source": "current",
+                    "quote": "проверка охватывает только testing, не production"
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "проверка охватывает только testing, не production"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "ru-auth.10",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 9,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 10,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.11",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 10,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 11,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  },
+  {
+    "id": "ru-auth.12",
+    "write": false,
+    "changed": false,
+    "previous": {
+      "revision": 11,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "revision": 12,
+      "active": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+      "pending": null,
+      "cards": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "changes": [
+            {
+              "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+              "at": 1796580528767,
+              "order": 1,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401."
+              ],
+              "evidence": "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "evidenceStart": 61,
+              "targetEvidence": {
+                "text": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "start": 0
+              }
+            },
+            {
+              "id": "user-a218510b-1912-4c8d-a85b-f3baada562be",
+              "at": 1796580566383,
+              "order": 17,
+              "field": "notes",
+              "value": [
+                "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+                "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+              ],
+              "evidence": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+              "evidenceStart": 0,
+              "targetEvidence": {
+                "text": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+                "start": 0
+              }
+            }
+          ]
+        }
+      ],
+      "facts": [],
+      "effective": [
+        {
+          "id": "user-45f2f3cc-27f0-463e-92b0-81025a02f4d8",
+          "description": "проверить аутентификацию сервиса «Маяк»",
+          "tags": [],
+          "fields": {
+            "notes": [
+              "Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+              "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+            ]
+          }
+        }
+      ]
+    },
+    "memoryOutcome": "unchanged",
+    "validation": []
+  }
+]

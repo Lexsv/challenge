@@ -1,6 +1,6 @@
 import { parseModelFeatures, type ModelFeatures } from "./model-capabilities.ts";
 import { consoleTransportUrl } from "./opencode-console-transport.ts";
-// Supplied Console price snapshot. Prices do not establish account or Go eligibility.
+// Supplied Console price snapshot. Prices do not establish account eligibility.
 export type ModelTier = "Free" | "Paid" | "Premium" | "Unknown";
 export type Price = {
   input: number | null;
@@ -194,14 +194,14 @@ export function parseModels(value: unknown): DiscoveredModel[] {
 }
 export const MODEL_ENDPOINTS = {
   console: "https://opencode.ai/inference/v1/models",
-  go: "https://opencode.ai/inference/go/v1/models",
 } as const;
 export async function discoverModels(
   mode: keyof typeof MODEL_ENDPOINTS,
   fetcher: typeof fetch = fetch,
   endpoint: string = MODEL_ENDPOINTS[mode],
 ): Promise<DiscoveredModel[]> {
-  const response = await fetcher(mode === "console" ? consoleTransportUrl(endpoint) : endpoint, {
+  if (mode !== "console") throw new Error("Unsupported provider mode.");
+  const response = await fetcher(consoleTransportUrl(endpoint), {
     credentials: "omit",
     redirect: "error",
   });

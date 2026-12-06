@@ -13,7 +13,7 @@ it.each([false, true])(
           JSON.stringify({
             data: [
               {
-                id: "example-model",
+                id: "kimi-k3",
                 capabilities: {
                   structured_output: true,
                   top_p: false,
@@ -35,7 +35,7 @@ it.each([false, true])(
           )
         : new Response(
             JSON.stringify({
-              model: "example-model",
+              model: "kimi-k3",
               choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
             }),
             { status: 200 },
@@ -43,7 +43,7 @@ it.each([false, true])(
     });
     vi.stubGlobal("fetch", fetcher);
     const registry = createProviderRegistry();
-    const provider = registry.get("opencode-go")!;
+    const provider = registry.get("opencode-console")!;
     await provider.discover!();
     const params = [
       {
@@ -60,8 +60,8 @@ it.each([false, true])(
       name: "x",
       description: "d",
       rolePrompt: "role",
-      provider: "opencode-go",
-      model: "example-model",
+      provider: "opencode-console",
+      model: "kimi-k3",
       maxTokens: 100,
       parameters: params,
     };
@@ -78,14 +78,14 @@ it.each([false, true])(
     );
     const snapshot = JSON.stringify(run.snapshot);
     await new Engine(() => {}, registry).execute(run, (id) =>
-      id === "opencode-go" ? "dummy-opencode" : "",
+      id === "opencode-console" ? "dummy-opencode" : "",
     );
     expect(fetcher).toHaveBeenCalledTimes(2);
     const body = JSON.parse(fetcher.mock.calls[1][1].body);
     expect(body.experimental_option).toEqual({ value: 2 });
     expect(body.top_p).toBe(0.8);
     expect(body).not.toHaveProperty("temperature");
-    expect(body.model).toBe("example-model");
+    expect(body.model).toBe("kimi-k3");
     expect(body.max_completion_tokens).toBe(100);
     expect(JSON.stringify(run.snapshot)).toBe(snapshot);
     expect(run.results[0].attempts[0].status).toBe(

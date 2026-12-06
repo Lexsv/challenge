@@ -8,7 +8,7 @@ export function SnapshotJson({
   expanded = false,
 }: {
   title: string;
-  snapshot?: ProviderSnapshot | null;
+  snapshot?: unknown;
   expanded?: boolean;
 }) {
   const [notice, setNotice] = useState("");
@@ -34,7 +34,7 @@ export function SnapshotJson({
       {json ? (
         <>
           <Typography variant="caption">
-            {snapshot?.representation === "stream-collected"
+            {(snapshot as ProviderSnapshot | null)?.representation === "stream-collected"
               ? "Collected streaming response"
               : "Captured JSON body (authentication data redacted)"}
           </Typography>

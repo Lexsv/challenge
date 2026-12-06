@@ -36,7 +36,9 @@ export function DocumentPicker({
   change,
   disabled,
   retrievalMode = "vector",
+  label = "Searchable documents",
 }: {
+  label?: string;
   docs: DocumentRecord[];
   strategy: Strategy;
   batches: ChunkBatch[];
@@ -94,7 +96,7 @@ export function DocumentPicker({
         renderInput={(p) => (
           <TextField
             {...p}
-            label="Searchable documents"
+            label={label}
             placeholder="Search by filename"
           />
         )}

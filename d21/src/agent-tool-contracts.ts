@@ -14,6 +14,7 @@ export interface BaseMessage {
 }
 
 export interface TextMessage extends BaseMessage {
+  rag?: import("./knowledge-history-details").HistoryRecord;
   blocked?: true;
   type: "text";
   text: string;

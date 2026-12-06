@@ -1,3 +1,4 @@
+import { isActiveProvider } from "./active-providers.ts";
 import { type Attempt, type Expert, type Settings } from "./models";
 import type { ProviderRegistry } from './provider-registry';
 import { executeWithSavedProvider } from './saved-provider-execution';
@@ -100,7 +101,7 @@ export async function generateWithProvider(
   if (error) throw new Error(error);
   if (provider.capabilities(config.model)?.structuredOutput !== true)
     throw new Error("Structured output support is unknown or unsupported.");
-  if (useSavedKey && ['openai', 'opencode-console', 'opencode-go'].includes(id)) {
+  if (useSavedKey && isActiveProvider(id)) {
     return executeWithSavedProvider(id,config,architectInstructions(single),input,expertSchema);
   }
   const key = credential(id);

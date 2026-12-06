@@ -31,7 +31,7 @@ describe('server instruction detector configuration',()=>{
     expect((await detector.detect(input)).ok).toBe(true);
     expect(sent).toMatchObject({text:{format:{type:'json_schema',strict:true,schema:{required:['operations'],additionalProperties:false}}}});
   });
-  it.each(['opencode-console','opencode-go'] as const)('uses the %s chat output limit for a configured model with known server limits',async providerId=>{
+  it.each(['opencode-console'] as const)('uses the %s chat output limit for a configured model with known server limits',async providerId=>{
     const reg=registry(),provider=reg.get(providerId)!;
     provider.limits=()=>({contextWindow:32000,maxOutputTokens:4096});
     const transport=vi.fn(async()=>({status:200,body:{choices:[{message:{content:JSON.stringify({operations:[]})}}],usage:{prompt_tokens:10,completion_tokens:2,total_tokens:12}}}));

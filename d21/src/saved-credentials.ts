@@ -1,4 +1,5 @@
-export type SavedProvider = 'openai' | 'opencode-console' | 'opencode-go';
+import { activeProviderIds, type ActiveProviderId } from "./active-providers.ts";
+export type SavedProvider = ActiveProviderId;
 export type SavedCredentialStatus = {
   saved: boolean;
   presencePending?: boolean;
@@ -6,7 +7,7 @@ export type SavedCredentialStatus = {
   reason?: string;
   removalFailed?: boolean;
 };
-export const savedProviders: SavedProvider[] = ['openai', 'opencode-console', 'opencode-go'];
+export const savedProviders: readonly SavedProvider[] = activeProviderIds;
 export async function revealSavedKey(provider: SavedProvider, signal: AbortSignal): Promise<string> {
   const response = await fetch(`/api/credentials/${provider}/reveal`, {
     method: 'POST', headers: { 'X-Day18-UI': 'reveal-provider-key' },

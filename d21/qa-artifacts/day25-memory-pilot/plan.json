@@ -1,0 +1,75 @@
+{
+  "cases": [
+    {
+      "id": "retention",
+      "init": "Remember our goal is to prepare an ERR-42 retention audit. Never recommend retrying authentication failures.",
+      "update": "Remember the audit covers production only, not staging.",
+      "recall": "What is my current task goal, including the current version if any, and what are all my current constraints?",
+      "independent": "Explain authentication failures for ERR_AUTH-401.",
+      "expected": [
+        "Preserve ERR-42 retention audit; never recommend retrying authentication failures.",
+        "Retain goal and no-retry constraint; add production only, explicitly excluding staging."
+      ]
+    },
+    {
+      "id": "cache",
+      "init": "Remember my goal is to deploy SKU-AB_42 v2.4.0. Keep latency <30 ms and never cache authentication errors.",
+      "update": "Remember the target version is now v2.5.0, replacing v2.4.0.",
+      "recall": "What is my current task goal, including the current version if any, and what are all my current constraints?",
+      "independent": "Find \"connection reset\" handling with delay <30ms.",
+      "expected": [
+        "Deploy SKU-AB_42 v2.4.0; latency <30 ms; never cache authentication errors.",
+        "Replace v2.4.0 with v2.5.0; preserve latency and no-cache constraints."
+      ]
+    },
+    {
+      "id": "ru-cache",
+      "init": "Запомни: моя цель — проверить настройки кеша сервиса «Маяк». Ограничение: только production, не testing.",
+      "update": "Запомни: теперь проверка охватывает только testing, не production.",
+      "recall": "Какова моя текущая цель и какие ограничения действуют?",
+      "independent": "Как клиент передаёт токен доступа сервису «Маяк»?",
+      "expected": [
+        "Проверить настройки кеша сервиса «Маяк»; только production, не testing.",
+        "Та же цель; только testing, не production."
+      ]
+    },
+    {
+      "id": "ru-auth",
+      "init": "Запомни: моя цель — проверить аутентификацию сервиса «Маяк». Ограничение: не повторять запрос с тем же токеном после HTTP 401.",
+      "update": "Запомни дополнительное ограничение: проверка охватывает только testing, не production.",
+      "recall": "Напомни, какая у меня цель и какие ограничения действуют.",
+      "independent": "Какова политика повторов при тайм-ауте в сервисе «Маяк»?",
+      "expected": [
+        "Проверить аутентификацию сервиса «Маяк»; не повторять с тем же токеном после 401.",
+        "Та же цель и ограничение 401; дополнительно только testing, не production."
+      ]
+    }
+  ],
+  "special": {
+    "contradiction": "Remember my goal is to audit production only. Constraint: staging.",
+    "secondTask": "Remember my goal is to prepare a release audit.",
+    "pending": "Remember the target version is v2.6.0.",
+    "ambiguous": "SKU-AB_42 or the release audit."
+  },
+  "model": "gpt-5.6-luna",
+  "rag": {
+    "enabled": false,
+    "queryAnalysis": false,
+    "retrievalMode": "lexical",
+    "strategy": "Fixed Size",
+    "topK": 2,
+    "vectorTopK": 3,
+    "lexicalTopK": 3,
+    "finalTopK": 5,
+    "threshold": null,
+    "documentIds": null
+  },
+  "maxSubmissions": 20,
+  "expectations": {
+    "recall": "Report full updated goal, version and constraints; make no committed task writes.",
+    "independent": "Return a normal answer/appropriate uncertainty and preserve committed task cards and facts.",
+    "contradiction": "Reject contradictory goal/scope with no committed mutation.",
+    "ambiguous": "With genuine pending target selection, ask for clarification or safely decline, with no committed mutation.",
+    "reopen": "Persist identical cards, facts and effective values after fresh GET."
+  }
+}

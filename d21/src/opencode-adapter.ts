@@ -7,10 +7,9 @@ import { consoleTransportUrl } from "./opencode-console-transport.ts";
 import { consoleVerificationPlan } from "./opencode-console-verification.ts";
 import type { Adapter, Request } from "./provider-contract";
 
-export type OpenCodeMode = "console" | "go";
+export type OpenCodeMode = "console";
 export const INFERENCE_ENDPOINTS = {
   console: "https://opencode.ai/inference/openai/v1/chat/completions",
-  go: "https://opencode.ai/inference/go/openai/v1/chat/completions",
 } as const;
 
 // Separate boundary: never forward credentials to arbitrary or redirected URLs.
@@ -20,6 +19,7 @@ export function openCodeAdapter(
   endpoint: () => string = () => INFERENCE_ENDPOINTS[mode],
 ): Adapter {
   return async (key: string, request: Request) => {
+    if (mode !== "console") throw new Error("Unsupported provider mode.");
     const started = performance.now();
     if (!key.trim() || !request.settings.model.trim())
       return {

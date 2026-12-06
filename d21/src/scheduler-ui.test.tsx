@@ -116,7 +116,7 @@ describe("standalone scheduler configuration", () => {
   it("enumerates executable adapters and their model catalogs from the supplied registry", () => {
     const registry = new ProviderRegistry();
     registry.register({
-      id: "fixture",
+      id: "opencode-console",
       label: "Fixture",
       catalog: () => ["observations"],
       allowUndiscoveredSelection: true,
@@ -126,8 +126,8 @@ describe("standalone scheduler configuration", () => {
         throw Error("unused");
       },
     });
-    expect(registry.executionOptions()).toEqual([{ id: "fixture", label: "Fixture" }]);
-    expect(registry.modelOptionsFor("fixture")).toEqual(["observations"]);
+    expect(registry.executionOptions()).toEqual([{ id: "opencode-console", label: "Fixture" }]);
+    expect(registry.modelOptionsFor("opencode-console")).toEqual(["observations"]);
   });
 });
 
@@ -231,7 +231,7 @@ it.each([
 });
 
 describe("Scheduler execution history", () => {
-  const task = { id: "fixture", timezone: "America/Toronto", metrics: { active: 0 } };
+  const task = { id: "opencode-console", timezone: "America/Toronto", metrics: { active: 0 } };
 
   it("renders five centered summary columns and keeps the response and diagnostics collapsed", () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({

@@ -67,9 +67,7 @@ function pricingRow(id: string, provider: string, registry: ProviderRegistry) {
         ]
       : catalogRate
         ? pricingSourceLabels["opencode-catalog"]
-        : provider === "opencode-go"
-          ? "Subscription · see provider charge"
-          : undefined;
+        : undefined;
   return {
     id,
     source: embedding ? "OpenAI model page" : source,

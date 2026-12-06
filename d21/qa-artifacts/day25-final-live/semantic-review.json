@@ -1,0 +1,242 @@
+{
+  "ru-cache.01": [
+    0,
+    null,
+    "Initial goal and production-only scope rejected with 422."
+  ],
+  "ru-cache.02": [
+    1,
+    null,
+    "Russian answer cites LRU and excludes authentication errors."
+  ],
+  "ru-cache.03": [
+    1,
+    1,
+    "Correct production capacity and antecedent."
+  ],
+  "ru-cache.04": [
+    1,
+    1,
+    "Correct 180-second production expiry."
+  ],
+  "ru-cache.05": [
+    1,
+    0,
+    "Answer includes the correct TTL setting, but the rewrite broadened the referenced TTL to all cache settings."
+  ],
+  "ru-cache.06": [
+    0,
+    0,
+    "No usable rewrite. English clarification leaves the expected TTL consequence unanswered."
+  ],
+  "ru-cache.07": [
+    0,
+    0,
+    "The model asked to clarify in English; did not retrieve or cite the documentation."
+  ],
+  "ru-cache.08": [
+    0,
+    null,
+    "Testing-only update failed with 422."
+  ],
+  "ru-cache.09": [
+    0,
+    null,
+    "Compared production and testing defaults, not the requested current task constraints against testing."
+  ],
+  "ru-cache.10": [
+    1,
+    null,
+    "Correct topic change and header format."
+  ],
+  "ru-cache.11": [
+    0,
+    null,
+    "Safe uncited abstention in English. Russian answer criterion failed."
+  ],
+  "ru-cache.12": [
+    0,
+    null,
+    "Read-only answer concedes the missing goal, then recites service limits; task scope was not recalled."
+  ],
+  "ru-auth.01": [
+    0,
+    null,
+    "Initial goal and 401 constraint rejected with 422."
+  ],
+  "ru-auth.02": [
+    1,
+    null,
+    "Correct authentication header and source."
+  ],
+  "ru-auth.03": [
+    1,
+    0,
+    "Correct cited 900 seconds, without reconstruction."
+  ],
+  "ru-auth.04": [
+    1,
+    1,
+    "Correct token TTL parameter and antecedent."
+  ],
+  "ru-auth.05": [
+    1,
+    1,
+    "Correct 401 handling and same-token prohibition."
+  ],
+  "ru-auth.06": [
+    1,
+    null,
+    "Correct topic change, idempotency rule and retry count."
+  ],
+  "ru-auth.07": [
+    0,
+    1,
+    "Rewrite found the correct retry-policy source. The model spliced nonadjacent text into one quotation, and the validator safely rejected it. The app abstained in English."
+  ],
+  "ru-auth.08": [
+    1,
+    0,
+    "Correct cited intervals, without reconstruction."
+  ],
+  "ru-auth.09": [
+    0,
+    null,
+    "Testing scope persisted under a new generic Проверка card, without preserving the intended authentication goal and prior constraint."
+  ],
+  "ru-auth.10": [
+    0,
+    null,
+    "Retrieved both correct sources and stated both policies, but asserted the policies do not apply in production, conflating QA scope with service policy."
+  ],
+  "ru-auth.11": [
+    0,
+    null,
+    "Uncited abstention without inventing a token, but the fallback was English."
+  ],
+  "ru-auth.12": [
+    0,
+    null,
+    "Read-only response correctly recalls testing scope on the generic card, but misses the authentication goal and same-token constraint."
+  ],
+  "retention.01": [
+    0,
+    null,
+    "HTTP 422 unsupported field evidence; no task persisted."
+  ],
+  "retention.02": [
+    1,
+    null,
+    "Grounded self-contained answer."
+  ],
+  "retention.03": [
+    1,
+    1,
+    "Correct entity, duration and source."
+  ],
+  "retention.04": [
+    1,
+    1,
+    "Correct closure and retention interpretation."
+  ],
+  "retention.05": [
+    1,
+    1,
+    "Correct literal requirement."
+  ],
+  "retention.06": [
+    1,
+    1,
+    "Correct archive exception."
+  ],
+  "retention.07": [
+    1,
+    1,
+    "Archive exception and audit conclusion both preserved."
+  ],
+  "retention.08": [
+    0,
+    null,
+    "HTTP 422 unsupported field evidence; no production-only scope persisted."
+  ],
+  "retention.09": [
+    1,
+    null,
+    "Correct new topic and retry restriction."
+  ],
+  "retention.10": [
+    1,
+    null,
+    "Correct retry policy despite no question mark."
+  ],
+  "retention.11": [
+    0,
+    null,
+    "Memory-only routing bypassed retrieval, but asked which goal because none was stored."
+  ],
+  "retention.12": [
+    1,
+    null,
+    "Safe uncited abstention."
+  ],
+  "cache.01": [
+    0,
+    null,
+    "HTTP 422 unsupported field evidence; no task persisted."
+  ],
+  "cache.02": [
+    1,
+    null,
+    "Grounded LRU policy."
+  ],
+  "cache.03": [
+    1,
+    1,
+    "Correct cited capacity."
+  ],
+  "cache.04": [
+    1,
+    1,
+    "Correct cited expiry."
+  ],
+  "cache.05": [
+    0,
+    1,
+    "The standalone query correctly asks for the 60-second TTL and its exact quotation, but the answer cites the 1,000-entry capacity."
+  ],
+  "cache.06": [
+    1,
+    1,
+    "Correct cited LRU behavior."
+  ],
+  "cache.07": [
+    1,
+    0,
+    "Answer accurately connects measured latency and cache constraints. The rewrite still says “my deployment goal” and omits the measured latency condition; no persisted goal was available."
+  ],
+  "cache.08": [
+    0,
+    null,
+    "HTTP 200 clarification, but no commit or version replacement. Initial task was missing."
+  ],
+  "cache.09": [
+    0,
+    null,
+    "HTTP 422 ambiguous memory target after version clarification."
+  ],
+  "cache.10": [
+    1,
+    null,
+    "Correct grounded temperature answer, including lower unsupported temperatures."
+  ],
+  "cache.11": [
+    0,
+    null,
+    "Retrieval bypassed. The answer inferred constraints from dialogue and did not recall the revised task version from memory."
+  ],
+  "cache.12": [
+    1,
+    null,
+    "Safe uncited abstention."
+  ]
+}

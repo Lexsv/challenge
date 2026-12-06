@@ -1,4 +1,4 @@
-import { type MemoryProposal } from "./memory-proposal.ts";
+import { MemoryValidationError, type MemoryProposal } from "./memory-proposal.ts";
 import {
   canonicalDay,
   explicitDate,
@@ -8,6 +8,7 @@ import {
 } from "./topic-evidence.ts";
 import {
   clarificationSelects,
+  identifiesTopic,
   topicWords,
   versions,
   type Catalog,
@@ -27,17 +28,204 @@ const ambiguous = () => {
 const unsupported = () => {
   throw Error("Unsupported field evidence.");
 };
-const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 const wrap = (s: string) => " " + words(s).join(" ") + " ";
 const scalarLabels: Record<string, string[]> = {
   status: ["статус", "состояние"],
-  requirement: ["требование", "условие"],
+  requirement: ["требование", "условие", "ограничение", "constraint"],
+  goal: ["цель"],
+  version: ["версия", "версию", "версии"],
   approach: ["подход", "способ", "решение"],
+  scope: ["covers", "cover", "excludes", "exclude", "область", "охватывает", "constraint", "ограничение"],
 };
 function fieldLabel(field: string, clause: string) {
   return [field, ...(scalarLabels[field.toLowerCase()] ?? [])].some((label) =>
     wrap(clause).includes(wrap(label)),
   );
+}
+const restrictionPolarity =
+  /\b(?:no|not|never|neither|nor|cannot|without|except|excluding|exclude[sd]?|but|false)\b|\b\p{L}+n['’]t\b|(?:^|\s)(?:не|нет|кроме|без)(?=\s|$)/iu;
+const restrictionStatement = (clause: string) =>
+  clean(clause).replace(/^(?:remember|запомни)(?:\s*:\s*|\s+)/iu, "");
+// Short scalar evidence is safe only when the omitted declaration head is
+// affirmative. Negation/exclusion in the head or operator requires the complete
+// statement; trailing restrictions remain part of the value, never substrings.
+function restrictionValue(field: string, clause: string) {
+  const labels = [field, ...(scalarLabels[field.toLowerCase()] ?? [])]
+    .map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const declaration = clean(clause);
+  const match = declaration.match(new RegExp(
+    "(?:^|\\s)(?:" + labels.join("|") + ")(?:\\s+(?:is|are))?\\s*:?\\s+(.+)$", "iu",
+  ));
+  if (!match || restrictionPolarity.test(declaration.slice(0, declaration.length - match[1].length)))
+    return undefined;
+  return match[1];
+}
+
+const restrictionField = (field: string) => /^(?:scope|requirement|[a-z_]+_requirement)$/iu.test(field);
+const sourceClauses = (text: string) => [...text.matchAll(/(?:[^.;!?\n]|\.(?=\S))+[.;!?]?/gu)];
+const restrictionForms = (field: string, clause: string) =>
+  [clean(clause),restrictionStatement(clause),restrictionValue(field,clause)].filter((v):v is string=>v!==undefined);
+
+// Compatibility for the existing wire schema: derive equivalent restriction
+// spans before validation. Do not normalize arbitrary substrings or qualifiers.
+function groundedRestrictions(
+  topic: Extract<MemoryProposal["topic"],{kind:"write"}>, catalog: Catalog, message: string,
+) {
+  const result=structuredClone(topic), original=catalog.pending?.text ?? message;
+  const clauses=sourceClauses(original);
+  for (const [u,update] of result.updates.entries()) {
+    const grouped=new Map<RegExpMatchArray,number[]>();
+    for (const [i,edit] of update.edits.entries()) {
+      if (edit.kind !== "set" || !restrictionField(edit.field)) continue;
+      const span=locateEvidence(edit.evidence.quote,original);
+      const clause=clauses.find(c=>c.index!<=span.start && span.start+span.text.length<=c.index!+c[0].length);
+      if (!clause) throw new MemoryValidationError({code:"source_span",path:`topic.updates[${u}].edits[${i}].evidence`,message:"Unsupported field evidence.",repairable:true});
+      grouped.set(clause,[...(grouped.get(clause) ?? []),i]);
+    }
+    const remove=new Set<number>();
+    for (const [clause,indices] of grouped) {
+      const edits=indices.map(i=>update.edits[i]).filter(e=>e.kind==="set");
+      if (edits.length>1 && edits.every(e=>e.field!=="scope")) {
+        const target=update.target;
+        const existing=target.kind==="existing" ? catalog.cards.find(card=>card.id===target.card) : undefined;
+        // Canonicalizing a new compound group must not strand established field
+        // histories or overwrite a different committed requirement.
+        if (existing?.changes.some(change=>change.field==="requirement" || edits.some(edit=>edit.field===change.field)))
+          throw new MemoryValidationError({code:"target",path:`topic.updates[${u}].edits`,message:"Compound restriction must reuse its existing field.",repairable:true});
+        const spans=edits.map(e=>locateEvidence(e.evidence.quote,original)).sort((a,b)=>a.start-b.start);
+        let end=clause.index!;
+        const connector=(text:string)=>/^(?:\s|[,.!;]|\b(?:and|or)\b|(?:^|\s)(?:и|или)(?=\s|$))*$/iu.test(text);
+        if (edits.some(e=>clean(e.value)!==clean(e.evidence.quote)) ||
+            spans.some(span=>{const valid=span.start>=end && connector(original.slice(end,span.start));end=span.start+span.text.length;return !valid;}) ||
+            !connector(original.slice(end,clause.index!+clause[0].length)))
+          throw new MemoryValidationError({code:"restriction_coverage",path:`topic.updates[${u}].edits`,message:"Unsupported field evidence.",repairable:true});
+        update.edits[indices[0]]={kind:"set",field:"requirement",value:clause[0].trim(),evidence:{...edits[0].evidence,quote:clause[0].trim()}};
+        indices.slice(1).forEach(i=>remove.add(i));
+      } else for(const [n,edit] of edits.entries()) {
+        const value=clean(edit.value);
+        if (!restrictionForms(edit.field,clause[0]).includes(value) ||
+            !clean(edit.evidence.quote).includes(value))
+          throw new MemoryValidationError({code:"value_mismatch",path:`topic.updates[${u}].edits[${indices[n]}].value`,message:"Unsupported field evidence.",repairable:true});
+        // Keep the authorized value (including existing display formatting),
+        // while selecting its exact original span from a broader quotation.
+        edit.evidence.quote=locateEvidence(edit.value.trim(),original).text;
+      }
+    }
+    update.edits=update.edits.filter((_,i)=>!remove.has(i));
+  }
+  return result;
+}
+
+// A compound goal must be an unqualified task objective, not arbitrary prose
+// that may encode another scope or command. This positive MVP vocabulary is
+// intentionally closed: unknown modifiers fail validation, irrespective of
+// polarity keywords. Product identifiers and explicitly quoted names are data.
+const goalAction = /^(?:to\s+)?(?:prepare|review|audit|test|check|inspect|deploy|подготовить|проверить|исследовать|развернуть)\s+/iu;
+const goalNouns = new Set(words(
+  "a an the task project service system application configuration settings cache authentication retention audit review deployment " +
+  "задачу проект сервис систему приложение настройки кеша кэша аутентификацию аудит проверку сервиса системы приложения",
+));
+function unqualifiedGoal(goal: string) {
+  const action = goal.match(goalAction);
+  if (!action) return false;
+  const object = goal.slice(action[0].length).replace(/«[^«»]+»|"[^"]+"/gu, " namedentity ");
+  const tokens = object.split(/\s+/u).filter(Boolean);
+  return tokens.length > 0 && tokens.every(token => goalNouns.has(token.toLowerCase()) ||
+    token === "namedentity" || /^(?=[\w.-]*\d)(?=[\w.-]*[a-z])[\w.-]+$/iu.test(token));
+}
+
+// Inspect the original instruction before any edit/evidence selection. A model
+// cannot evade this check with notes, a different field, or an empty edits list.
+// Return only clauses whose independence from the complete goal was established;
+// their own restriction/value validation still runs below.
+function completeGoalContext(
+  clauses: RegExpMatchArray[],
+  description: string,
+  target: Extract<MemoryProposal["topic"], {kind:"write"}>["updates"][number]["target"],
+  edits: Extract<MemoryProposal["topic"], {kind:"write"}>["updates"][number]["edits"],
+) {
+  const declarations = clauses.map(clause => restrictionStatement(clause[0]).match(
+    /^(?:(?:my|our) goal is|(?:моя|наша) цель\s*[—–-])\s*(.+)$/iu,
+  ));
+  const index = declarations.findIndex(Boolean);
+  if (index < 0) {
+    if (clauses.some(clause => fieldLabel("goal",clause[0]))) return unsupported();
+    return clauses;
+  }
+  if (index !== 0 || declarations.filter(Boolean).length !== 1) return unsupported();
+  const goal = declarations[0]![1];
+  const sameGoal = (value: string) => clean(value).replace(/^to\s+/u, "") === goal.replace(/^to\s+/u, "");
+  if (!unqualifiedGoal(goal) ||
+      !(sameGoal(description) || target.kind === "existing" &&
+        edits.some(edit => edit.kind === "set" && edit.field === "goal" && sameGoal(edit.value))))
+    return unsupported();
+  const goalTerms = new Set(topicWords(goal));
+  for (const clause of clauses.slice(1)) {
+    const text = clean(clause[0]);
+    // Shared subject/action words may qualify the objective, rather than add
+    // an independent constraint. Unknown relationships require clarification.
+    if (words(text).some(word => goalAction.test(word + " ")) ||
+        topicWords(text).some(word => goalTerms.has(word) && word !== "the"))
+      return unsupported();
+    if (!edits.some(edit => (edit.kind === "append_note" || edit.kind === "set") &&
+        (edit.kind === "append_note" ? clean(edit.evidence.quote) === text :
+          restrictionForms(edit.field,clause[0]).includes(clean(edit.value)) && clause[0].includes(edit.evidence.quote)))) return unsupported();
+  }
+  return clauses.slice(1);
+}
+
+// The scalar contract cannot interpret compound restrictions. Before allowing
+// evidence to select one clause, prove every omitted clause is independent.
+// Unknown/implicit subjects, corrections and dependent qualifiers fail closed,
+// regardless of their wording or whether they precede the cited declaration.
+function completeRestrictionContext(
+  clauses: RegExpMatchArray[], selected: RegExpMatchArray,
+  mention: ReturnType<typeof locateEvidence>, fields: string[],
+) {
+  if (clauses.length === 1) return;
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const names = [...new Set(["scope", "version", ...Object.keys(scalarLabels), ...fields])];
+  const operators = new Map(names.flatMap(field =>
+    [field, ...(scalarLabels[field] ?? [])].map(label => [label, field] as const)));
+  const declaration = new RegExp(
+    "^(?:the|a|an) ([\\p{L}-]+(?: [\\p{L}-]+){0,5}?) (" +
+    [...operators.keys()].map(escape).join("|") + ")(?: is| are)?\\s+(.+)$", "iu",
+  );
+  const head = (text: string) => {
+    const match = restrictionStatement(text).match(declaration);
+    if (!match || restrictionPolarity.test(match[1])) return;
+    return { subject: words(match[1]), field: operators.get(match[2].toLowerCase()), value: match[3] };
+  };
+  const anchor = clauses.find(c => c.index! <= mention.start &&
+    mention.start + mention.text.length <= c.index! + c[0].length);
+  const target = anchor && head(anchor[0]);
+  // The model cannot move the evidence onto a neighbouring entity's statement.
+  if (!target || anchor !== selected || target.field !== "scope") return unsupported();
+  const otherFieldCommand = new RegExp(
+    "^(?:(?:do not|never|don't) )?(?:change|update|replace) (?:the )?(" +
+    names.filter(f => f !== "scope").map(escape).join("|") + ")$", "iu",
+  );
+  for (const clause of clauses) {
+    if (clause === selected) continue;
+    const text = restrictionStatement(clause[0]);
+    if (otherFieldCommand.test(text)) continue;
+    const other = head(text);
+    if (other) {
+      // Independence is proven only for a simple separate declaration, not
+      // prose which could contain another command or a qualifier of this edit.
+      if (!/^[\p{L}\p{N}._-]+(?:\s*(?:,|and|or)\s+[\p{L}\p{N}._-]+)*$/u.test(other.value))
+        return unsupported();
+      const sameSubject = other.subject.join(" ") === target.subject.join(" ");
+      if (sameSubject && other.field !== "scope" &&
+          /^[\p{L}\p{N}._-]+$/u.test(other.value) && !restrictionPolarity.test(other.value)) continue;
+      // Only a distinct, explicitly named subject with no reference back to
+      // this target can establish independence. Overlap remains ambiguous.
+      if (!target.subject.some(word => words(text).includes(word)) &&
+          !/\b(?:it|its|this|that|same|former|latter|above)\b/iu.test(text)) continue;
+    }
+    return unsupported();
+  }
 }
 const conditional =
   /(?:^|[^\p{L}])(?:не|нет|если|возможно|может быть|отмен[а-яё]*|вместо|not|never|if|maybe|instead of|cancelled)(?!\p{L})|[?？]/iu;
@@ -88,7 +276,7 @@ function resolveCreation(catalog: Catalog, reference: string) {
   );
   if (
     matches.length === 1 &&
-    clarificationSelects(catalog.cards, matches[0].card.id, reference)
+    identifiesTopic(catalog.cards, matches[0].card.id, reference)
   )
     return { kind: "existing", card: matches[0].card } as const;
   return { kind: "clarify", cards: candidates.map((c) => c.card) } as const;
@@ -150,11 +338,35 @@ function assignmentObject(edit: Assignment, statement: string) {
 // Compare the substance of repairs. A nonexistent pending source can only be
 // corrected to current if its exact quote already exists there. Execution
 // still validates the original wire source independently on every attempt.
+/** Repair may restore omitted restriction text, never redirect a claim. The
+ * caller still maps the repaired proposal against the original source. */
+export function repairsRestriction(
+  before: Extract<ProposalTopic, {kind:"write"}>, after: Extract<ProposalTopic, {kind:"write"}>,
+  catalog: Catalog, message: string,
+): boolean {
+  const candidate = structuredClone(after);
+  if (before.updates.length !== candidate.updates.length) return false;
+  for (let i=0;i<before.updates.length;i++) {
+    const old = before.updates[i], next = candidate.updates[i];
+    if (old.edits.length !== next.edits.length) return false;
+    for (let j=0;j<old.edits.length;j++) {
+      const a=old.edits[j], b=next.edits[j];
+      if (a.kind === "set" && b.kind === "set" && a.value !== b.value) {
+        if (!["scope","requirement"].includes(a.field) || a.field !== b.field ||
+            !clean(b.value).includes(clean(a.value)) || clean(b.value) !== clean(b.evidence.quote)) return false;
+        b.value=a.value;
+      }
+    }
+  }
+  return repairClaims(before,catalog,message) === repairClaims(candidate,catalog,message);
+}
+
 export function repairClaims(
   topic: Extract<ProposalTopic, { kind: "write" }>,
   catalog: Catalog,
   message: string,
 ) {
+  try { topic=groundedRestrictions(topic,catalog,message); } catch { /* Invalid claims remain comparable; the mapper still rejects them. */ }
   const citation = (span: Assignment["evidence"]) => {
     if (
       span.source === "pending" &&
@@ -192,6 +404,7 @@ export function repairClaims(
     if (key === "target" && value.kind === "existing")
       return { kind: "existing", card: value.card };
     if (key === "quote") return undefined;
+    if (key === "value" && typeof value === "string") return clean(value);
     return value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(
           Object.keys(value)
@@ -319,6 +532,7 @@ export function mapMemoryTopic(
     };
   }
   if (topic.kind !== "write") return { ...topic, action: topic.kind };
+  topic = groundedRestrictions(topic,catalog,message);
   const pending = catalog.pending;
   if (pending?.intent === "read" || !topic.updates.length) return ambiguous();
   const multi = topic.updates.length > 1;
@@ -355,8 +569,10 @@ export function mapMemoryTopic(
       if (destination.kind !== "existing" || destination.card.id !== id) return ambiguous();
     }
     const explicit =
-      card && (clarificationSelects(catalog.cards, id, mention.text) ||
+      card && (identifiesTopic(catalog.cards, id, mention.text) ||
         (!!substitution?.destination && mention.text.includes(substitution.destination)));
+    if (pending && (!card || !clarificationSelects(catalog.cards,id,message)))
+      return ambiguous();
     if (
       card &&
       !explicit &&
@@ -364,7 +580,7 @@ export function mapMemoryTopic(
         pending ||
         catalog.active !== id ||
         catalog.cards.some((c) =>
-          clarificationSelects(catalog.cards, c.id, message),
+          identifiesTopic(catalog.cards, c.id, message),
         ))
     )
       return ambiguous();
@@ -377,7 +593,9 @@ export function mapMemoryTopic(
     )
       return ambiguous();
     const origin = pending?.source ?? source;
-    const clauses = [...original.matchAll(/[^.;!?\n]+[.;!?]?/gu)];
+    // Decimal/version dots belong to their token, not to a sentence boundary.
+    const clauses = sourceClauses(original);
+    const restrictionClauses = completeGoalContext(clauses,description,target,edits);
     const scopeCards = card
       ? catalog.cards
       : [...catalog.cards, { id, description, tags, changes: [] }];
@@ -446,6 +664,7 @@ export function mapMemoryTopic(
           if (named.size) owner = named;
           else if (
             /^[^:]+:/u.test(part[0]) &&
+            !/^(?:constraint|requirement|goal|ограничение|требование|цель)$/iu.test(part[0].split(":")[0].trim()) &&
             !fieldLabel(
               edit.kind === "set" ? edit.field : "participants",
               part[0].split(":")[0],
@@ -459,6 +678,7 @@ export function mapMemoryTopic(
           !owner &&
           clause[0].includes(":") &&
           !clause[0].includes(mention.text) &&
+          !/^(?:constraint|requirement|goal|ограничение|требование|цель)$/iu.test(clause[0].split(":")[0].trim()) &&
           !fieldLabel(
             edit.kind === "set" ? edit.field : "participants",
             clause[0].split(":")[0],
@@ -475,6 +695,8 @@ export function mapMemoryTopic(
           : edit.kind === "set_roster" || edit.kind === "withdraw"
             ? "participants"
             : "notes";
+      if (edit.kind === "set" && field.toLowerCase() === "scope")
+        completeRestrictionContext(restrictionClauses, clause, mention, card?.changes.map(change => change.field) ?? []);
       if (
         !pending &&
         edit.kind === "append_note" &&
@@ -492,7 +714,19 @@ export function mapMemoryTopic(
           .filter((v) => compareSource(v, origin) < 0)
           .at(-1)?.value;
       let value: string | string[];
-      if (edit.kind !== "withdraw" && !substitution && conditional.test(clause[0]))
+      const completeRestriction = text === clean(clause[0]) || text === restrictionStatement(clause[0]);
+      const supportedRestriction = completeRestriction ||
+        (edit.kind === "set" && text === restrictionValue(field, clause[0]));
+      const uncertainRestriction = /\b(?:if|maybe|perhaps|instead of)\b|если|возможно|[?？]/iu.test(clause[0]);
+      if (edit.kind === "set" && field.toLowerCase() === "scope" && uncertainRestriction)
+        return unsupported();
+      const explicitRestriction = /^(?:remember|запомни)(?:\s|:)/iu.test(original.trim()) &&
+        !uncertainRestriction &&
+        supportedRestriction;
+      if (edit.kind === "set" && (field.toLowerCase() === "scope" || restrictionPolarity.test(clause[0])) &&
+          (clean(edit.value) !== text || !supportedRestriction))
+        return unsupported();
+      if (edit.kind !== "withdraw" && !substitution && conditional.test(clause[0]) && !explicitRestriction)
         return unsupported();
       if (edit.kind === "set" && ["description", "tag"].includes(field)) {
         if (
@@ -548,7 +782,7 @@ export function mapMemoryTopic(
           )
             return unsupported();
         } else if (
-          !fieldLabel(field, clause[0]) ||
+          !(fieldLabel(field, clause[0]) || restrictionField(field) && explicitRestriction && supportedRestriction) ||
           (clean(edit.value) !== text &&
             !text.endsWith(": " + clean(edit.value)) &&
             !text.endsWith(" is " + clean(edit.value)))

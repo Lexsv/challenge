@@ -25,7 +25,7 @@ describe("provider-aware generation", () => {
     expect(generationReadiness(registry,{provider:'openai',model:'',maxTokens:100},true)).toMatch(/default model/);
     expect(generationReadiness(registry,{provider:'openai',model:'m',maxTokens:100},true)).toMatch(/Structured Output/);
   });
-  it.each(['openai','opencode-console','opencode-go'])('uses the saved-credential proxy for %s without reading a temporary key', async id => {
+  it.each(['openai','opencode-console'])('uses the saved-credential proxy for %s without reading a temporary key', async id => {
     const registry = new ProviderRegistry([setup(id, vi.fn())]);
     const expected = JSON.stringify({experts:[{name:'Example',roleLabel:'Reviewer',description:'Checks',rolePrompt:'Review'}]});
     const payload = id === 'openai' ? {output:[{type:'message',content:[{type:'output_text',text:expected}]}]} : {choices:[{message:{content:expected}}]};
@@ -42,18 +42,15 @@ describe("provider-aware generation", () => {
   });
   it("routes OpenAI and OpenCode to separate adapters and credentials with their settings", async () => {
     const openai = vi.fn().mockResolvedValue(ok),
-      console = vi.fn().mockResolvedValue(ok),
-      go = vi.fn().mockResolvedValue(ok);
+      console = vi.fn().mockResolvedValue(ok);
     const registry = new ProviderRegistry([
       setup("openai", openai),
       setup("opencode-console", console),
-      setup("opencode-go", go),
     ]);
     const credentials = (id: string) =>
       ({
         openai: "oa-dummy",
         "opencode-console": "console-dummy",
-        "opencode-go": "go-dummy",
       })[id] ?? "";
     const parameters = [
       { id: "1", enabled: true, key: "temperature", value: "0.7" },
@@ -80,7 +77,7 @@ describe("provider-aware generation", () => {
     await generateWithProvider(
       registry,
       {
-        provider: "opencode-go",
+        provider: "opencode-console",
         model: "same-model",
         maxTokens: 100,
         parameters,
@@ -91,9 +88,9 @@ describe("provider-aware generation", () => {
     );
     expect(openai.mock.calls[0][0]).toBe("oa-dummy");
     expect(console.mock.calls[0][0]).toBe("console-dummy");
-    expect(go.mock.calls[0][0]).toBe("go-dummy");
-    expect(go.mock.calls[0][1].settings).toEqual({
-      provider: "opencode-go",
+    expect(console).toHaveBeenCalledTimes(2);
+    expect(console.mock.calls[1][1].settings).toEqual({
+      provider: "opencode-console",
       model: "same-model",
       maxTokens: 100,
       parameters,
@@ -103,7 +100,7 @@ describe("provider-aware generation", () => {
     const execute = vi.fn().mockResolvedValue(ok),
       credentials = vi.fn().mockReturnValue("dummy");
     const registry = new ProviderRegistry([
-      setup("opencode-go", execute, false),
+      setup("opencode-console", execute, false),
     ]);
     await expect(
       generateWithProvider(
@@ -117,7 +114,7 @@ describe("provider-aware generation", () => {
     await expect(
       generateWithProvider(
         registry,
-        { provider: "opencode-go", model: "m", maxTokens: 100 },
+        { provider: "opencode-console", model: "m", maxTokens: 100 },
         credentials,
         "",
         false,

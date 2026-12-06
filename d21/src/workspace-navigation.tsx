@@ -186,7 +186,7 @@ export function persistSidebarPreference(expanded: boolean) {
   try { localStorage.setItem("workspace.sidebar.expanded", String(expanded)); } catch { /* Preference storage is optional. */ }
 }
 export function SidebarToggle({expanded,onToggle}:{expanded:boolean;onToggle:()=>void}) {
-  return <Tooltip title={expanded ? "Collapse sidebar" : "Expand sidebar"}><IconButton sx={{mt:"auto"}} aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"} onClick={onToggle}>{expanded ? <MenuOpenOutlined/> : <MenuOutlined/>}</IconButton></Tooltip>;
+  return <Tooltip title={expanded ? "Collapse sidebar" : "Expand sidebar"}><IconButton sx={{mt:"auto", px:expanded ? 1 : 0.5}} aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"} onClick={onToggle}>{expanded ? <MenuOpenOutlined/> : <MenuOutlined/>}</IconButton></Tooltip>;
 }
 
 export function WorkspaceShell<Page extends string>({
@@ -215,8 +215,8 @@ export function WorkspaceShell<Page extends string>({
       sx={{
         display: "grid",
         gridTemplateColumns: {
-          xs: expanded ? "160px minmax(0,1fr)" : "48px minmax(0,1fr)",
-          sm: expanded ? "200px minmax(0,1fr)" : "80px minmax(0,1fr)",
+          xs: expanded ? "160px minmax(0,1fr)" : "36px minmax(0,1fr)",
+          sm: expanded ? "200px minmax(0,1fr)" : "60px minmax(0,1fr)",
         },
         minHeight: "100dvh",
       }}
@@ -250,7 +250,7 @@ export function WorkspaceShell<Page extends string>({
             "& .MuiTabs-indicator": { display: "none" },
             "& .MuiTab-root": {
               p: 0,
-              width: expanded ? "100%" : { xs: 40, sm: 46 },
+              width: expanded ? "100%" : { xs: 32, sm: 36 },
               justifyContent: expanded ? "flex-start" : "center",
               px: expanded ? 1 : 0,
               minWidth: 0,

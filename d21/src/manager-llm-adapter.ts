@@ -13,7 +13,7 @@ import type {
 } from "./manager-agent";
 import type { ToolCatalogItem } from "./tool-runtime";
 
-export type ProviderId = "openai" | "opencode-console" | "opencode-go";
+export type ProviderId = "openai" | "opencode-console";
 
 type FunctionToolSchema = {
   type: "function";
@@ -337,7 +337,7 @@ export function createManagerLlmAdapter(input: {
   model: string;
   apiKey: string;
   useSavedKey?: boolean;
-  proposalFormat?:()=>Promise<object>;
+  proposalFormat?:(onMeter?: (meter: RequestMeter) => Promise<void>)=>Promise<object>;
   registry: ProviderRegistry;
   fetcher?: typeof fetch;
   transport?: (providerId:ProviderId, body:Record<string,unknown>, guard?: <T>(dispatch:()=>T)=>T)=>Promise<{status:number;body:unknown}>;
@@ -380,7 +380,7 @@ export function createManagerLlmAdapter(input: {
   };
   const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false, guard?: <T>(dispatch:()=>T)=>T) => {
     if (!input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
-    const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.() : {})};
+    const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.(onMeter) : {})};
     const meteredBody = withServerTime(body, await requestClock());
     const estimate = await estimateContextInput(input.model, meteredBody);
     if (proposal && (estimate.estimatedInputTokens ?? Infinity) > (managerContextBudget(input).inputBudget ?? 0)) throw Error("Insufficient budget for the memory proposal schema.");
@@ -429,10 +429,18 @@ export function createManagerLlmAdapter(input: {
         throw new Error('The provider returned an incomplete answer. Please retry.');
       }
     }
-    await record(data, 'completed');
     const map = buildProviderToolNameMap(tools);
     if(scopedNames) map.scoped=true;
-    return input.providerId === 'openai' ? parseOpenAIResponses(data, map) : parseOpenAIChatCompletions(data, map);
+    let parsed: ManagerLlmResponse;
+    try {
+      parsed = input.providerId === 'openai' ? parseOpenAIResponses(data, map) : parseOpenAIChatCompletions(data, map);
+      if (!parsed.text && !parsed.toolCalls?.length) throw Error('Malformed provider response.');
+    } catch {
+      await record(data, 'failed');
+      throw Error('Malformed provider response.');
+    }
+    await record(data, 'completed');
+    return parsed;
   };
   return {
     dispatchGuardSupported: input.transport ? input.transportSupportsDispatchGuard === true : !input.useSavedKey,

@@ -1,3 +1,4 @@
+import { initializeChatRagSettings, useChatRagSettings } from "./conversational-rag-settings";
 import { appConfig, laboratoryWeek } from "./app-config.ts";
 import {ProviderField,CatalogModelField} from "./model-field";
 import { refreshResourceNotifications } from "./notification-center";
@@ -50,6 +51,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Divider,
   List,
   Paper,
   Popover,
@@ -85,6 +87,7 @@ export type TimelineEvent =
       createdAt: number;
       role: "user" | "assistant" | "system";
       text: string;
+      rag?: import("./knowledge-history-details").HistoryRecord;
       blocked?: true;
       runId: string;
     }
@@ -133,6 +136,7 @@ export function buildWeek2Timeline(
     createdAt: message.createdAt,
     role: message.role,
     text: message.text,
+    rag: message.rag,
     runId: message.runId,
   }));
   const tools: TimelineEvent[] = state.toolExecutions.map((execution) => {
@@ -225,6 +229,7 @@ export function buildWeek2Timeline(
 type LabProps = {
   week3?: boolean;
   week4?: boolean;
+  conversationalRag?: boolean;
   workers?: readonly WorkerTemplate[];
   mockUsers?: readonly MockUser[];
   profileRevision?: number;
@@ -361,6 +366,7 @@ export function Week2AgentToolLab(props: LabProps) {
     onPending: value=>{listRequests.invalidate();setSaving(value);if(!value)setLoadAttempt(n=>n+1);}, onError: setError,
     onCreated: (saved) => {
       const session = emptySession(saved);
+      if (props.conversationalRag) initializeChatRagSettings(saved.id);
       setSessions((current) => [...current, session]);
       if(props.week3){setSessionProfiles(current=>({...current,[session.conversation.id]:(saved as week3Api.SessionMetadata).profileId}));props.onSessionsChanged?.();}
       else setSessionOwners(current=>({...current,[session.conversation.id]:(props.mockUsers ?? sampleUsers).find(user=>user.id===userId)?.name ?? 'General'}));
@@ -547,6 +553,7 @@ function SessionChatView({
   policyRoot,
   week3,
   week4,
+  conversationalRag,
   onProfilesChanged,
   onProposalDismissed,
   toolRegistry,
@@ -566,6 +573,7 @@ function SessionChatView({
   policyRoot:string;
   week3?: boolean;
   week4?: boolean;
+  conversationalRag?: boolean;
   onProfilesChanged?:()=>void;
   onProposalDismissed?:(message:string)=>void;
   toolRegistry: ToolRegistry;
@@ -589,6 +597,7 @@ function SessionChatView({
   switching: boolean;
 }) {
   const {saveSessionContextSetting, loadHistory, saveSessionRequestTokenLimit, loadMemory, saveMemory, loadHistoryPage, saveHistoryEvent, loadSessionFacts, saveSessionFacts} = week3 ? week3Api : week2Api;
+  const chatRag=useChatRagSettings(initialConversation.conversation.id,!!conversationalRag);
   const { provider, model: selectedModel } = selection;
   const [requestTokenLimit, setRequestTokenLimit] = useState(initialConversation.conversation.requestTokenLimit ?? 0);
   const [contextStrategy, setContextStrategy] = useState<'token-budget'|'key-facts'>(initialConversation.conversation.contextStrategy ?? 'token-budget');
@@ -827,7 +836,7 @@ function SessionChatView({
   },[policyRoot]);
   const send = () => submitSession({
     lock: sendLock, draft: input, ready: !running && historyLoaded && !saveFailed && !limitSaving && !contextSaving,
-    model: selectedModel, provider, hasCredential:true, modelProblem,
+    model: selectedModel, provider, hasCredential:true, modelProblem:modelProblem||chatRag.problem,
     onBlocked: (description) => setUiEvents((events) => [...events, {
       kind: 'manager', id: crypto.randomUUID(), createdAt: Date.now(), runId: 'ui',
       category: 'SYSTEM', status: 'failed', description,
@@ -850,7 +859,7 @@ function SessionChatView({
       try {
         setInvariantNotice('');
         const id=pendingQuestionId.current!;
-        const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,...(week4 && {execute:true})}).catch(error=>{
+        const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,...(week4 && {execute:true}),...(conversationalRag&&{rag:structuredClone(chatRag.settings)})}).catch(error=>{
           if(error instanceof InvariantRequestError && error.uncertain)uncertainTurn.current={question,provider,model:selectedModel,id};
           throw error;
         });
@@ -1018,7 +1027,7 @@ function SessionChatView({
         onDraftChange={setInput}
         onSend={() => void send()}
         disabled={running || !historyLoaded || saveFailed}
-        sendDisabled={!!modelProblem}
+        sendDisabled={!!modelProblem||!!chatRag.problem}
         running={running}
       />
     </Box>
@@ -1079,7 +1088,7 @@ function SessionChatView({
             anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
             transformOrigin={{ vertical: "top", horizontal: "right" }}
           >
-            <Stack spacing={1.25} sx={{ p: 1.5, minWidth: 260 }}>
+            <Stack spacing={1.25} sx={{ p: 1.5, minWidth: conversationalRag ? 0 : 260, width: conversationalRag ? 360 : undefined, maxWidth:"calc(100vw - 32px)", boxSizing:"border-box" }}>
               <ProviderField registry={registry} allow={isWeek2Provider} value={provider} onChange={id=>{
                 const next=id as SessionModelPair['provider'], options=registry.modelOptionsFor(next);
                 setSelection({provider:next,model:options.includes(modelChoices[next])?modelChoices[next]:options[0]??""});
@@ -1087,6 +1096,8 @@ function SessionChatView({
               <CatalogModelField value={selectedModel} options={providerModels} disabledModel={budgetWarning&&!budgetWarning.maintenanceOnly?selectedModel:undefined}
                 onChange={value=>{setSelection({provider,model:value});setModelChoices(current=>({...current,[provider]:value}));}}/>
               <ChatInvariants key={chatBase} revision={policy.status?.revision} base={chatBase} disabled={running} onChange={()=>{setInvariantNotice('');policy.refresh();policyChannel.current?.postMessage('changed');}}/>
+              {conversationalRag && <Divider/>}
+              {chatRag.render(running)}
               {!fullContext && !sliding && !sticky && !memory && <><FormControl disabled={contextSaving || running}>
                 <FormLabel>Context strategy</FormLabel>
                 <RadioGroup value={contextStrategy} onChange={e => { const next=e.target.value as 'token-budget'|'key-facts'; void (async () => { if (contextStrategy === 'key-facts') await saveRecent(); await saveContextSetting({contextStrategy:next}); })(); }}>
@@ -1130,7 +1141,7 @@ function SessionChatView({
               stickToBottomRef.current = nearBottom;
               if(element.scrollTop < 80)void loadOlder();
             }}
-            aria-label={`${laboratoryWeek(week4 ? "week4" : week3 ? "week3" : "week2").label} conversation history`}
+            aria-label={`${laboratoryWeek(conversationalRag ? "week5" : week4 ? "week4" : week3 ? "week3" : "week2").label} conversation history`}
           >
             {!historyLoaded && !historyError && <Typography role="status">Loading history…</Typography>}
             {pageCursor?.before != null && <Button size="small" disabled={olderLoading || running || saveFailed || retryingSave} onClick={()=>void loadOlder()}>{olderLoading?'Loading older messages…':'Load older messages'}</Button>}

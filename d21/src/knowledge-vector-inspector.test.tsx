@@ -17,5 +17,5 @@ describe('vector inspector',()=>{
   expect(renderToStaticMarkup(<VectorInspectorContent chunk={chunk} loading={false} detail={{status:'missing'}}/>)).toContain('No compatible embedding');
   expect(renderToStaticMarkup(<VectorInspectorContent chunk={chunk} loading={false} detail={{status:'unknown'}}/>)).toContain('availability is unknown');
  });
- it('uses the configured application title',()=>expect(appConfig.displayTitle).toBe('Day 21–23 — RAG Knowledge Base Laboratory'));
+ it('uses the configured application title',()=>expect(appConfig.displayTitle).toBe('Day 21–25 — RAG Knowledge Base Laboratory'));
 });

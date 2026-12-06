@@ -63,7 +63,7 @@ it("reads a saved key only for an explicit local provider-settings reveal", asyn
     expect((await call("openai", "/reveal", "POST")).status).toBe(403);
     expect((await call("openai", "/reveal", "POST", undefined, { ...headers, Origin: "https://example.test" })).status).toBe(403);
     expect((await call("openai", "/reveal", "POST", undefined, { ...headers, "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
-    expect((await call("opencode-go", "/reveal", "POST", undefined, headers)).status).toBe(404);
+    expect((await call("opencode-console", "/reveal", "POST", undefined, headers)).status).toBe(404);
     expect(store.read).not.toHaveBeenCalled();
     const response = await call("openai", "/reveal", "POST", undefined, headers);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -220,8 +220,8 @@ it('makes zero verification requests on startup with an empty store, including r
   const controller = new CredentialController(request);
   controller.start(); controller.start();
   await vi.waitFor(() => expect(credentialLabel(controller.getSnapshot().openai)).toBe('Not verified'));
-  expect(request).toHaveBeenCalledTimes(3);
-  expect(request.mock.calls).toEqual([['openai'], ['opencode-console'], ['opencode-go']]);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls).toEqual([['openai'], ['opencode-console']]);
   expect(Object.values(controller.getSnapshot()).every((status) => !status.saved && credentialLabel(status) === 'Not verified')).toBe(true);
 });
 
@@ -232,11 +232,11 @@ it('checks presence before one saved-key verification per startup/reload and ign
     if (provider === 'openai' && action === '/verify') return deferred;
     return { saved: provider === 'openai', verification: 'unchecked' };
   });
-  const all = vi.fn(async () => ({ results: Object.fromEntries(['openai', 'opencode-console', 'opencode-go'].map((id) => [id, { saved: false, verification: 'unchecked' }])) as Record<SavedProvider, SavedCredentialStatus>, failed: [] }));
+  const all = vi.fn(async () => ({ results: Object.fromEntries(['openai', 'opencode-console'].map((id) => [id, { saved: false, verification: 'unchecked' }])) as Record<SavedProvider, SavedCredentialStatus>, failed: [] }));
   const controller = new CredentialController(request, all);
   controller.start(); controller.start();
   await vi.waitFor(() => expect(request.mock.calls.filter(([, action]) => action === '/verify')).toHaveLength(1));
-  expect(request.mock.calls.filter(([, action]) => !action)).toHaveLength(3);
+  expect(request.mock.calls.filter(([, action]) => !action)).toHaveLength(2);
   expect(request.mock.calls.findIndex(([provider, action]) => provider === 'openai' && action === '/verify')).toBeGreaterThan(request.mock.calls.findIndex(([provider, action]) => provider === 'openai' && !action));
   expect(credentialLabel(controller.getSnapshot().openai)).toBe('Checking…');
   await controller.forget('openai');
@@ -260,7 +260,7 @@ it('manual Verify accepts a newly entered placeholder even after startup found n
     });
     const controller = new CredentialController(request);
     controller.start();
-    await vi.waitFor(() => expect(Object.keys(controller.getSnapshot()).length).toBe(3));
+    await vi.waitFor(() => expect(Object.keys(controller.getSnapshot()).length).toBe(2));
     await vi.waitFor(() => expect(Object.values(controller.getSnapshot()).every((status) => status.verification === 'unchecked')).toBe(true));
     expect(request.mock.calls.filter(([, action]) => action === '/verify')).toHaveLength(0);
     expect(store.save).not.toHaveBeenCalled();
@@ -277,7 +277,7 @@ it('a failed presence check is retryable and never triggers verification', async
   const controller = new CredentialController(request);
   controller.start();
   await vi.waitFor(() => expect(controller.getSnapshot().openai?.verification).toBe('retryable'));
-  expect(request.mock.calls).toEqual([['openai'], ['opencode-console'], ['opencode-go']]);
+  expect(request.mock.calls).toEqual([['openai'], ['opencode-console']]);
 });
 
 it('a delayed presence result cannot start verification after Forget', async () => {
@@ -297,7 +297,7 @@ it('a delayed presence result cannot start verification after Forget', async () 
 });
 
 it('saved-key manager requests contain no browser key or Authorization header', async () => {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ output: [] }), { status: 200 }));
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({output:[{type:"message",content:[{type:"output_text",text:"synthetic"}]}]}), { status: 200 }));
   const registry = new ProviderRegistry();
   vi.spyOn(registry, 'endpointFor').mockReturnValue('https://api.openai.com/v1/responses');
   await createManagerLlmAdapter({ providerId: 'openai', model: 'test-model', apiKey: '', useSavedKey: true, registry, fetcher }).complete({ messages: [], tools: [] });
@@ -329,7 +329,7 @@ it('keeps Not verified visible without a spinner throughout a delayed empty-stor
   const controller = new CredentialController(request);
   controller.start(); controller.start();
   const markup = () => Object.entries(controller.getSnapshot()).map(([provider, status]) => renderToStaticMarkup(createElement(CredentialIndicator, { provider, status })));
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(2);
   for (const html of markup()) {
     expect(html).toContain('Not verified');
     expect(html).not.toContain('role="progressbar"');
@@ -382,11 +382,11 @@ it('shows a spinner only for the provider with a saved key and a pending Verify 
 
 it('requires a fresh client revision for each credential mutation, including every member of a bulk delete',async()=>{
   await fixture(async({api,values,store})=>{
-    for(const id of ['openai','opencode-console','opencode-go'])values.set(id,'fixture');
+    for(const id of ['openai','opencode-console'])values.set(id,'fixture');
     const erase=(revision?:string,provider='')=>api('credentials'+provider,'DELETE',undefined,revision===undefined?{}:{'X-Credential-Client':'scope','X-Credential-Revision':revision});
     for(const revision of [undefined,'0','1e3','-1','1.5'])expect((await erase(revision)).status).toBe(409);
     expect((await api('credentials/openai/verify','POST',{key:'fixture'})).status).toBe(409);
-    expect(store.forget).not.toHaveBeenCalled();expect(values.size).toBe(3);
+    expect(store.forget).not.toHaveBeenCalled();expect(values.size).toBe(2);
     expect((await erase('3','/opencode-console')).status).toBe(200);
     expect((await erase('2')).status).toBe(409);
     expect((await erase('2','/openai')).status).toBe(200); // failed bulk operation reserved no revisions

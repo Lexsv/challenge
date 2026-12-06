@@ -167,7 +167,7 @@ test('dispatch lock serializes a competing approval writer through transport inv
 });
 
 test('all RAG conversational providers enforce the guard at the saved transport boundary',async t=>{
-  const endpoints={openai:'https://api.openai.com/v1/responses','opencode-console':'https://opencode.ai/inference/openai/v1/chat/completions','opencode-go':'https://opencode.ai/inference/go/openai/v1/chat/completions'};
+  const endpoints={openai:'https://api.openai.com/v1/responses','opencode-console':'https://opencode.ai/inference/openai/v1/chat/completions','opencode-console':'https://opencode.ai/inference/openai/v1/chat/completions'};
   for(const provider of Object.keys(endpoints)) for(const exclude of [false,true]) {
     const f=fixture(t),collection=collections['Fixed Size'],model=provider==='openai'?'gpt-5.6-luna':'fixture-model';
     f.db.prepare('UPDATE kb_index_jobs SET collection=?').run(collection);

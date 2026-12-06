@@ -1,3 +1,4 @@
+import { discloseDiagnostics } from "./invariant-disclosure.mjs";
 import { localUiRequest } from "./mcp-routes.mjs";
 import { randomUUID } from "node:crypto";
 import { InvariantError } from "./invariant-turn.mjs";
@@ -156,9 +157,11 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
       reply(200, result);
     } catch (e) {
       const status = e instanceof InvariantError ? e.status : 503;
+      if (trace?.diagnostics) trace.diagnostics = discloseDiagnostics(trace.diagnostics, s ? store.active(s) : []);
       reply(status, {
         ...(trace && status === 503 ? trace : {}),
         ...(trace?.diagnostics && {diagnostics: trace.diagnostics}),
+        ...(trace?.diagnostics?.validationReason && {memoryOutcome:"rejected"}),
         error:
           e instanceof InvariantError
             ? e.message

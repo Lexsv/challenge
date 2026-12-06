@@ -1,3 +1,4 @@
+import { ConversationExecution } from "./conversational-rag-details";
 import {compactToolLabel,journalStatus,journalStatusStyle,type JournalRow} from "./session-tool-journal";
 import { ChatDisclosure, chatStatusColor, chatTypeColor } from "./chat-disclosure";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
@@ -340,7 +341,7 @@ export function ChatRunLog({ events, security = [], week3 = false,journal }: {
                 </Typography>
               )}
               {row.event.role === "assistant" ? (
-                <AnswerMarkdown text={row.event.text} />
+                row.event.rag ? <ConversationExecution record={row.event.rag} label={row.event.text} answer/> : <AnswerMarkdown text={row.event.text} />
               ) : (
                 <Typography
                   variant="body2"

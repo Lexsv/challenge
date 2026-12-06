@@ -1,0 +1,136 @@
+{
+  "corpusVersion": "day25-synthetic-v1",
+  "documents": {
+    "ERR-42-retention-policy.txt": {
+      "id": "b902f46e-eee9-4f01-8e93-246a2d24d874",
+      "added": {
+        "document_id": "b902f46e-eee9-4f01-8e93-246a2d24d874",
+        "source": "Local upload",
+        "title": "QA25-ERR-42-retention-policy.txt",
+        "file_name": "QA25-ERR-42-retention-policy.txt",
+        "file_type": "Text",
+        "mime_type": "text/plain",
+        "file_size": 318,
+        "content_hash": "15f8edaeee1adb8bf81d4a72d385be899e8114e2afcbe767f8e7fb51bdacfe49",
+        "created_at": "2026-12-04T17:53:45.808Z",
+        "processed_at": "2026-12-04T17:53:45.818Z",
+        "page_count": null,
+        "extracted_character_count": 318,
+        "normalized_character_count": 318,
+        "processing_status": "Ready",
+        "validation": "Passed",
+        "warnings": [],
+        "error": null,
+        "encoding": "utf-8"
+      },
+      "batch": "93091f18-7202-45c9-9be3-340e88bec3a2",
+      "approved": {
+        "approved": true
+      }
+    },
+    "authentication-policy.txt": {
+      "id": "d3bfce9a-a2e5-4f52-be2f-d90e021ff3ef",
+      "added": {
+        "document_id": "d3bfce9a-a2e5-4f52-be2f-d90e021ff3ef",
+        "source": "Local upload",
+        "title": "QA25-authentication-policy.txt",
+        "file_name": "QA25-authentication-policy.txt",
+        "file_type": "Text",
+        "mime_type": "application/octet-stream",
+        "file_size": 206,
+        "content_hash": "5119359e6f93108d120f8af32d6cc31fd1af1c7f2be887dab2ffd0b038659ce0",
+        "created_at": "2026-12-04T17:54:11.471Z",
+        "processed_at": null,
+        "page_count": null,
+        "extracted_character_count": 0,
+        "normalized_character_count": 0,
+        "processing_status": "Uploaded",
+        "validation": "Pending",
+        "warnings": [],
+        "error": null,
+        "encoding": null
+      },
+      "batch": "06d7f711-e88b-4d7a-bfb9-c60bcd9d0954",
+      "approved": {
+        "approved": true
+      }
+    },
+    "cache-policy.txt": {
+      "id": "0f349a8d-6f9f-49dd-bc2d-72b36ba6bc3f",
+      "added": {
+        "document_id": "0f349a8d-6f9f-49dd-bc2d-72b36ba6bc3f",
+        "source": "Local upload",
+        "title": "QA25-cache-policy.txt",
+        "file_name": "QA25-cache-policy.txt",
+        "file_type": "Text",
+        "mime_type": "application/octet-stream",
+        "file_size": 243,
+        "content_hash": "cc3e3faee91f8328713a34eebbae1d1bc7ae178d540fa5d8e0b581b6bdc3af9d",
+        "created_at": "2026-12-04T17:54:11.692Z",
+        "processed_at": null,
+        "page_count": null,
+        "extracted_character_count": 0,
+        "normalized_character_count": 0,
+        "processing_status": "Uploaded",
+        "validation": "Pending",
+        "warnings": [],
+        "error": null,
+        "encoding": null
+      },
+      "batch": "579edd1b-dc24-45e1-ba71-0a237ac267ff",
+      "approved": {
+        "approved": true
+      }
+    },
+    "deployment-limits.txt": {
+      "id": "1ce65a18-0471-4e39-af4b-d154c64d0abe",
+      "added": {
+        "document_id": "1ce65a18-0471-4e39-af4b-d154c64d0abe",
+        "source": "Local upload",
+        "title": "QA25-deployment-limits.txt",
+        "file_name": "QA25-deployment-limits.txt",
+        "file_type": "Text",
+        "mime_type": "application/octet-stream",
+        "file_size": 310,
+        "content_hash": "8359dce250560d7878efff73930082c140349b7dc7436bc55aff23b0ab983e84",
+        "created_at": "2026-12-04T17:54:11.810Z",
+        "processed_at": null,
+        "page_count": null,
+        "extracted_character_count": 0,
+        "normalized_character_count": 0,
+        "processing_status": "Uploaded",
+        "validation": "Pending",
+        "warnings": [],
+        "error": null,
+        "encoding": null
+      },
+      "batch": "1cb01174-01e5-46aa-a752-028a12fc555d",
+      "approved": {
+        "approved": true
+      }
+    }
+  },
+  "sessions": {
+    "retention": "657cf746-51ae-4ec8-b7e6-3a3201538785",
+    "cache": "a5404c44-7257-45b5-a4b9-fde0f67e0475"
+  },
+  "configuration": {
+    "strategy": "Fixed Size",
+    "settings": {
+      "size": 500,
+      "overlap": 0,
+      "maxInput": 100000,
+      "separators": ""
+    },
+    "retrievalMode": "lexical",
+    "topK": 2,
+    "vectorTopK": 3,
+    "lexicalTopK": 3,
+    "finalTopK": 5,
+    "threshold": null,
+    "queryAnalysis": false,
+    "provider": "mock",
+    "model": "oracle-reconstruction-v1",
+    "memory": "ordered prior messages plus explicit goal/constraint expectations; no truncation"
+  }
+}

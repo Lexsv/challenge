@@ -32,12 +32,12 @@ describe("expert editor and retry safety", () => {
     expect(edit.parameters![0]).toMatchObject({ value: "1.2", enabled: false });
   });
   it("checks credentials for the captured provider without fallback", () => {
-    const keys = (id: string) => (id === "opencode-go" ? "dummy" : "");
-    expect(retryCredentialReason("opencode-go", keys)).toBeUndefined();
+    const keys = (id: string) => (id === "opencode-console" ? "dummy" : "");
+    expect(retryCredentialReason("opencode-console", keys)).toBeUndefined();
     expect(retryCredentialReason("openai", keys)).toContain("openai");
     const saved = Object.assign((_: string) => '', {saved:(id:string)=>id === 'openai'});
     expect(retryCredentialReason('openai',saved)).toBeUndefined();
-    expect(retryCredentialReason('opencode-go',saved)).toContain('opencode-go');
+    expect(retryCredentialReason('opencode-console',saved)).toContain('opencode-console');
     expect(retryCredentialReason(undefined, keys)).toContain(
       "captured provider",
     );
@@ -56,12 +56,12 @@ describe("expert editor and retry safety", () => {
         run={run}
         result={run.results[0]}
         disabled={false}
-        retryReason="Add the API key for provider opencode-go in Settings before retrying."
+        retryReason="Add the API key for provider opencode-console in Settings before retrying."
         refresh={() => {}}
         retry={() => {}}
       />,
     );
-    expect(missing).toContain("provider opencode-go");
+    expect(missing).toContain("provider opencode-console");
     expect(missing).toMatch(/disabled=""/);
     const evaluator = renderToStaticMarkup(
       <RunView
@@ -81,14 +81,14 @@ describe("OpenAI Settings model selection", () => {
   it("keeps an OpenCode generation pair and its expert parameters when the OpenAI selection changes", async () => {
     const execute = vi.fn().mockResolvedValue({ status: "succeeded", text: "{}", ms: 1 });
     const registry = new ProviderRegistry([{
-      id: "opencode-go",
+      id: "opencode-console",
       catalog: () => ["go-model"],
       capabilities: () => ({ structuredOutput: true, maxOutputTokens: 1000, supportedParameters: {} }),
       validate: () => undefined,
       execute,
     }]);
     const configuration = {
-      provider: "opencode-go",
+      provider: "opencode-console",
       model: "go-model",
       maxTokens: 512,
       parameters: [
@@ -102,7 +102,7 @@ describe("OpenAI Settings model selection", () => {
     let openAISelection = "gpt-5.6-terra";
     openAISelection = "gpt-6.1-sol";
     const generation = { ...configuration, model: generationModelFor(configuration.provider, openAISelection, configuration) };
-    await generateWithProvider(registry, generation, (id) => id === "opencode-go" ? "go-dummy" : "", "team", false);
+    await generateWithProvider(registry, generation, (id) => id === "opencode-console" ? "go-dummy" : "", "team", false);
     expect(execute).toHaveBeenCalledWith("go-dummy", expect.objectContaining({ settings: original }));
     expect(configuration).toEqual(original);
     expect(expert).toEqual(originalExpert);
@@ -136,7 +136,7 @@ it("retries a captured OpenCode participant with only its own credential", async
     .mockResolvedValueOnce({ status: "failed", text: "", ms: 1 })
     .mockResolvedValueOnce({ status: "succeeded", text: "ok", ms: 1 });
   const provider = {
-    id: "opencode-go",
+    id: "opencode-console",
     catalog: () => ["model"],
     capabilities: () => ({
       structuredOutput: true,
@@ -149,7 +149,7 @@ it("retries a captured OpenCode participant with only its own credential", async
   const registry = new ProviderRegistry([provider]);
   const goExpert: Expert = {
     ...expert,
-    provider: "opencode-go",
+    provider: "opencode-console",
     model: "model",
     maxTokens: 100,
   };
@@ -158,12 +158,12 @@ it("retries a captured OpenCode participant with only its own credential", async
     "",
     [goExpert],
     "model",
-    "opencode-go",
+    "opencode-console",
     registry,
-    { provider: "opencode-go", model: "model", maxTokens: 100 },
+    { provider: "opencode-console", model: "model", maxTokens: 100 },
     "current-v1",
   );
-  const key = (id: string) => (id === "opencode-go" ? "go-dummy" : "");
+  const key = (id: string) => (id === "opencode-console" ? "go-dummy" : "");
   const engine = new Engine(() => {}, registry);
   await engine.execute(run, key);
   expect(

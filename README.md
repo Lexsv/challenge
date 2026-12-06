@@ -1,6 +1,6 @@
 # AI Engineering Challenge
 
-Training days use project directories at the repository root. Days 21–24 share the existing `d21/` project.
+Training days use project directories at the repository root. Days 21–25 share the existing `d21/` project.
 
 | Day | Description | Source code | Git tag | GitHub Release |
 | --- | --- | --- | --- | --- |
@@ -26,9 +26,10 @@ Training days use project directories at the repository root. Days 21–24 share
 | 19 | All Day 19 functionality is implemented and included in Day 18. | [Day 18 project](d18/) | — | — |
 | 20 | Multi-server MCP chat — browse the registry, connect servers and use authorized tools in Week 4 | [Day 20 project](d20/README.md) | — | — |
 | 21 | RAG Knowledge Base — document ingestion, chunking, indexing, and cited retrieval | [Day 21 project](d21/README.md) | — | — |
-| 22 | Completed — RAG evaluation and knowledge base refinements. Day 22 functionality was implemented in D21. | [Day 21–22 project](d21/README.md) | — | — |
-| 23 | Completed — SQLite FTS5/BM25 lexical search, vector similarity filtering, and Hybrid Search with Reciprocal Rank Fusion (RRF) and independent Top K settings. | [Day 21–23 project](d21/) · [Evaluation results](d21/docs/evaluations/README.md) | — | — |
-| 24 | Completed — RAG source citations, verbatim quotation validation, insufficient-evidence handling, and optional Query Analysis with comparative evaluation. | [Day 21–24 project](d21/) | — | — |
+| 22 | RAG evaluation and knowledge-base UI refinements in the shared Week 5 project. | [Week 5 project](d21/README.md) | — | — |
+| 23 | SQLite FTS5/BM25 lexical search, vector similarity filtering, and Hybrid Search with Reciprocal Rank Fusion (RRF) and independent Top K settings. | [Week 5 project](d21/README.md) · [Evaluation results](d21/docs/evaluations/README.md) | — | — |
+| 24 | RAG source citations, verbatim quotation validation, insufficient-evidence handling, and optional Query Analysis with comparative evaluation. | [Week 5 project](d21/README.md) | — | — |
+| 25 | Conversational RAG and Task Memory — contextual EN/RU reconstruction, persistent conversations, verified quotations and message-level diagnostics; accepted educational MVP with documented limitations. | [Week 5 project](d21/README.md) · [Day 25 results](d21/docs/day25/results.md) | — | — |
 
 Historical tag links point to the original published revisions.
 

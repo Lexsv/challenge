@@ -1,0 +1,777 @@
+{
+  "corpusVersion": "day25-synthetic-v1",
+  "configuration": {
+    "strategy": "Fixed Size",
+    "settings": {
+      "size": 500,
+      "overlap": 0,
+      "maxInput": 100000,
+      "separators": ""
+    },
+    "retrievalMode": "lexical",
+    "topK": 2,
+    "vectorTopK": 3,
+    "lexicalTopK": 3,
+    "finalTopK": 5,
+    "threshold": null,
+    "queryAnalysis": false,
+    "provider": "mock",
+    "model": "oracle-reconstruction-v1",
+    "memory": "ordered prior messages plus explicit goal/constraint expectations; no truncation"
+  },
+  "execution": "offline production chunking + FTS5; oracle reconstruction, not measured model quality",
+  "aggregate": {
+    "original": {
+      "evidenceSuccessRate": 0.7,
+      "meanEvidenceRecall": 0.75,
+      "meanEvidencePrecision": 0.23761904761904762
+    },
+    "reconstructedOracle": {
+      "evidenceSuccessRate": 1,
+      "meanEvidenceRecall": 1,
+      "meanEvidencePrecision": 0.259047619047619
+    }
+  },
+  "turns": [
+    {
+      "id": "retention.01",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.02",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.03",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.04",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.05",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.06",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.07",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.08",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.09",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.10",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.11",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.12",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.01",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.02",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.03",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.04",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.05",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.06",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.07",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.08",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.09",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.10",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.11",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.12",
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    }
+  ],
+  "results": [
+    {
+      "id": "retention.03",
+      "original": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0",
+          "doc:authentication-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit",
+          "auth.retry",
+          "auth.recovery"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.2
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0",
+          "doc:authentication-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit",
+          "auth.retry",
+          "auth.recovery"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.2
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.04",
+      "original": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.3333333333333333
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.3333333333333333
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.05",
+      "original": {
+        "chunks": [],
+        "evidence": [],
+        "chunkScore": {
+          "success": false,
+          "recall": 0,
+          "precision": 0
+        },
+        "evidenceScore": {
+          "success": false,
+          "recall": 0,
+          "precision": 0
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.3333333333333333
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.06",
+      "original": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0",
+          "doc:authentication-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit",
+          "auth.retry",
+          "auth.recovery"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.2
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0",
+          "doc:authentication-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit",
+          "auth.retry",
+          "auth.recovery"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.2
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "retention.07",
+      "original": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.6666666666666666
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:ERR-42-retention-policy:fixed500:0"
+        ],
+        "evidence": [
+          "retention.duration",
+          "retention.archive",
+          "retention.audit"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.6666666666666666
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.03",
+      "original": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.25
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.14285714285714285
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.04",
+      "original": {
+        "chunks": [],
+        "evidence": [],
+        "chunkScore": {
+          "success": false,
+          "recall": 0,
+          "precision": 0
+        },
+        "evidenceScore": {
+          "success": false,
+          "recall": 0,
+          "precision": 0
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.14285714285714285
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.05",
+      "original": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.25
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.14285714285714285
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.06",
+      "original": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.14285714285714285
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.5
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.14285714285714285
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    },
+    {
+      "id": "cache.07",
+      "original": {
+        "chunks": [
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": false,
+          "recall": 0.5,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": false,
+          "recall": 0.5,
+          "precision": 0.3333333333333333
+        }
+      },
+      "reconstructedOracle": {
+        "chunks": [
+          "doc:cache-policy:fixed500:0",
+          "doc:deployment-limits:fixed500:0"
+        ],
+        "evidence": [
+          "cache.capacity",
+          "cache.expiry",
+          "cache.eviction",
+          "cache.auth",
+          "deployment.latency",
+          "deployment.reset",
+          "deployment.temperature"
+        ],
+        "chunkScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 1
+        },
+        "evidenceScore": {
+          "success": true,
+          "recall": 1,
+          "precision": 0.2857142857142857
+        }
+      },
+      "observed": {
+        "reconstructionExact": null,
+        "memoryRetention": null,
+        "citationPrecision": null,
+        "citationRecall": null
+      }
+    }
+  ]
+}

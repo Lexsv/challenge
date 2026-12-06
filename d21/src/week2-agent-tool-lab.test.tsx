@@ -88,7 +88,7 @@ describe("week 2 agent tool lab", () => {
     const html = renderToStaticMarkup(
       <Week2AgentToolLab toolRegistry={toolRegistry} registry={new ProviderRegistry()}
         openAIModel="gpt-5.6-terra" onOpenAIModelChange={() => {}} openAIKey=""
-        openCodeKeys={{ "opencode-console": "", "opencode-go": "" }} />,
+        openCodeKeys={{ "opencode-console": "" }} />,
     );
     expect(html).toContain('aria-label="Session list"');
     expect(html.indexOf('aria-label="Sessions"')).toBeLessThan(html.indexOf('aria-label="Empty chat"'));
@@ -110,7 +110,7 @@ describe("week 2 agent tool lab", () => {
         openAIModel="gpt-5.6-terra"
         onOpenAIModelChange={() => {}}
         openAIKey=""
-        openCodeKeys={{ "opencode-console": "", "opencode-go": "" }}
+        openCodeKeys={{ "opencode-console": "" }}
       />,
     );
     expect(html).toContain("Agent Tool Lab");
@@ -271,7 +271,7 @@ it("omits the session-title credential caption even when a saved key is present"
       initialConversation={createManagerConversation()} title="Saved session"
       toolRegistry={toolRegistry} registry={new ProviderRegistry()} openAIModel="gpt-5.6-terra"
       onOpenAIModelChange={() => {}} openAIKey=""
-      openCodeKeys={{ 'opencode-console': '', 'opencode-go': '' }} />);
+      openCodeKeys={{ 'opencode-console': '' }} />);
     expect(html).toContain('Saved session');
     expect(html).not.toContain('Saved key: present');
     expect(html).not.toContain('Verification:');

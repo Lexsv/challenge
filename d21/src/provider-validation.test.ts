@@ -23,9 +23,9 @@ describe("provider-specific capabilities", () => {
       vi.fn().mockResolvedValue({ ok: true, json: async () => data }),
     );
     const registry = createProviderRegistry();
-    const go = registry.get("opencode-go")!;
+    const go = registry.get("opencode-console")!;
     const config = {
-      provider: "opencode-go",
+      provider: "opencode-console",
       model: "same-id",
       maxTokens: 512,
     };
@@ -50,7 +50,7 @@ describe("provider-specific capabilities", () => {
       }),
     ).toBeUndefined();
     expect(
-      registry.get("opencode-console")!.capabilities("same-id"),
+      registry.get("openai")!.capabilities("same-id"),
     ).toBeUndefined();
   });
 });
@@ -70,14 +70,14 @@ it("validates expert settings against its provider even when model IDs match", a
   };
   const registry = new ProviderRegistry([
     {
-      id: "first",
+      id: "openai",
       catalog: () => ["shared"],
       capabilities: () => capabilities,
       validate: (s) => (s.reasoning === "low" ? undefined : "Requires low"),
       execute: adapter,
     },
     {
-      id: "second",
+      id: "opencode-console",
       catalog: () => ["shared"],
       capabilities: () => capabilities,
       validate: (s) => (s.reasoning ? "Reasoning unsupported" : undefined),
@@ -89,14 +89,14 @@ it("validates expert settings against its provider even when model IDs match", a
     name: "x",
     description: "x",
     rolePrompt: "x",
-    provider: "first",
+    provider: "openai",
     model: "shared",
     maxTokens: 100,
     reasoning: "low",
   };
   expect(expertSettingsError(expert, "shared", registry)).toBeUndefined();
   expect(
-    expertSettingsError({ ...expert, provider: "second" }, "shared", registry),
+    expertSettingsError({ ...expert, provider: "opencode-console" }, "shared", registry),
   ).toBe("Reasoning unsupported");
   expect(
     expertSettingsError({ ...expert, provider: "missing" }, "shared", registry),
@@ -125,15 +125,15 @@ it("shows only enabled parameter rows across provider identities", async () => {
     execute,
   });
   const registry = new ProviderRegistry([
-    provider("one", ["low"]),
-    provider("two", []),
+    provider("openai", ["low"]),
+    provider("opencode-console", []),
   ]);
   const expert = {
     id: "x",
     name: "x",
     description: "x",
     rolePrompt: "x",
-    provider: "one",
+    provider: "openai",
     model: "shared",
     maxTokens: 100,
     reasoning: "low",
@@ -144,7 +144,7 @@ it("shows only enabled parameter rows across provider identities", async () => {
   );
   expect(
     expertConfigurationLabels(
-      { ...expert, provider: "two" },
+      { ...expert, provider: "opencode-console" },
       "shared",
       registry,
     ),
@@ -163,7 +163,7 @@ it("requires explicit provider identity for reasoning capability resolution", as
     await import("./provider-registry");
   const openAI = createProviderRegistry().get("openai")!;
   const fake = {
-    id: "opencode-go",
+    id: "opencode-console",
     catalog: () => ["gpt-5.6-terra"],
     capabilities: () => ({
       structuredOutput: true,
@@ -179,7 +179,7 @@ it("requires explicit provider identity for reasoning capability resolution", as
     registry.capabilitiesFor("openai", "gpt-5.6-terra")?.reasoningEfforts,
   ).toContain("low");
   expect(
-    registry.capabilitiesFor("opencode-go", "gpt-5.6-terra")?.reasoningEfforts,
+    registry.capabilitiesFor("opencode-console", "gpt-5.6-terra")?.reasoningEfforts,
   ).toEqual(["high"]);
   expect(registry.capabilitiesFor(undefined, "gpt-5.6-terra")).toBeUndefined();
   expect(registry.capabilitiesFor("unknown", "gpt-5.6-terra")).toBeUndefined();
@@ -190,7 +190,7 @@ it("isolates parameter policies between providers with the same model", async ()
     await import("./provider-registry");
   const openai = createProviderRegistry().get("openai")!;
   const custom = {
-    id: "custom",
+    id: "opencode-console",
     catalog: () => ["gpt-5.6-terra"],
     capabilities: () => ({
       structuredOutput: true,
@@ -210,15 +210,15 @@ it("isolates parameter policies between providers with the same model", async ()
     parameters: [{ id: "p", enabled: true, key: "input", value: '"value"' }],
   };
   expect(
-    registry.get("custom")!.validate({ ...config, provider: "custom" }),
+    registry.get("opencode-console")!.validate({ ...config, provider: "opencode-console" }),
   ).toBeUndefined();
   expect(
     registry.get("openai")!.validate({ ...config, provider: "openai" }),
   ).toMatch(/managed/i);
   expect(
-    registry.get("custom")!.validate({
+    registry.get("opencode-console")!.validate({
       ...config,
-      provider: "custom",
+      provider: "opencode-console",
       parameters: [{ ...config.parameters[0], key: "temperature" }],
     }),
   ).toMatch(/Unsupported/);
@@ -254,9 +254,9 @@ it("distinguishes supported, unsupported, and unknown parameter metadata", async
       }),
     }),
   );
-  const provider = createProviderRegistry().get("opencode-go")!;
+  const provider = createProviderRegistry().get("opencode-console")!;
   await provider.discover!();
-  const config = { provider: "opencode-go", model: "model", maxTokens: 100 };
+  const config = { provider: "opencode-console", model: "model", maxTokens: 100 };
   const param = (key: string) => [
     { id: "p", enabled: true, key, value: "0.5" },
   ];
@@ -309,9 +309,9 @@ it("does not infer OpenCode output-field support from the model output limit", a
       }),
     }),
   );
-  const provider = createProviderRegistry().get("opencode-go")!;
+  const provider = createProviderRegistry().get("opencode-console")!;
   await provider.discover!();
-  const config = { provider: "opencode-go", maxTokens: 100 };
+  const config = { provider: "opencode-console", maxTokens: 100 };
   expect(
     provider.validate({ ...config, model: "unknown-output" }),
   ).toBeUndefined();

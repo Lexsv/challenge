@@ -60,9 +60,9 @@ describe("OpenCode catalog", () => {
     const fetcher = vi
       .fn()
       .mockResolvedValue({ ok: true, json: async () => data });
-    await expect(discoverModels("go", fetcher)).resolves.toHaveLength(1);
+    await expect(discoverModels("console", fetcher)).resolves.toHaveLength(1);
     expect(fetcher).toHaveBeenCalledWith(
-      "https://opencode.ai/inference/go/v1/models",
+      "https://opencode.ai/inference/v1/models",
       { credentials: "omit", redirect: "error" },
     );
   });

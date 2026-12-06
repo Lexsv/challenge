@@ -19,34 +19,30 @@ describe("built-in connection settings", () => {
     expect(storage.removeItem).not.toHaveBeenCalled();
   });
 
-  it("presents two connections without making a request or changing catalog metadata", () => {
+  it("presents Console settings without making a request or changing catalog metadata", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     const before = structuredClone(catalog);
     const registry = createProviderRegistry();
-    const markup = renderToStaticMarkup(<BuiltinConnectionSettings registry={registry} keys={{ "opencode-console": "dummy-console", "opencode-go": "dummy-go" }} setKey={() => {}} />);
+    const markup = renderToStaticMarkup(<BuiltinConnectionSettings registry={registry} keys={{ "opencode-console": "dummy-console" }} setKey={() => {}} />);
     expect(markup).toContain("OpenCode connection");
     expect(markup).toContain("Discover capabilities");
     expect(markup).toContain("Verify connection");
     expect(markup).toContain('type="password"');
-    expect(registry.get("opencode-console")).not.toBe(registry.get("opencode-go"));
+    expect(registry.get("opencode-go")).toBeUndefined();
     expect(registry.modelOptionsFor("opencode-console")).toContain("gpt-6-astra");
     expect(registry.modelOptionsFor("opencode-go")).not.toContain("gpt-6-astra");
     expect(catalog).toEqual(before);
-    expect(INFERENCE_ENDPOINTS.console).not.toEqual(INFERENCE_ENDPOINTS.go);
-    expect(MODEL_ENDPOINTS.console).not.toEqual(MODEL_ENDPOINTS.go);
+    expect(Object.keys(INFERENCE_ENDPOINTS)).toEqual(["console"]);
+    expect(Object.keys(MODEL_ENDPOINTS)).toEqual(["console"]);
     expect(fetcher).not.toHaveBeenCalled();
     fetcher.mockRestore();
   });
 
   it("verifies only the explicitly requested connection with its own key", async () => {
     const consoleExecute = vi.fn().mockResolvedValue({ status: "succeeded", text: "ok", ms: 1 });
-    const goExecute = vi.fn().mockResolvedValue({ status: "failed", text: "", ms: 1 });
     const provider = (id: string, execute: typeof consoleExecute) => ({ id, catalog: () => ["model"], capabilities: () => ({ structuredOutput: true, maxOutputTokens: 1000, supportedParameters: {} }), validate: () => undefined, execute });
-    const registry = new ProviderRegistry([provider("opencode-console", consoleExecute), provider("opencode-go", goExecute)]);
+    const registry = new ProviderRegistry([provider("opencode-console", consoleExecute)]);
     expect(consoleExecute).not.toHaveBeenCalled();
-    expect(goExecute).not.toHaveBeenCalled();
-    expect(await verifyOpenCode(registry, "opencode-go", "dummy-go", "model")).toMatch(/failed/);
-    expect(goExecute).toHaveBeenCalledWith("dummy-go", expect.objectContaining({ settings: expect.objectContaining({ provider: "opencode-go", model: "model" }) }));
     expect(consoleExecute).not.toHaveBeenCalled();
     expect(await verifyOpenCode(registry, "opencode-console", "dummy-console", "model")).toBe("Verified");
     expect(consoleExecute).toHaveBeenCalledWith("dummy-console", expect.anything());

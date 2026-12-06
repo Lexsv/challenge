@@ -19,7 +19,7 @@ test('browser clock endpoint uses the backend timezone and forbids caching', asy
   assert.ok(Date.parse(localDateTime) >= start - 999 && Date.parse(localDateTime) <= Date.now());
 });
 
-for (const provider of ['openai', 'opencode-console', 'opencode-go']) {
+for (const provider of ['openai', 'opencode-console']) {
   test(`${provider} samples the server at dispatch including after a tool result crosses midnight`, async () => {
     const times = ['2026-11-25T04:59:59Z', '2026-11-25T05:00:00Z'];
     const bodies = [];

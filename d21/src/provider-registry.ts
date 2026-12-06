@@ -1,3 +1,4 @@
+import { activeProviders, isActiveProvider } from "./active-providers.ts";
 import {embeddingModels,isEmbeddingModel} from "./embedding-config.ts";
 import {browserCatalogStorage, loadModelCatalog, saveModelCatalog, type CatalogStorage} from './model-catalog-storage.ts';
 import type { ModelFeatures } from "./model-capabilities";
@@ -20,10 +21,6 @@ import {
   type DiscoveredModel,
 } from "./opencode-catalog.ts";
 
-// Documented Go IDs that are also present in the existing bundled catalog.
-// https://opencode.ai/docs/console/go/
-const goModelIds = new Set(["grok-4.7", "gpt-6-luna", "claude-haiku-5-5", "gemini-4-argon", "glm-5.3-flash", "glm-5.3", "kimi-k3", "kimi-k2.7-code", "deepseek-v4.1-flash", "deepseek-v4-pro", "minimax-m3", "qwen3.8-flash", "crouton-alpha-free", "beam-free"]);
-
 export type ParameterSupport = "supported" | "unsupported" | "unknown";
 export function parameterSupport(
   metadata: Readonly<Record<string, boolean>> | undefined,
@@ -43,11 +40,7 @@ export type ProviderModelCapabilities = {
   contextWindow?: number;
   supportedParameters: Readonly<Record<string, boolean>>;
 };
-export const providerInfo = {
-  openai:{label:"OpenAI",week2:true},
-  "opencode-console":{label:"OpenCode Console",week2:true},
-  "opencode-go":{label:"OpenCode Go",week2:false}
-} as const;
+export const providerInfo = activeProviders;
 
 export type ProviderAdapter = {
   label?:string;
@@ -80,6 +73,7 @@ export class ProviderRegistry {
     providers.forEach((provider) => this.register(provider));
   }
   register(provider: ProviderAdapter) {
+    if (!isActiveProvider(provider.id) && !(provider.id === "gemini" && provider.executionAvailable === false)) throw new Error("Unsupported active provider.");
     if (this.providers.has(provider.id))
       throw new Error("Provider already registered.");
     this.providers.set(provider.id, provider);
@@ -177,26 +171,26 @@ export function createProviderRegistry(
       validSettings(config) ? undefined : "Invalid historical OpenAI settings.",
     execute: openAI === respond ? (key, request) => respondAtEndpoint(key, request, registry.endpointFor("openai")!) : openAI,
   });
-  for (const mode of ["console", "go"] as const) {
-    const id: "opencode-console" | "opencode-go" = `opencode-${mode}`;
+  {
+    const mode = "console";
+    const id = "opencode-console";
     const storage = () => (options.catalogStorage ?? browserCatalogStorage)();
     const restoreCatalog = () => {
-      if(mode !== 'console') return [];
       try {return loadModelCatalog(registry.endpointFor(id)!, storage());} catch {return [];}
     };
     const discovered = new Map<string, DiscoveredModel>(restoreCatalog().map(model=>[model.id,model]));
     let endpointVersion = 0;
     registry.register({
-      id, label:providerInfo[id].label,savedOnly:mode==="go",
+      id, label:providerInfo[id].label,
       allowUndiscoveredSelection: true,
       limits: (model) => discovered.get(model),
       modelFeatures: (model) => discovered.get(model)?.features,
-      catalog: () => mode === "console" ? Array.from(new Set([...catalog.map((model) => model.id), ...discovered.keys()])).filter((model) => consoleModelSelectable(model, discovered.get(model))) : Array.from(new Set([...catalog.map((model) => model.id).filter((model) => goModelIds.has(model)), ...discovered.keys()])),
+      catalog: () => Array.from(new Set([...catalog.map((model) => model.id), ...discovered.keys()])).filter((model) => consoleModelSelectable(model, discovered.get(model))),
       discover: async () => {
         const version = endpointVersion;
         const models = await discoverModels(mode, options.catalogFetch ?? fetch, discoveryEndpoint(id, registry.endpointFor(id)!));
         if (version !== endpointVersion) throw new Error("Endpoint changed during model discovery.");
-        if(mode === 'console') {
+        {
           try {saveModelCatalog(registry.endpointFor(id)!, models, storage());}
           catch {throw new Error('Model catalog could not be saved. Retry Refresh Models.');}
         }

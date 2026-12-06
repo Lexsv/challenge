@@ -1,3 +1,4 @@
+import { discloseRag } from "./invariant-disclosure.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import {
   classifyRule,
@@ -197,6 +198,7 @@ export function createInvariantStore(db) {
         p[key] = redactLiterals(p[key], rules);
       else p[key] = redactValue(p[key], rules);
     }
+    if (p.rag) p.rag = discloseRag(p.rag, rules, { reviewed: !semantic });
     return { ...event, payload: p };
   }
   function securityEvent(s, turnId) {

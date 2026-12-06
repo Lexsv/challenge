@@ -130,7 +130,7 @@ test("Wetterdienst limits retain their exact tuple constraints across provider p
   const tuple = schema => schema.properties.limits.anyOf[0].additionalProperties;
   const original = structuredClone(inputSchema);
   const required = { provider: "dwd", network: "observation", parameters: "temperature" };
-  for (const provider of ["openai", "opencode-console", "opencode-go"]) {
+  for (const provider of ["openai", "opencode-console"]) {
     const prepare = createProviderInputValidator(provider);
     const adapted = prepare(inputSchema, 0, { normalizeNullableInput: true });
     assert.ok(adapted.ok);
@@ -215,7 +215,7 @@ function dispatch(
   );
 }
 
-for (const provider of ["openai", "opencode-console", "opencode-go"]) {
+for (const provider of ["openai", "opencode-console"]) {
   test(
     provider +
       " preserves nested constraints, supports unique aliases and routes the parsed call",
@@ -393,7 +393,7 @@ test("nullable catalog inputs retain constraints on the provider wire and at aut
     [{ name: "C4", constrained: null }, true], [{ name: "C4", constrained: "yes" }, true],
     [{ name: "C4", constrained: "no" }, false], [{ name: "C4", extra: true }, false],
   ];
-  for (const provider of ["openai", "opencode-console", "opencode-go"]) {
+  for (const provider of ["openai", "opencode-console"]) {
     const snapshot = resolveWeek4Tools({ db: f.db, registry: f.registry, provider,
       scope: () => ({ sessionId: f.a, runId: "fixture" }), now: () => 40000,
       policy: () => grants, actionContracts: () => [],

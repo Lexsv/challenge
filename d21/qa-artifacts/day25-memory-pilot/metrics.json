@@ -1,0 +1,114 @@
+[
+  {
+    "id": "retention",
+    "turns": 5,
+    "requestedModel": "gpt-5.6-luna",
+    "returnedModels": [
+      "gpt-5.6-luna"
+    ],
+    "inputs": 15722,
+    "outputs": 1604,
+    "total": 17326,
+    "requestCount": 7,
+    "estimatedUSD": 0.005142379999999999,
+    "sessionReconciled": true,
+    "reopenEqual": true,
+    "unchangedTurns": [
+      [
+        "recall",
+        true
+      ],
+      [
+        "independent",
+        true
+      ],
+      [
+        "contradiction",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "cache",
+    "turns": 7,
+    "requestedModel": "gpt-5.6-luna",
+    "returnedModels": [
+      "gpt-5.6-luna"
+    ],
+    "inputs": 29001,
+    "outputs": 2940,
+    "total": 31941,
+    "requestCount": 10,
+    "estimatedUSD": 0.009447810000000001,
+    "sessionReconciled": true,
+    "reopenEqual": true,
+    "unchangedTurns": [
+      [
+        "recall",
+        true
+      ],
+      [
+        "independent",
+        true
+      ],
+      [
+        "pending",
+        true
+      ],
+      [
+        "ambiguous",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "ru-cache",
+    "turns": 4,
+    "requestedModel": "gpt-5.6-luna",
+    "returnedModels": [
+      "gpt-5.6-luna"
+    ],
+    "inputs": 11766,
+    "outputs": 1057,
+    "total": 12823,
+    "requestCount": 5,
+    "estimatedUSD": 0.0028597400000000004,
+    "sessionReconciled": true,
+    "reopenEqual": true,
+    "unchangedTurns": [
+      [
+        "recall",
+        true
+      ],
+      [
+        "independent",
+        true
+      ]
+    ]
+  },
+  {
+    "id": "ru-auth",
+    "turns": 4,
+    "requestedModel": "gpt-5.6-luna",
+    "returnedModels": [
+      "gpt-5.6-luna"
+    ],
+    "inputs": 12214,
+    "outputs": 824,
+    "total": 13038,
+    "requestCount": 5,
+    "estimatedUSD": 0.00337708,
+    "sessionReconciled": true,
+    "reopenEqual": true,
+    "unchangedTurns": [
+      [
+        "recall",
+        true
+      ],
+      [
+        "independent",
+        true
+      ]
+    ]
+  }
+]

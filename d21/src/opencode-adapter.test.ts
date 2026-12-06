@@ -2,18 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { openCodeAdapter } from "./opencode-adapter";
 
 describe("OpenCode request boundary", () => {
-  it("routes to the documented Go endpoint and keeps disabled parameters out", async () => {
+  it("routes to the documented Console endpoint and keeps disabled parameters out", async () => {
     const fetcher = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        model: "test",
+        model: "kimi-k3",
         choices: [{ message: { content: "answer" }, finish_reason: "stop" }],
         usage: { prompt_tokens: 2, completion_tokens: 3 },
       }),
     });
-    const result = await openCodeAdapter("go", fetcher)("dummy-key", {
+    const result = await openCodeAdapter("console", fetcher)("dummy-key", {
       settings: {
-        model: "test",
+        model: "kimi-k3",
         maxTokens: 128,
         parameters: [
           { id: "1", enabled: true, key: "temperature", value: "0.7" },
@@ -26,11 +26,11 @@ describe("OpenCode request boundary", () => {
     expect(result.status).toBe("succeeded");
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe(
-      "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      "https://opencode.ai/inference/openai/v1/chat/completions",
     );
     expect(init.redirect).toBe("error");
     expect(JSON.parse(init.body)).toMatchObject({
-      model: "test",
+      model: "kimi-k3",
       temperature: 0.7,
     });
     expect(JSON.parse(init.body)).not.toHaveProperty("top_p");
@@ -56,9 +56,9 @@ it("maps the output limit in OpenCode requests and rejects managed fields", asyn
       choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
     }),
   });
-  const adapter = openCodeAdapter("go", fetcher);
+  const adapter = openCodeAdapter("console", fetcher);
   const config = {
-    model: "test",
+    model: "kimi-k3",
     maxTokens: 128,
     parameters: [
       { id: "x", enabled: true, key: "max_output_tokens", value: "64" },
@@ -99,8 +99,8 @@ it.each([
     const fetcher = vi
       .fn()
       .mockResolvedValue(new Response(body, { status: 400 }));
-    const result = await openCodeAdapter("go", fetcher)("dummy-key", {
-      settings: { model: "test", maxTokens: 128 },
+    const result = await openCodeAdapter("console", fetcher)("dummy-key", {
+      settings: { model: "kimi-k3", maxTokens: 128 },
       instructions: "",
       input: "",
     });

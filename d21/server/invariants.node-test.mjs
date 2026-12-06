@@ -582,7 +582,7 @@ test("protected turns cannot switch away from enforcement through context, provi
     const s = "/api/sessions/" + child;
     const before = mock.calls.length;
     const result = await turn(s, "Please write Facebook.", {
-      provider: "opencode-go",
+      provider: "opencode-console",
       model: "alternative",
     });
     assert.equal(result.status, 422);

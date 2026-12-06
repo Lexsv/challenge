@@ -121,12 +121,12 @@ it.each<[SavedCredentialStatus, boolean]>([
   expect(configuredProviderProblem(status)).toBe(expected);
 });
 
-it("shows a configured Go provider and its actionable status in the list", () => {
+it("does not restore a removed provider from legacy credential status", () => {
   const snapshot = vi.spyOn(credentials, "getSnapshot").mockReturnValue({
-    "opencode-go": { saved: true, verification: "retryable", reason: "permission" }
+    ["opencode-go" as string]: { saved: true, verification: "retryable", reason: "permission" }
   });
   try {
-    expect(renderToStaticMarkup(<Providers model="fixture" />)).toContain('aria-label="OpenCode Go: Not verified · Access denied"');
+    expect(renderToStaticMarkup(<Providers model="fixture" />)).not.toContain('OpenCode Go');
   } finally {
     snapshot.mockRestore();
   }
@@ -163,4 +163,14 @@ it('uses the same unique model identities for Models and Pricing with explicit t
 it('does not draw misleading pricing bars for unavailable rates',()=>{
  const html=renderToStaticMarkup(<ProviderModelTable ids={['unknown-model']} provider="openai" selectedModel="" view="pricing" registry={createProviderRegistry()} onConfigure={()=>{}}/>);
  expect(html.match(/Unavailable/g)?.length).toBe(3);expect(html).not.toContain('role="progressbar"');expect(html).toContain('Pricing source for unknown-model');
+});
+
+
+it("does not restore removed connections from historical custom-provider storage", () => {
+  vi.stubGlobal("sessionStorage", {getItem:()=>JSON.stringify([{id:"opencode-go",name:"OpenCode Go",endpoint:"https://example.test",models:[]}])});
+  try {
+    const markup=renderToStaticMarkup(<Providers model="fixture" />);
+    expect(markup).toContain("Connections (2)");
+    expect(markup).not.toContain("OpenCode Go");
+  } finally {vi.unstubAllGlobals();}
 });

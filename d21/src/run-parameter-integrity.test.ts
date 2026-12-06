@@ -52,7 +52,7 @@ describe("current run parameter identity", () => {
   );
   it("keeps custom-provider rows absent rather than inserting OpenAI defaults", () => {
     const provider = {
-      id: "custom",
+      id: "opencode-console",
       catalog: () => ["model"],
       capabilities: () => ({
         structuredOutput: true,
@@ -68,7 +68,7 @@ describe("current run parameter identity", () => {
     };
     const registry = new ProviderRegistry([provider]);
     const expert: Expert = {
-      provider: "custom",
+      provider: "opencode-console",
       model: "model",
       maxTokens: 100,
       id: "x",
@@ -76,8 +76,8 @@ describe("current run parameter identity", () => {
       description: "d",
       rolePrompt: "r",
     };
-    const run = createRun("q", "", [expert], "model", "custom", registry, {
-      provider: "custom",
+    const run = createRun("q", "", [expert], "model", "opencode-console", registry, {
+      provider: "opencode-console",
       model: "model",
       maxTokens: 100,
     });

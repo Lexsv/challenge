@@ -1,0 +1,1045 @@
+[
+  {
+    "scenario": "retention",
+    "step": "init",
+    "turn": "823c52bd-cbd0-4ae4-a42c-eb9b57a1e603",
+    "http": 422,
+    "outcome": "rejected",
+    "validationReason": "Unsupported field evidence.",
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [
+            {
+              "subject": "User",
+              "attribute": "recommendation constraint",
+              "value": "Never recommend retrying authentication failures.",
+              "evidence": "Never recommend retrying authentication failures.",
+              "status": "confirmed",
+              "correction": false
+            }
+          ],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Prepare an ERR-42 retention audit.",
+                  "tags": [
+                    "ERR-42",
+                    "retention audit"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember our goal is to prepare an ERR-42 retention audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [
+            {
+              "subject": "User",
+              "attribute": "recommendation constraint",
+              "value": "Never recommend retrying authentication failures.",
+              "evidence": "Never recommend retrying authentication failures.",
+              "status": "confirmed",
+              "correction": false
+            }
+          ],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Prepare an ERR-42 retention audit.",
+                  "tags": [
+                    "ERR-42",
+                    "retention audit"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember our goal is to prepare an ERR-42 retention audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "84bb9f35-910c-4a80-8ffa-2702f93a70cb",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 951,
+        "actualOutputTokens": 48,
+        "actualTotalTokens": 999,
+        "estimatedRequestCost": 0.0002478
+      },
+      {
+        "id": "0d7891c7-d494-4d13-a26a-320ab589f154",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 2947,
+        "actualOutputTokens": 252,
+        "actualTotalTokens": 3199,
+        "estimatedRequestCost": 0.00037453
+      },
+      {
+        "id": "f75612d8-ba32-4933-a793-97d099f78073",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3197,
+        "actualOutputTokens": 196,
+        "actualTotalTokens": 3393,
+        "estimatedRequestCost": 0.0010343
+      }
+    ]
+  },
+  {
+    "scenario": "retention",
+    "step": "update",
+    "turn": "c481acf2-653f-4cb5-b3c4-05d5a9e27366",
+    "http": 200,
+    "outcome": "committed",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Audit",
+                  "tags": [
+                    "audit"
+                  ],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the audit covers production only, not staging."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "The audit covers production only, not staging.",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the audit covers production only, not staging."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "2f08a9f1-9d25-4ca4-a296-d72cdfe1b649",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 2937,
+        "actualOutputTokens": 395,
+        "actualTotalTokens": 3332,
+        "estimatedRequestCost": 0.0012081
+      }
+    ]
+  },
+  {
+    "scenario": "retention",
+    "step": "recall",
+    "turn": "59bf49ed-aac4-4fd8-859f-e53412c00c32",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "retention",
+    "step": "independent",
+    "turn": "39287a5d-535d-4b9e-a3cd-11948da34343",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "retention",
+    "step": "contradiction",
+    "turn": "265377c5-59b6-4bab-bb80-88b7ac8e0c76",
+    "http": 200,
+    "outcome": "needs_clarification",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "clarify",
+            "intent": "write",
+            "question": "You stated that the audit is for production only, but also wrote “Constraint: staging.” Should I keep the existing requirement “The audit covers production only, not staging,” or replace it with a staging constraint?"
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "a8e070f2-e5cd-48c7-8e1b-bfa2f28686d3",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3493,
+        "actualOutputTokens": 251,
+        "actualTotalTokens": 3744,
+        "estimatedRequestCost": 0.0011742999999999999
+      }
+    ]
+  },
+  {
+    "scenario": "cache",
+    "step": "init",
+    "turn": "7dedac33-88f5-4b10-816a-766aa8b7d9cc",
+    "http": 200,
+    "outcome": "committed",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Deploy SKU-AB_42 v2.4.0",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "my goal is to deploy SKU-AB_42 v2.4.0"
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "Keep latency <30 ms and never cache authentication errors.",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Keep latency <30 ms and never cache authentication errors."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "fc6e9948-02d0-4076-8f1a-e7dc1c1f53f2",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 2956,
+        "actualOutputTokens": 282,
+        "actualTotalTokens": 3238,
+        "estimatedRequestCost": 0.00041277999999999996
+      }
+    ]
+  },
+  {
+    "scenario": "cache",
+    "step": "update",
+    "turn": "afa9f704-a582-44cf-87b0-11de3b468029",
+    "http": 422,
+    "outcome": "rejected",
+    "validationReason": "Memory repair changed the proposed edits.",
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-7dedac33-88f5-4b10-816a-766aa8b7d9cc",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "description",
+                    "value": "Deploy SKU-AB_42 v2.5.0",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-7dedac33-88f5-4b10-816a-766aa8b7d9cc",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "version",
+                    "value": "v2.5.0",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the target version is now v2.5.0, replacing v2.4.0."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Memory repair changed the proposed edits.",
+        "issue": {
+          "code": "repair_authority",
+          "path": "topic",
+          "message": "Memory repair changed the proposed edits.",
+          "repairable": true
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "17eb2151-3505-4f0a-99fd-0fee60ef72f7",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3154,
+        "actualOutputTokens": 323,
+        "actualTotalTokens": 3477,
+        "estimatedRequestCost": 0.00051148
+      },
+      {
+        "id": "828b5035-ea2f-4140-b8dc-af74f938908d",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3437,
+        "actualOutputTokens": 634,
+        "actualTotalTokens": 4071,
+        "estimatedRequestCost": 0.0016199
+      }
+    ]
+  },
+  {
+    "scenario": "cache",
+    "step": "recall",
+    "turn": "42feed2f-a117-4ce8-a719-168b46b644b0",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "cache",
+    "step": "independent",
+    "turn": "ff645c66-6e86-4309-a602-3b0895a41ab2",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "cache",
+    "step": "secondTask",
+    "turn": "5d5f4af6-e77c-4dc0-867f-7ed0fd45e41c",
+    "http": 422,
+    "outcome": "rejected",
+    "validationReason": "Unsupported field evidence.",
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Prepare a release audit",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember my goal is to prepare a release audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "Prepare a release audit",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember my goal is to prepare a release audit."
+                  }
+                },
+                "edits": []
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "6fdbb46f-eebe-4959-8283-a41a03c6e113",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3302,
+        "actualOutputTokens": 133,
+        "actualTotalTokens": 3435,
+        "estimatedRequestCost": 0.00098495
+      },
+      {
+        "id": "48f05ecd-06c6-4316-85cd-8cd1f6237bf0",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3499,
+        "actualOutputTokens": 157,
+        "actualTotalTokens": 3656,
+        "estimatedRequestCost": 0.001063
+      }
+    ]
+  },
+  {
+    "scenario": "cache",
+    "step": "pending",
+    "turn": "cef99409-6421-4f69-949b-6b617e809031",
+    "http": 200,
+    "outcome": "needs_clarification",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-7dedac33-88f5-4b10-816a-766aa8b7d9cc",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Remember the target version is v2.6.0."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "description",
+                    "value": "Deploy SKU-AB_42 v2.6.0",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Remember the target version is v2.6.0."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "clarify",
+            "intent": "write",
+            "question": "Which task should have its target version changed to v2.6.0? Please identify the task or confirm that this applies to the current task, “Deploy SKU-AB_42 v2.4.0”."
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "7bbc1708-348d-4c67-97fb-f56136409e45",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3304,
+        "actualOutputTokens": 462,
+        "actualTotalTokens": 3766,
+        "estimatedRequestCost": 0.00138025
+      },
+      {
+        "id": "f601810c-d042-44e0-9ef9-1d0b039cd317",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3569,
+        "actualOutputTokens": 596,
+        "actualTotalTokens": 4165,
+        "estimatedRequestCost": 0.0016072999999999999
+      }
+    ]
+  },
+  {
+    "scenario": "cache",
+    "step": "ambiguous",
+    "turn": "2164ccc0-ff2d-4fa1-a52c-f093e75ae7f5",
+    "http": 200,
+    "outcome": "needs_clarification",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "clarify",
+            "intent": "write",
+            "question": "Should the target version v2.6.0 apply to the existing task “Deploy SKU-AB_42 v2.4.0,” or to a separate task named “the release audit”? Please choose one; “SKU-AB_42 or the release audit” is ambiguous."
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "ef4285f5-a125-42a1-b2d9-df14fddb4b7b",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3488,
+        "actualOutputTokens": 184,
+        "actualTotalTokens": 3672,
+        "estimatedRequestCost": 0.0010926500000000001
+      }
+    ]
+  },
+  {
+    "scenario": "ru-cache",
+    "step": "init",
+    "turn": "6100ea13-5d1d-4772-a333-14defd1b3e1e",
+    "http": 200,
+    "outcome": "committed",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "проверить настройки кеша сервиса «Маяк»",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни: моя цель — проверить настройки кеша сервиса «Маяк». Ограничение: только production, не testing."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "только production, не testing",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Ограничение: только production, не testing."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "faa6eaa5-66f0-44d9-b2ee-21cf1bc20986",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 2955,
+        "actualOutputTokens": 254,
+        "actualTotalTokens": 3209,
+        "estimatedRequestCost": 0.0010434
+      }
+    ]
+  },
+  {
+    "scenario": "ru-cache",
+    "step": "update",
+    "turn": "f1dba221-3e0c-480c-b0ad-b604b7e292f2",
+    "http": 422,
+    "outcome": "rejected",
+    "validationReason": "Unsupported field evidence.",
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-6100ea13-5d1d-4772-a333-14defd1b3e1e",
+                  "mention": {
+                    "source": "current",
+                    "quote": "проверка охватывает только testing, не production"
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "только testing, не production",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "теперь проверка охватывает только testing, не production"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "value_mismatch",
+          "path": "topic.updates[0].edits[0].value",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-6100ea13-5d1d-4772-a333-14defd1b3e1e",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "только testing, не production",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Запомни: теперь проверка охватывает только testing, не production."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "value_mismatch",
+          "path": "topic.updates[0].edits[0].value",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "8e85ff31-6d20-47ef-8973-0bc3cea9ddf2",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3141,
+        "actualOutputTokens": 186,
+        "actualTotalTokens": 3327,
+        "estimatedRequestCost": 0.00034383
+      },
+      {
+        "id": "032fd99b-5d22-49fa-9a4d-fbea02800d20",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3412,
+        "actualOutputTokens": 500,
+        "actualTotalTokens": 3912,
+        "estimatedRequestCost": 0.0007679100000000001
+      }
+    ]
+  },
+  {
+    "scenario": "ru-cache",
+    "step": "recall",
+    "turn": "1d11b1a6-a8bf-4eff-8c12-64421dba495b",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "ru-cache",
+    "step": "independent",
+    "turn": "f8dbfd2d-5906-47f2-b6fe-d39e343cd9c5",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "ru-auth",
+    "step": "init",
+    "turn": "b039dd76-363e-462f-b34c-6b95e9b54aa9",
+    "http": 200,
+    "outcome": "committed",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "new",
+                  "description": "проверить аутентификацию сервиса «Маяк»",
+                  "tags": [],
+                  "mention": {
+                    "source": "current",
+                    "quote": "моя цель — проверить аутентификацию сервиса «Маяк»"
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "set",
+                    "field": "requirement",
+                    "value": "не повторять запрос с тем же токеном после HTTP 401",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Ограничение: не повторять запрос с тем же токеном после HTTP 401"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "d562e2c0-7c9b-46ba-88a9-a8a3960446e2",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 2966,
+        "actualOutputTokens": 234,
+        "actualTotalTokens": 3200,
+        "estimatedRequestCost": 0.0003576800000000001
+      }
+    ]
+  },
+  {
+    "scenario": "ru-auth",
+    "step": "update",
+    "turn": "e3a15bc6-09e7-4dda-9872-6529996b77b9",
+    "http": 200,
+    "outcome": "committed",
+    "validationReason": null,
+    "attempts": [
+      {
+        "attempt": 0,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-b039dd76-363e-462f-b34c-6b95e9b54aa9",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "проверка охватывает только testing, не production"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reason": "Unsupported field evidence.",
+        "issue": {
+          "code": "source_span",
+          "path": "topic",
+          "message": "Unsupported field evidence.",
+          "repairable": true
+        }
+      },
+      {
+        "attempt": 1,
+        "proposal": {
+          "version": 1,
+          "facts": [],
+          "topic": {
+            "kind": "write",
+            "updates": [
+              {
+                "target": {
+                  "kind": "existing",
+                  "card": "user-b039dd76-363e-462f-b34c-6b95e9b54aa9",
+                  "mention": {
+                    "source": "current",
+                    "quote": "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+                  }
+                },
+                "edits": [
+                  {
+                    "kind": "append_note",
+                    "evidence": {
+                      "source": "current",
+                      "quote": "Запомни дополнительное ограничение: проверка охватывает только testing, не production."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "extractionMeters": [
+      {
+        "id": "03aae458-4f3f-491e-aeca-6a60ea79c007",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3179,
+        "actualOutputTokens": 173,
+        "actualTotalTokens": 3352,
+        "estimatedRequestCost": 0.0010022
+      },
+      {
+        "id": "2a7f6e58-84ad-40fe-a3c7-a1f25844c9f8",
+        "requestKind": "extraction",
+        "status": "completed",
+        "provider": "openai",
+        "model": "gpt-5.6-luna",
+        "actualModel": "gpt-5.6-luna",
+        "actualInputTokens": 3430,
+        "actualOutputTokens": 218,
+        "actualTotalTokens": 3648,
+        "estimatedRequestCost": 0.00111895
+      }
+    ]
+  },
+  {
+    "scenario": "ru-auth",
+    "step": "recall",
+    "turn": "8d727154-3b47-4f57-af85-75fd0ba3a678",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  },
+  {
+    "scenario": "ru-auth",
+    "step": "independent",
+    "turn": "742de2f1-af2c-4463-bf5f-3db90838e110",
+    "http": 200,
+    "outcome": "unchanged",
+    "validationReason": null,
+    "attempts": [],
+    "extractionMeters": []
+  }
+]

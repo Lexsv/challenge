@@ -5,7 +5,7 @@ const laboratoryDefinitions = [
   { week: 2, firstDay: 6, lastDay: 10 },
   { week: 3, firstDay: 11, lastDay: 15 },
   { week: 4, firstDay: 16, lastDay: 20 },
-  { week: 5, firstDay: 21, lastDay: 24 },
+  { week: 5, firstDay: 21, lastDay: 25 },
 ] as const;
 export type LabsWeek = `week${(typeof laboratoryDefinitions)[number]["week"]}`;
 export const laboratoryWeeks = Object.freeze(

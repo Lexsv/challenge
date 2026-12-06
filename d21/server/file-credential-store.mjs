@@ -1,9 +1,10 @@
+import { activeProviderIds } from "../src/active-providers.ts";
 import { constants } from 'node:fs';
 import { chmod, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const providers = new Set(['openai', 'opencode-console', 'opencode-go']);
+const providers = new Set(activeProviderIds);
 
 /** Local Docker volume storage. Keys are plaintext and protected by filesystem permissions. */
 export class FileCredentialStore {

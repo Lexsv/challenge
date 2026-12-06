@@ -1,8 +1,10 @@
+import { retrievalStore } from "./knowledge-retrieval-state";
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import type { ReactNode, ReactElement } from "react";
 const hooks = vi.hoisted(() => ({ cells: [] as any[], cursor: 0 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useState: (initial: any) => {
     const i = hooks.cursor++;
     if (!(i in hooks.cells))
@@ -112,6 +114,7 @@ const analysis: QueryAnalysisSnapshot = {
   error: null,
 };
 beforeEach(() => {
+  retrievalStore.refresh();
   hooks.cells = [];
   hooks.cursor = 0;
   vi.mocked(answerRequest)

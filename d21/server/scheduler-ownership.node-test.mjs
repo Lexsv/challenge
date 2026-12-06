@@ -68,11 +68,11 @@ test("unattended execution discovers the selected provider catalog without a bro
   let discoveries = 0;
   const provider = invariantProvider(undefined, () => assert.fail("no inference during setup"), async () => {
     discoveries++;
-    return Response.json({data: [{id:"fixture-only",limit:{context:8192,output:1024}}]});
+    return Response.json({data: [{id:"kimi-k3",cost:{text:{input:{price:1},output:{price:1}}},limit:{context:8192,output:1024}}]});
   });
-  assert.ok(!provider.registry.modelOptionsFor("opencode-go").includes("fixture-only"));
-  await provider.scheduledAdapter("opencode-go", "fixture-only", 0);
-  await provider.scheduledAdapter("opencode-go", "fixture-only", 0);
+  assert.equal(provider.registry.get("opencode-console").limits("kimi-k3"),undefined);
+  await provider.scheduledAdapter("opencode-console", "kimi-k3", 0);
+  await provider.scheduledAdapter("opencode-console", "kimi-k3", 0);
   assert.equal(discoveries, 1);
-  assert.ok(provider.registry.modelOptionsFor("opencode-go").includes("fixture-only"));
+  assert.equal(provider.registry.get("opencode-console").limits("kimi-k3").contextWindow,8192);
 });

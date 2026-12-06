@@ -52,6 +52,9 @@ export type HistoryRecord = {
     strategy?: RagQuestion["strategy"] | null;
   };
   result?: null | {
+    insufficient?:boolean;
+    withheld?: boolean;
+    conversation?:{originalQuestion?:string;standaloneQuestion?:string;retrievalInputs?:{vector:string|null;lexical:string|null};retrievalRequired?:boolean;memory?:unknown;reconstruction?:{status?:string;provider?:string;model?:string;usage?:unknown;durationMs?:number;request?:unknown;response?:unknown}};
     queryAnalysis?: QueryAnalysisSnapshot | null;
     quotationValidation?: QuotationValidation | null;
     citationWarning?: string | null;
@@ -101,8 +104,12 @@ export function HistoryExecutionDetails({
   navigation,
   onNavigate,
   onClose,
+  detailsExtra,
+  compactChunks = true,
 }: {
   record: HistoryRecord;
+  detailsExtra?: import("react").ReactNode;
+  compactChunks?:boolean;
   navigation?: HistoryNavigation | null;
   onNavigate?: (tab: number, ref?: string) => void;
   onClose?: () => void;
@@ -292,6 +299,7 @@ export function HistoryExecutionDetails({
         note: r.queryAnalysis.usage?.costSource ?? undefined,
       },
     );
+  if(s?.conversationUsage)usage.push({label:"All chat stages — input tokens",value:number(s.conversationUsage.inputTokens)},{label:"All chat stages — output tokens",value:number(s.conversationUsage.outputTokens)},{label:"All chat stages — total tokens",value:number(s.conversationUsage.totalTokens)});
   return (
     <Dialog
       open={!!current}
@@ -363,6 +371,7 @@ export function HistoryExecutionDetails({
                 gap: 1.5,
               }}
             >
+              {detailsExtra}
               {[
                 { title: "Configuration", rows: configuration },
                 { title: "Token Usage", rows: usage },
@@ -428,7 +437,7 @@ export function HistoryExecutionDetails({
                 sources={historicalContext(record)}
                 stats={s}
                 validation={validation}
-                compact
+                compact={compactChunks}
                 focus={current.focus}
               />
             </>

@@ -66,7 +66,7 @@ it.each([99,100,101])('handles a %i-token request against a 100-token limit',asy
   expect(assess.mock.calls.length).toBeLessThanOrEqual(3);
 });
 
-it.each(['openai','opencode-console','opencode-go'] as const)('formats and accounts for habits in %s answer requests',async providerId=>{
+it.each(['openai','opencode-console'] as const)('formats and accounts for habits in %s answer requests',async providerId=>{
   const bodies:Record<string,unknown>[]=[], registry=new ProviderRegistry();
   const transport=vi.fn(async (_provider:string,body:Record<string,unknown>)=>{
     bodies.push(body);

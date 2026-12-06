@@ -1,3 +1,5 @@
+import { isActiveProvider } from "../src/active-providers.ts";
+import { ConversationalRag } from "./conversational-rag.mjs";
 import { createQueryHistory, queryHistoryRoutes } from './knowledge-query-history.mjs';
 import { explorerRoute } from "./knowledge-explorer.mjs";
 import { RagService, conversationalAdapter, ragRoutes } from "./knowledge-rag.mjs";
@@ -104,7 +106,7 @@ function validateContext(p) {
 
 function validateMeter(p, sessionId) {
   const fields = ['id', 'sessionId', 'runId', 'toolExecutionOffset', 'provider', 'model', 'actualModel', 'requestKind', 'sentInputTokens', 'beforeInputTokens', 'afterInputTokens', 'compacted', 'library', 'startedAt', 'endedAt', 'status', 'encoding', 'estimatedInputTokens', 'actualInputTokens', 'actualOutputTokens', 'actualTotalTokens', 'cachedInputTokens', 'cacheWriteTokens', 'longCacheWriteTokens', 'providerRequestCost', 'providerCostEstimated', 'pricing', 'actualPricing', 'estimatedInputCost', 'estimatedRequestCost'];
-  if (Object.keys(p).some((key) => !fields.includes(key)) || p.sessionId !== sessionId || p.library !== 'js-tiktoken' || !['openai', 'opencode-console', 'opencode-go'].includes(p.provider) || typeof p.model !== 'string' || p.model.length > 200 || !['running', 'completed', 'failed', 'incomplete'].includes(p.status)) return null;
+  if (Object.keys(p).some((key) => !fields.includes(key)) || p.sessionId !== sessionId || p.library !== 'js-tiktoken' || !isActiveProvider(p.provider) || typeof p.model !== 'string' || p.model.length > 200 || !['running', 'completed', 'failed', 'incomplete'].includes(p.status)) return null;
   if (typeof p.runId !== 'string' || !Number.isFinite(p.startedAt) || (p.endedAt !== undefined && !Number.isFinite(p.endedAt))) return null;
   if (p.requestKind !== undefined && !['answer', 'summary', 'extraction'].includes(p.requestKind)) return null;
   if (p.compacted !== undefined && typeof p.compacted !== 'boolean') return null;
@@ -299,6 +301,7 @@ export function createSessionServer(databasePath, options = {}) {
   const schedulerRoute = schedulerRoutes(db, scheduledTasks, journalRoute);
   const commands = createChatCommands(db, invariantStore, options.invariantAdapter ?? policyProvider.adapter, compatibility, {
       turnContexts, processInstructionTurn, scheduledTasks, providerAvailable,
+      createConversationalRag:(input,current,publish)=>new ConversationalRag(chatRagService,input,current,publish),
       week4Execution, instrumentAdapter: !!options.invariantAdapter,
       mockAdapter:options.mockModel ? model=>createDevManagerMock(model,async()=>!!options.mockSummaryFailure?.()) : undefined,
       processSegments:options.topicProcess ? (id,run)=>options.topicProcess(createTopicRepository(db),id,run) : undefined,
@@ -317,8 +320,10 @@ export function createSessionServer(databasePath, options = {}) {
   const eligibility=chunkApprovals ? createApprovalEligibility(db,indexService) : null;
   const queryHistory=createQueryHistory(db);
   const queryHistoryRoute=queryHistoryRoutes(queryHistory);
-  const answerRoute=ragRoutes(new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility}),
-    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory, new LexicalRetrievalService(db)));
+  const ragService=new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility}),
+    conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory, new LexicalRetrievalService(db));
+  const chatRagService={...ragService,adapter:conversationalAdapter(policyProvider.registry,week4Execution.transport(transport),policyProvider.discover,{guardedTransport:chunkApprovals})};
+  const answerRoute=ragRoutes(ragService);
   const indexRoute=indexRoutes(indexService);
   const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore);
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);

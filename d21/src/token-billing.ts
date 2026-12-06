@@ -171,7 +171,7 @@ function normalizeUsage(provider: string, raw: unknown): Usage | undefined {
   const u = object(raw);
   const billed = object(u.opencode).tokens;
   if (
-    (provider === "opencode-console" || provider === "opencode-go") &&
+    (provider === "opencode-console") &&
     billed !== undefined
   ) {
     // OpenCode billing buckets are disjoint; output already includes reasoning.
@@ -249,7 +249,7 @@ export function billingUsage(
 }
 
 export function providerCost(provider: string, raw: unknown) {
-  if (provider !== "opencode-console" && provider !== "opencode-go") return;
+  if (provider !== "opencode-console") return;
   const usage = object(raw),
     usd = usage.cost;
   if (typeof usd === "number" && Number.isFinite(usd) && usd >= 0)

@@ -125,6 +125,7 @@ export interface HybridDiagnostics {
   warning: string | null;
 }
 export interface RagStats {
+  conversationUsage?:{inputTokens:number|null;outputTokens:number|null;totalTokens:number|null;cost:number|null};
   queryAnalysisEnabled?: boolean;
   analysis?: Pick<
     QueryAnalysisSnapshot,
@@ -214,6 +215,7 @@ export interface QuotationValidation {
   };
 }
 export interface RagResult {
+  withheld?: boolean;
   queryAnalysis?: QueryAnalysisSnapshot | null;
   stage?: string;
   historyId?: string;

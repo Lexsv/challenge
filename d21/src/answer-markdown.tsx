@@ -255,11 +255,13 @@ function citationLinks(controls: WeakMap<object, string>) {
 export function AnswerMarkdown({
   text,
   onCitation,
+  citationTitles,
   verifiedRefs,
   unverifiedRefs,
 }: {
   text: string;
   onCitation?: (ref: string) => void;
+  citationTitles?: Record<string,string>;
   verifiedRefs?: string[];
   unverifiedRefs?: string[];
 }) {
@@ -283,12 +285,12 @@ export function AnswerMarkdown({
                     ? `[${ref}] — unverified source reference`
                     : `[${ref}]`
                 }
-                title={
+                title={citationTitles?.[ref] ?? (
                   verifiedRefs?.includes(ref)
                     ? "Literal quotation verified; semantic correctness is not guaranteed"
                     : unverifiedRefs?.includes(ref)
                       ? "Unverified source reference — no verified quotation supports this citation"
-                      : "Source reference — quotation validation unavailable"
+                      : "Source reference — quotation validation unavailable")
                 }
                 sx={{
                   font: "inherit",

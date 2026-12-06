@@ -1,5 +1,7 @@
 import { addReportedUsage } from "./chat-turn-diagnostics.mjs";
 import { billingUsage } from "../src/token-billing.ts";
+import { finishMeter } from "../src/token-meter.ts";
+import { activeProviderEndpoints } from "../src/active-providers.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -577,13 +579,30 @@ export class ExecutionService {
   }
   async providerRequest(ctx, provider, key, send, meterId) {
     let lastResponse;
+    const initialMeter = ctx.usageMeters?.get(meterId);
+    let attemptMeter;
     try {
       return await this.model(
         ctx,
         provider,
         async (signal) => {
+          if (initialMeter && attemptMeter) {
+            const prior = {...attemptMeter,id:randomUUID(),status:"failed"};
+            ctx.usageMeters.set(prior.id,prior);
+            ctx.onUsageMeter?.(prior);
+            ctx.usageMeters.set(meterId,initialMeter);
+            ctx.onUsageMeter?.({...initialMeter,status:"incomplete"});
+          }
+          // A retry that never returns a receipt must not reuse the previous
+          // attempt's reported usage.
+          attemptMeter = initialMeter;
           const reply = await send(signal);
           lastResponse = reply;
+          if (initialMeter) {
+            attemptMeter = finishMeter(initialMeter,reply.body,activeProviderEndpoints[provider]);
+            ctx.usageMeters.set(meterId,attemptMeter);
+            ctx.onUsageMeter?.(attemptMeter);
+          }
           if (ctx.turnDiagnostics && reply.body?.usage) {
             const usage = billingUsage(provider, reply.body.usage);
             addReportedUsage(ctx.turnDiagnostics, usage?.input, usage?.output, reply.body.usage.total_tokens);
@@ -844,7 +863,7 @@ export class ExecutionService {
     let finalError = resolutionIssues.length ? {...taskError, resolutionIssues: availability}
       : ctx.currentResolutionIssues ? taskError : answer === "delivered" ? null : (ctx.failure ?? error);
     if (state !== "Completed" && ctx.turnDiagnostics && Object.keys(ctx.turnDiagnostics).length)
-      finalError = {...finalError, diagnostics: ctx.turnDiagnostics};
+      finalError = {...finalError, diagnostics: ctx.discloseDiagnostics ? ctx.discloseDiagnostics(ctx.turnDiagnostics) : ctx.turnDiagnostics};
     this.db
       .prepare(
         "UPDATE week4_runs SET answer=?,error=?,owner=NULL,lease_until=NULL WHERE id=?",

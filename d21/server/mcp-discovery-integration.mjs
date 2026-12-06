@@ -3425,8 +3425,11 @@ test("connected board requests recall without mutation, honor session permission
       assert.deepEqual(turn.body.diagnostics,expected);
       const error = db.prepare("SELECT error FROM week4_runs WHERE id=?").get(run).error;
       assert.deepEqual(JSON.parse(error).diagnostics,expected);
-      for (const text of [prompt,"private-provider-sentinel","fixture evidence missing from source","fixture-only"])
+      for (const text of [prompt,"private-provider-sentinel","fixture evidence missing from source","fixture-only"]) {
         assert.ok(!error.includes(text));
+        assert.ok(!JSON.stringify(turn.body).includes(text));
+        assert.ok(!JSON.stringify(journal).includes(text));
+      }
     } else {
       assert.equal(turn.status,200);
       if (mode!=="valid-edit") assert.equal(extractions,0);

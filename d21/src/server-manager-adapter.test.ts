@@ -56,6 +56,6 @@ describe('server Manager adapter',()=>{
     const adapter=createServerManagerLlmAdapter(config,registry(),async()=>{throw Error('test-placeholder-secret');});
     await expect(adapter.complete({messages,tools:[]})).rejects.toThrow('Manager provider request could not complete');
     const malformed=createServerManagerLlmAdapter(config,registry(),async()=>({status:200,body:{output:[{type:'message'}]}}));
-    await expect(malformed.complete({messages,tools:[]})).rejects.toThrow('Manager provider request could not complete');
+    await expect(malformed.complete({messages,tools:[]})).rejects.toThrow('Malformed provider response');
   });
 });

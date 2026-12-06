@@ -7,7 +7,7 @@ import { createProviderInputValidator } from "./provider-tool-schema.mjs";
 import { schedulerLogger } from "./scheduler-log.mjs";
 
 test("each provider enforces both date-time and the original regular expression", () => {
-  for (const provider of ["openai", "opencode-console", "opencode-go"]) {
+  for (const provider of ["openai", "opencode-console"]) {
     const compile = createProviderInputValidator(provider);
     const schema = {
       type: "object",

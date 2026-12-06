@@ -1,3 +1,5 @@
+import { discloseDiagnostics, discloseRag, safeAccounting } from "./invariant-disclosure.mjs";
+import { usageEvent } from "./turn-usage.mjs";
 import { addReportedUsage, memoryValidationReason } from "./chat-turn-diagnostics.mjs";
 import {commitProposalReceipt} from "./week3-memory-proposals.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -39,7 +41,7 @@ const fingerprint = (value) =>
 const parsed = (row) => ({ ...row, payload: JSON.parse(row.payload) });
 
 // Keep memory changes provisional until both validation stages have finished.
-function turnMemory(db, s, metadata, adapter, model, beforeCompress) {
+function turnMemory(db, s, metadata, adapter, model, beforeCompress, observeMemory) {
   const mode = s.week3
     ? "summary"
     : (["sliding", "sticky", "memory"].find((m) =>
@@ -90,7 +92,7 @@ function turnMemory(db, s, metadata, adapter, model, beforeCompress) {
           return snapshot;
         },
       },
-      new MemoryProcessor(adapter),
+      new MemoryProcessor(adapter, observeMemory),
       model, undefined, beforeCompress,
     );
     options = { sessionMemory };
@@ -125,6 +127,13 @@ function turnMemory(db, s, metadata, adapter, model, beforeCompress) {
   }
   return {
     options,
+    outcome() {
+      if (mode!=="summary" || value===undefined) return "unchanged";
+      const prior=before ? JSON.parse(before.data) : null;
+      if (!isDeepStrictEqual(value.catalog?.cards ?? [],prior?.catalog?.cards ?? []) ||
+          !isDeepStrictEqual(value.facts ?? [],prior?.facts ?? [])) return "committed";
+      return value.catalog?.pending ? "needs_clarification" : "unchanged";
+    },
     async validate(rules, context, reviewer) {
       if (value === undefined) return;
       const priorCatalog=mode==="summary" && before ? JSON.parse(before.data).catalog : undefined;
@@ -263,17 +272,48 @@ export async function executeChatTurn(
   const budget = await compatibility(s, input.provider, input.model);
   if (budget && (!budget.maintenanceOnly || !/[?？]/u.test(input.question)))
     throw new InvariantError(422, budget.message);
+  const conversationalRag = input.rag
+    ? week3Options.createConversationalRag?.(input, ensureCurrent, snapshot => {
+        if (durable) durable.ctx.turnDiagnostics.conversationalRag = discloseRag(snapshot, rules);
+      }) : null;
+  if (input.rag && !conversationalRag)
+    throw new InvariantError(503, "Conversational RAG is unavailable.");
+  // Transport retries and adapter receipts share the same accounting collector
+  // before any response/error snapshot is frozen.
+  if (durable) durable.ctx.onUsageMeter = meter => conversationalRag?.recordMeter(meter);
   const baseAdapter = s.week3 && !rules.length && week3Options.mockAdapter ? week3Options.mockAdapter(input.model) : await makeAdapter(
     input.provider,
     input.model,
     metadata.requestTokenLimit,
+    conversationalRag?.diagnostics,
   );
   const instrument = durable && (week3Options.instrumentAdapter || (s.week3 && !rules.length && week3Options.mockAdapter));
-  const adapter = instrument ? {...baseAdapter,
+  const instrumented = instrument ? {...baseAdapter,
     complete: args=>durable.model(input.provider,()=>baseAdapter.complete(args)),
     context:baseAdapter.context && {...baseAdapter.context,
       summarize:(...args)=>durable.model(input.provider,()=>baseAdapter.context.summarize(...args))},
   } : baseAdapter;
+  const captureMeter = meter => {
+    if (!durable?.ctx.usageMeters) return meter;
+    const known = durable.ctx.usageMeters.get(meter.id);
+    const merged = {...known,...Object.fromEntries(Object.entries(meter).filter(([,v])=>v!==undefined))};
+    durable.ctx.usageMeters.set(meter.id,structuredClone(merged));
+    durable.ctx.onUsageMeter?.(merged);
+    if (meter.status === "running") durable.ctx.meterId = meter.id;
+    return merged;
+  };
+  // Include validation and summary calls which are outside Manager event emission.
+  const adapter = {...instrumented,
+    complete: args => instrumented.complete({...args, onMeter: async meter => {
+      const linked = captureMeter(meter);
+      await args.onMeter?.(linked);
+    }}),
+    context: instrumented.context && {...instrumented.context,
+      summarize: (text, onMeter, ...rest) => instrumented.context.summarize(text, async meter => {
+        const linked = captureMeter(meter);
+        await onMeter?.(linked);
+      }, ...rest)},
+  };
   if (trace) trace.stage = "input_validation";
   const boundary = s.week3 && db.prepare("SELECT json_extract(data, '$.catalog.boundary') AS run FROM week3_session_memory WHERE sessionId=?").get(s.id)?.run;
   const boundaryIndex = boundary ? history.findLastIndex(e => e.payload.runId === boundary || (e.type === "run" && e.payload.id === boundary)) : -1;
@@ -337,7 +377,13 @@ export async function executeChatTurn(
   const state = restoreHistory(base, history);
   const evicted = new Set();
   const memory = turnMemory(db, s, metadata, s.week3 ? instructed(derivedRules) : guarded, input.model,
-    week3Options.processSegments && !rules.length ? async groups => { for (const group of groups) evicted.add(group.id); } : undefined);
+    week3Options.processSegments && !rules.length ? async groups => { for (const group of groups) evicted.add(group.id); } : undefined, entry => {
+      // Replay payloads belong to Day 25's conversational diagnostics. Ordinary
+      // durable chat retains its content-free error contract (reason and usage).
+      if (!conversationalRag || !durable?.ctx.turnDiagnostics) return;
+      const safe = discloseDiagnostics({memoryValidation:entry},rules);
+      if (safe.memoryValidation) (durable.ctx.turnDiagnostics.memoryValidation ??= []).push(safe.memoryValidation);
+    });
   durable?.bindTurnTools(tools, memory.options.sessionMemory, id => {
     const original = functions.find(item => item.id === id);
     return !!original && isDeepStrictEqual(original,
@@ -351,11 +397,13 @@ export async function executeChatTurn(
     userText: input.question,
     turnIds: { runId: input.turnId, messageId: s.week3 ? "user-"+input.turnId : randomUUID() },
     ...memory.options,
+    ...(conversationalRag && {answerRequest:(request,invoke)=>conversationalRag.complete(request,invoke,adapter)}),
     onRoute: route => { if (durable?.ctx.turnDiagnostics) durable.ctx.turnDiagnostics.route = route; },
     ...(durable && {journalSummary:durable.journalSummary,sessionTools:()=>durable.managerTools(),executeDurably: operation=>durable.tool(operation,ensureCurrent)}),
     personalizationSnapshot: profile?.data,
     receiptRequiredLiterals: rules.map(r => classifyRule(r.text)).filter(r => r.type === "required_literal").map(r => r.term),
     onEvent: async (event) => {
+      if (event.type === "metering") captureMeter(event.payload);
       if (durable && instrument && event.type === "metering" && event.payload.status !== "running") {
         const meter = event.payload;
         addReportedUsage(durable.ctx.turnDiagnostics, meter.actualInputTokens, meter.actualOutputTokens, meter.actualTotalTokens);
@@ -363,6 +411,8 @@ export async function executeChatTurn(
       if (durable && !instrument && event.type === 'metering' && event.payload.status === 'running') {
         durable.ctx.meterId = event.payload.id;
       }
+      if(conversationalRag && event.type==="metering")conversationalRag.recordMeter(event.payload);
+      if(conversationalRag && event.type==="message" && event.payload.role==="assistant")event.payload.rag=conversationalRag.snapshot(true);
       staged.push(structuredClone(event));
     },
   });
@@ -371,11 +421,14 @@ export async function executeChatTurn(
     if (durable?.ctx.turnDiagnostics) durable.ctx.turnDiagnostics.validationReason = reason;
     throw new InvariantError(422,"The memory change could not be verified. Specify the topic and its new value.");
   }
-  if (result.error || result.run.status !== "completed")
+  if (result.error || result.run.status !== "completed") {
+    const problem=conversationalRag?.snapshot().result.error;
+    if(problem)throw new InvariantError(conversationalRag.errorStatus??503,problem);
     throw new InvariantError(
       503,
       "Protected chat could not complete. Check the saved provider and retry.",
     );
+  }
 
   // Provider replies, internal tool observations and intermediate Manager output
   // stay on the server. Inspect the entire turn for non-localizable violations.
@@ -383,7 +436,7 @@ export async function executeChatTurn(
   const fields = [];
   for (const e of staged) {
     if (e.type === "message" && e.payload.role === "user") continue;
-    for (const key of ["text", "summary", "arguments", "output", "error"])
+    for (const key of ["text", "summary", "arguments", "output", "error", "rag"])
       if (e.payload[key] != null) fields.push([e.payload, key]);
   }
   let enforced;
@@ -437,7 +490,11 @@ export async function executeChatTurn(
       [...context, { role: "user", text: input.question }],
     ));
   if (violation) enforced = violation;
-  if (violation) for (const [p, k] of fields) p[k] = REDACTION;
+  for (const [p, k] of fields) {
+    if (k === "rag") p[k] = discloseRag(p[k], rules, { reviewed: true, withheld: !!violation });
+    else if (violation) p[k] = REDACTION;
+  }
+  for(const event of staged){if(event.type!=="message"||event.payload.role!=="assistant"||!event.payload.rag)continue;const captured=event.payload.rag.result;if(captured?.answer!==undefined && captured.answer!==event.payload.text){captured.answer=event.payload.text;captured.quotationValidation=null;captured.citationWarning="Session rules or tool-result validation modified this response; quotation verification is unavailable.";}}
   if (memory.options.sessionMemory) {
     const messages = staged
       .filter((e) => e.type === "message")
@@ -448,7 +505,33 @@ export async function executeChatTurn(
     );
   }
   await memory.validate(derivedRules, context, s.week3 ? adapter : guarded);
+  if (conversationalRag) {
+    const accounting = safeAccounting(conversationalRag.snapshot(true).result.stats);
+    for (const event of staged) {
+      if (event.type !== "message" || event.payload.role !== "assistant" || !event.payload.rag) continue;
+      const { stats, withheld } = event.payload.rag.result;
+      const keys = withheld ? Object.keys(accounting) : ["conversationUsage", "totalCost", "totalMs"];
+      for (const key of keys) if (key in accounting) stats[key] = accounting[key];
+      if (!withheld) stats.currency = stats.totalCost == null ? null : redactLiterals("USD", rules);
+    }
+  }
+  // Persist replayable, disclosure-filtered validation evidence with the run.
+  // No raw provider payload or additional accounting source is introduced.
+  const memoryDiagnostics = discloseDiagnostics({memoryValidation:durable?.ctx.turnDiagnostics?.memoryValidation},rules);
+  if (memoryDiagnostics.memoryValidation) {
+    const run = staged.find(event => event.type === "run");
+    if (run) run.payload.memoryValidation = memoryDiagnostics.memoryValidation;
+  }
+  const memoryOutcome = memory.outcome?.() ?? "unchanged";
+  const runEvent = staged.findLast(event => event.type === "run");
+  if (runEvent) runEvent.payload.memoryOutcome = memoryOutcome;
   if (trace) trace.stage = "commit";
+  const recordedMeters = new Set(staged.filter(e => e.type === "metering").map(e => e.payload.id));
+  for (const meter of durable?.ctx.usageMeters?.values() ?? []) {
+    if (recordedMeters.has(meter.id)) continue;
+    const event = usageEvent(meter, s.id, input.turnId, rules);
+    if (event) staged.push(event);
+  }
   db.exec("BEGIN IMMEDIATE");
   try {
     ensureCurrent();
@@ -492,6 +575,7 @@ export async function executeChatTurn(
   return {
     ...(maintenanceFailed ? {maintenanceFailed:true} : {}),
     status: "completed",
+    memoryOutcome,
     redacted: !!enforced,
   };
 }

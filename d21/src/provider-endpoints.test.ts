@@ -22,7 +22,7 @@ describe("provider endpoint overrides", () => {
   it("rejects insecure, credential-bearing and malformed protocol paths", () => {
     for (const url of ["http://example.test/v1/responses", "https://user:pass@example.test/v1/responses", "https://example.test/v1/responses?x=1", "https://example.test/v1/responses#x", "https://example.test/wrong"]) expect(validateEndpoint("openai", url)).toBeDefined();
     expect(validateEndpoint("openai", "https://example.test/v1/responses")).toBeUndefined();
-    expect(discoveryEndpoint("opencode-go", "https://example.test/inference/go/openai/v1/chat/completions")).toBe("https://example.test/inference/go/v1/models");
+    expect(discoveryEndpoint("opencode-console", "https://example.test/inference/openai/v1/chat/completions")).toBe("https://example.test/inference/v1/models");
   });
   it("routes OpenAI verification and execution to the approved URL without logging the key", async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "completed", output: [{ content: [{ type: "output_text", text: "ok" }] }] }) });
@@ -45,7 +45,7 @@ describe("provider endpoint overrides", () => {
     expect(result.error).toContain("Rejected");
     expect(JSON.stringify(result)).not.toContain("dummy-secret");
   });
-  it.each(["console", "go"] as const)("routes %s discovery and execution independently", async (mode) => {
+  it.each(["console"] as const)("routes %s discovery and execution independently", async (mode) => {
     const fetcher = vi.fn().mockImplementation(async (_url, init) => init?.method === "POST" ? { ok: true, json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) } : { ok: true, json: async () => ({ data: [{ id: "test", capabilities: { structured_output: true }, limit: { output: 1024 } }] }) });
     vi.stubGlobal("fetch", fetcher);
     const registry = createProviderRegistry();

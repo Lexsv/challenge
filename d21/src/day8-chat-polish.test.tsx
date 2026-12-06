@@ -35,7 +35,7 @@ it('renders the entire unbroken header title separately from the fixed icon grou
   const html = renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()}
     title={title} toolRegistry={createBuiltInToolRegistry()} registry={new ProviderRegistry()}
     openAIModel="gpt-5.6-terra" onOpenAIModelChange={() => {}} openAIKey=""
-    openCodeKeys={{ 'opencode-console': '', 'opencode-go': '' }} />);
+    openCodeKeys={{ 'opencode-console': '' }} />);
   expect(html).toMatch(new RegExp(`<h3[^>]*>${title}</h3>`));
   expect(html).toContain('overflow-wrap:anywhere');
   expect(html).toContain('flex-shrink:0');

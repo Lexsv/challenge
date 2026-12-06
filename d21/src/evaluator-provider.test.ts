@@ -34,7 +34,7 @@ describe("independent evaluator", () => {
     const registry = new ProviderRegistry([
       defaultRegistry.get("openai")!,
       {
-        id: "opencode-go",
+        id: "opencode-console",
         catalog: () => ["other-model"],
         capabilities: () => ({
           structuredOutput: true,
@@ -53,7 +53,7 @@ describe("independent evaluator", () => {
       rolePrompt: "role",
     };
     const evaluatorSettings = {
-      provider: "opencode-go",
+      provider: "opencode-console",
       model: "other-model",
       maxTokens: 100,
       parameters: [
@@ -122,7 +122,7 @@ it("requires explicit non-OpenAI evaluator settings rather than using OpenAI def
     rolePrompt: "role",
   };
   expect(() =>
-    createRun("q", "a", [expert], "gpt-5.6-terra", "opencode-go"),
+    createRun("q", "a", [expert], "gpt-5.6-terra", "opencode-console"),
   ).toThrow(/evaluator configuration is required/i);
 });
 
@@ -130,7 +130,7 @@ it("reports provider validation reason with context, sanitizes configured secret
   const execute = vi.fn();
   const registry = new ProviderRegistry([
     {
-      id: "custom",
+      id: "opencode-console",
       catalog: () => ["bad-model"],
       capabilities: () => ({
         structuredOutput: true,
@@ -142,7 +142,7 @@ it("reports provider validation reason with context, sanitizes configured secret
     },
   ]);
   const expert: Expert = {
-    provider: "custom",
+    provider: "opencode-console",
     model: "bad-model",
     maxTokens: 100,
     id: "x",
@@ -153,14 +153,14 @@ it("reports provider validation reason with context, sanitizes configured secret
       { id: "p", enabled: true, key: "test", value: "private-value" },
     ],
   };
-  const evaluator = { provider: "custom", model: "bad-model", maxTokens: 100 };
+  const evaluator = { provider: "opencode-console", model: "bad-model", maxTokens: 100 };
   let message = "";
   try {
-    createRun("q", "a", [expert], "bad-model", "custom", registry, evaluator);
+    createRun("q", "a", [expert], "bad-model", "opencode-console", registry, evaluator);
   } catch (error) {
     message = (error as Error).message;
   }
-  expect(message).toContain("custom");
+  expect(message).toContain("opencode-console");
   expect(message).toContain("bad-model");
   expect(message).toContain("Unsupported option");
   expect(message).not.toContain("private-value");

@@ -33,7 +33,7 @@ import { isProcessing, type DocumentRecord } from "./knowledge-ingestion";
 import type { ProviderRegistry } from "./provider-registry";
 const tabs = ["Answer", "Chunks", "Statistics", "3D Explorer"] as const;
 const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />, <ScatterPlotOutlined />];
-type Tab = (typeof tabs)[number];
+type Tab = (typeof tabs)[number] | "Chat";
 export function confirmRegeneration(strategy: Strategy, hasExisting: boolean, confirm: (message: string) => boolean) {
   return !hasExisting || confirm(
     "Regenerate existing " + strategy + " batches in this scope? A successful replacement removes the previous chunks and approval, retires their index, and removes obsolete vectors and unreferenced cached embeddings. If vector cleanup fails, it remains pending for retry. New chunks require review and approval and may require new embedding and indexing costs.",
@@ -102,16 +102,18 @@ export function KnowledgeBaseWorkspace({
   registry,
   defaultModel,
   active = true,
+  chat,
 }: {
   registry: ProviderRegistry;
   defaultModel: string;
   active?: boolean;
+  chat?: import("react").ReactNode;
 }) {
   const [statsView,setStatsView]=useState<"index"|"history">("index");
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTab] = useState<Tab>("Answer");
+  const [tab, setTab] = useState<Tab>(chat ? "Chat" : "Answer");
   const [statsDoc, setStatsDoc] = useState<DocumentRecord | null>(null);
   const [dialog, setDialog] = useState<"upload" | "manage" | null>(null);
   const [strategy, setStrategy] = useState<Strategy>("Fixed Size"),
@@ -270,7 +272,7 @@ export function KnowledgeBaseWorkspace({
         onChange={(_, t: Tab) => setTab(t)}
         aria-label="Knowledge Base views"
       >
-        {tabs.map((t, i) => (
+        {(chat ? ["Chat" as const,...tabs] : tabs).map((t, i) => (
           <WorkspaceTab
             key={t}
             label={
@@ -279,7 +281,7 @@ export function KnowledgeBaseWorkspace({
                 : t === "Answer" ? "Q&A" : t
             }
             value={t}
-            icon={icons[i]}
+            icon={t==="Chat"?<ChatBubbleOutline/>:icons[chat?i-1:i]}
             id={"kb-tab-" + t}
             aria-controls={"kb-panel-" + t}
           />
@@ -300,6 +302,7 @@ export function KnowledgeBaseWorkspace({
         aria-labelledby={"kb-tab-" + tab}
         sx={tab === "Statistics" ? {"& .MuiTableCell-head":{fontWeight:700,bgcolor:"action.hover"},"& .MuiTableCell-root":{py:.75,borderColor:"divider"},"& .MuiTableContainer-root":{overflowX:"auto"}} : undefined}
       >
+        {chat && <Box hidden={tab!=="Chat"}>{chat}</Box>}
         <Box hidden={tab !== "Answer"}>
           <KnowledgeAnswer
             registry={registry}

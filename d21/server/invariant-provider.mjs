@@ -31,7 +31,7 @@ export function invariantProvider(db, transport, fetcher = fetch) {
     return entry.promise;
   }
   async function compatibility(s, provider, model) {
-    if (!["opencode-console", "opencode-go"].includes(provider) || !model)
+    if (!["opencode-console"].includes(provider) || !model)
       return null;
     let strategy = s.week3 ? "Summary" : null;
     let maintenanceOnly = false;
@@ -72,8 +72,8 @@ export function invariantProvider(db, transport, fetcher = fetch) {
         ". This provider has no usable context limit for the selected model. Choose another model or use Full Context.",
     };
   }
-  const adapter = (providerId, model, limit) =>
-    createServerManagerLlmAdapter({ providerId, model }, registry, transport, limit);
+  const adapter = (providerId, model, limit, diagnostics) =>
+    createServerManagerLlmAdapter({ providerId, model }, registry, transport, limit, diagnostics);
   return {
     registry, compatibility, adapter, discover,
     async scheduledAdapter(providerId, model, limit) {

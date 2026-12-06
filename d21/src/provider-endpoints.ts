@@ -1,8 +1,7 @@
-export type BuiltinEndpointId = "openai" | "opencode-console" | "opencode-go" | "gemini";
+import { activeProviderEndpoints } from "./active-providers.ts";
+export type BuiltinEndpointId = "openai" | "opencode-console" | "gemini";
 export const DEFAULT_ENDPOINTS: Record<BuiltinEndpointId, string> = {
-  openai: "https://api.openai.com/v1/responses",
-  "opencode-console": "https://opencode.ai/inference/openai/v1/chat/completions",
-  "opencode-go": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+  ...activeProviderEndpoints,
   gemini: "https://generativelanguage.googleapis.com/v1beta/models",
 };
 
@@ -17,10 +16,10 @@ export function validateEndpoint(id: BuiltinEndpointId, endpoint: string): strin
   } catch { return "Enter a valid HTTPS endpoint URL."; }
 }
 
-export function discoveryEndpoint(id: "opencode-console" | "opencode-go", endpoint: string): string {
+export function discoveryEndpoint(id: "opencode-console", endpoint: string): string {
   const problem = validateEndpoint(id, endpoint);
   if (problem) throw new Error(problem);
-  return new URL(id === "opencode-console" ? "/inference/v1/models" : "/inference/go/v1/models", endpoint).href;
+  return new URL("/inference/v1/models", endpoint).href;
 }
 
 // Console settings expose the provider base; legacy snapshots retain the chat URL.

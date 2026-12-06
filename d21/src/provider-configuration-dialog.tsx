@@ -79,7 +79,7 @@ export function ProviderConfigurationDialog({ draft, onChange, onClose, onSave, 
               aria-label={loadingKey ? "Cancel showing API key" : visible ? "Hide API key" : "Show API key"}
               aria-pressed={visible} onClick={toggleKey}>{visible || loadingKey ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment>,
           } }} />
-        <Button variant="contained" size="small" onClick={() => { hideKey(); onVerify?.(); }} disabled={!onVerify || (!draft.key.trim() && !hasSavedKey) || (!["opencode-console", "opencode-go"].includes(draft.id) && !draft.model) || isVerifying} sx={{ flexShrink: 0 }}>Verify</Button>
+        <Button variant="contained" size="small" onClick={() => { hideKey(); onVerify?.(); }} disabled={!onVerify || (!draft.key.trim() && !hasSavedKey) || (!["opencode-console"].includes(draft.id) && !draft.model) || isVerifying} sx={{ flexShrink: 0 }}>Verify</Button>
       </Stack>
       <Stack direction={{ xs: "column", sm: "row" }} gap={1} justifyContent="space-between" alignItems={{ sm: "center" }}>
         <Box sx={{ minWidth: 0 }}><CredentialIndicator provider={draft.name} showProvider={false} status={displayedStatus} /></Box>

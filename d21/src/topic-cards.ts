@@ -94,9 +94,8 @@ export function topicWords(text: string) {
     .filter(w => w.length >= 3);
 }
 
-// The reply, checked against the catalog as it existed before the write,
-// must independently identify the card proposed by the extractor.
-export function clarificationSelects(cards: TopicCard[], id: string, reply: string) {
+// Identification is useful for grounding a target; it grants no write authority.
+export function identifiesTopic(cards: TopicCard[], id: string, reply: string) {
   if (/[?？]/u.test(reply) || /(?:^|[^\p{L}])(?:not|except|or|maybe|не|кроме|или|возможно)(?!\p{L})/iu.test(reply)) return false;
   const words = new Set(topicWords(reply));
   const owners = new Set<string>();
@@ -106,6 +105,23 @@ export function clarificationSelects(cards: TopicCard[], id: string, reply: stri
     if (matches.length === 1) owners.add(matches[0].id);
   }
   return owners.size === 1 && owners.has(id);
+}
+
+// Only a bounded target-selection reply can resolve a pending operation.
+// Check the complete user reply, never the extractor's selected substring.
+// Other prose (including questions, qualifiers and uncertainty) is not consent.
+export function clarificationSelects(cards: TopicCard[], id: string, reply: string) {
+  if (!identifiesTopic(cards,id,reply)) return false;
+  const card=cards.find(c=>c.id===id)!;
+  const selection=reply.trim().replace(/[.!]+$/u, "").replace(
+    /^(?:(?:I mean(?:\s+for)?|for)(?:\s+the)?|the|(?:давай\s+)?(?:для|на|в)|это)\s+/iu, "",
+  );
+  const terms=new Set(topicWords([card.description,...card.tags].join(" ")));
+  const tokens=selection.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return tokens.length>0 && tokens.every(token=>{
+    const [term]=topicWords(token);
+    return term !== undefined && terms.has(term);
+  });
 }
 
 function clarifiedEvidence(raw: unknown, original: string, reply: string) {

@@ -1,3 +1,4 @@
+import { activeProviderEndpoints as endpoints, isActiveProvider } from "../src/active-providers.ts";
 import { appConfig } from "../src/app-config.ts";
 import { serverClock, withServerTime } from "../src/server-time-context.ts";
 import { retryAfterMs } from '../src/execution-policy.ts';
@@ -7,16 +8,12 @@ import { spawn } from 'node:child_process';
 import { executionSnapshot } from './knowledge-execution-snapshot.mjs';
 import { fileURLToPath } from 'node:url';
 import { IndependentRetrievalFailure } from './knowledge-retrieval-failure.mjs';
-
-const endpoints = Object.freeze({
-  openai: 'https://api.openai.com/v1/responses',
-  'opencode-console': 'https://opencode.ai/inference/openai/v1/chat/completions',
-  'opencode-go': 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-});
+import { providerUsageReceipt } from './provider-usage.mjs';
 
 // No Keychain operation runs at import or server startup. All queries use this app's exact service/account.
 export class MacKeychainStore {
   async operation(action, provider, key) {
+    if (!isActiveProvider(provider) && !/^mcp-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(provider)) throw new Error('Unsupported provider.');
     if (process.platform !== 'darwin') throw new Error('macOS Keychain unavailable.');
     return new Promise((resolve, reject) => {
       const child = spawn('/usr/bin/swift', [fileURLToPath(new URL('./keychain.swift', import.meta.url))], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -64,7 +61,7 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
         return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
       };
       const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
-      if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data)} }; }
+      if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data),usage:providerUsageReceipt(data?.usage)} }; }
       const serialized=JSON.stringify(await response.json());
       diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:JSON.parse(serialized)},key));
       return {status:200,body:JSON.parse(serialized.split(JSON.stringify(key).slice(1,-1)).join('[redacted]'))};
@@ -215,7 +212,7 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
       // OpenAI's authenticated models route is lightweight. Console's public catalog cannot prove authentication;
       // use a single-token request to a paid model already present in the local catalog.
       const target = operation === 'verify' && provider === 'openai' ? 'https://api.openai.com/v1/models' : endpoints[provider];
-      const payload = { model: provider === 'opencode-go' ? 'glm-5.3-flash' : 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'OK' }], max_tokens: 1 };
+      const payload = { model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'OK' }], max_tokens: 1 };
       const response = await fetcher(target, {
         method: operation === 'verify' && provider === 'openai' ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(operation === 'verify' ? 30000 : 120000),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },

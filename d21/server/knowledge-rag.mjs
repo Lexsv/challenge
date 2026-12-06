@@ -1,3 +1,4 @@
+import { isActiveProvider } from "../src/active-providers.ts";
 import {
   analyzeQuestion,
   analysisSchema,
@@ -29,7 +30,7 @@ export function conversationalAdapter(
 ) {
   const selection = (providerId, model, requireKnown = true) => {
     if (
-      !["openai", "opencode-console", "opencode-go"].includes(providerId) ||
+      !isActiveProvider(providerId) ||
       !registry.get(providerId) ||
       registry.endpointFor(providerId) !==
         registry.originalEndpointFor(providerId)
@@ -124,7 +125,7 @@ export function conversationalAdapter(
                     type: "json_schema",
                     name: "query_analysis",
                     strict: true,
-                    schema: analysisSchema,
+                    schema: purpose.schema ?? analysisSchema,
                   },
                 },
               }

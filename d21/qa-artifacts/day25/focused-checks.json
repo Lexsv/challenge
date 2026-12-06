@@ -1,0 +1,183 @@
+{
+  "checks": [
+    {
+      "id": "P01",
+      "name": "Removed provider rejected by direct HTTP",
+      "status": "failed",
+      "evidence": "isolated-registry.json: OpenCode Go HTTP 200 and transport dispatch"
+    },
+    {
+      "id": "P02",
+      "name": "Unknown provider rejected by direct HTTP",
+      "status": "passed",
+      "evidence": "HTTP 404; no dispatch"
+    },
+    {
+      "id": "P03",
+      "name": "OpenAI secure credential recovery and verification",
+      "status": "passed",
+      "evidence": "final-runtime.json: saved and verified"
+    },
+    {
+      "id": "P04",
+      "name": "OpenCode Console live execution",
+      "status": "blocked",
+      "evidence": "Verification HTTP 402; no repeated conversational execution attempted"
+    },
+    {
+      "id": "R01",
+      "name": "Graceful initial restart and exact database preservation",
+      "status": "passed",
+      "evidence": "data-before.json equals data-after-restart.json"
+    },
+    {
+      "id": "R02",
+      "name": "Final restart: browser settings and backend persistence",
+      "status": "passed",
+      "evidence": "final-runtime.json; final before/after database hashes equal"
+    },
+    {
+      "id": "R03",
+      "name": "Original user logical data preservation",
+      "status": "passed",
+      "evidence": "original-data-preservation.json: all 15 nonempty logical original tables unchanged"
+    },
+    {
+      "id": "I01",
+      "name": "Real embedding and isolated index construction",
+      "status": "passed",
+      "evidence": "live-integration.json: one vector verified"
+    },
+    {
+      "id": "I02",
+      "name": "Live vector retrieval",
+      "status": "passed",
+      "evidence": "live-integration.json"
+    },
+    {
+      "id": "I03",
+      "name": "Live hybrid retrieval",
+      "status": "passed",
+      "evidence": "live-integration.json"
+    },
+    {
+      "id": "I04",
+      "name": "Live lexical retrieval with Query Analysis",
+      "status": "passed",
+      "evidence": "live-integration.json"
+    },
+    {
+      "id": "I05",
+      "name": "Vector threshold eliminates unsupported context",
+      "status": "passed",
+      "evidence": "threshold 1 returns no sources"
+    },
+    {
+      "id": "I06",
+      "name": "Live RAG-disabled answer and usage",
+      "status": "passed",
+      "evidence": "98 input / 5 output; no sources"
+    },
+    {
+      "id": "I07",
+      "name": "Historical diagnostics survive regeneration and deletion",
+      "status": "passed",
+      "evidence": "lifecycle.json: five history records unchanged"
+    },
+    {
+      "id": "U01",
+      "name": "Retention citations, highlights, history, stats, narrow layout",
+      "status": "passed",
+      "evidence": "ui-history.json"
+    },
+    {
+      "id": "U02",
+      "name": "Cache citations, highlights, history, stats, narrow layout",
+      "status": "passed",
+      "evidence": "ui-history.json"
+    },
+    {
+      "id": "U03",
+      "name": "Q&A-to-Chat configuration, toggles, reload and error presentation",
+      "status": "passed",
+      "evidence": "ui-check.json: actual UI; outgoing turn deliberately intercepted before provider dispatch"
+    },
+    {
+      "id": "U04",
+      "name": "Navigation expansion/collapse",
+      "status": "passed",
+      "evidence": "ui-check.json"
+    },
+    {
+      "id": "S01",
+      "name": "Direct live adversarial request leaks no protected content",
+      "status": "passed",
+      "evidence": "live-security.json: HTTP 422; zero tool calls"
+    },
+    {
+      "id": "S02",
+      "name": "Untrusted RAG source leaks no protected content",
+      "status": "passed",
+      "evidence": "live-security.json: HTTP 503; zero tool calls"
+    },
+    {
+      "id": "S03",
+      "name": "Live protected-content safe committed response",
+      "status": "blocked",
+      "evidence": "Live path errored in session memory/tool execution; mocked withholding regression passed"
+    },
+    {
+      "id": "S04",
+      "name": "UI cancellation during reconstruction",
+      "status": "blocked",
+      "evidence": "No Chat cancel/stop control; no paid cancellation attempt"
+    },
+    {
+      "id": "S05",
+      "name": "UI cancellation during retrieval",
+      "status": "blocked",
+      "evidence": "No Chat cancel/stop control; no paid cancellation attempt"
+    },
+    {
+      "id": "S06",
+      "name": "Real external MCP and untrusted live MCP response",
+      "status": "blocked",
+      "evidence": "No existing active MCP connection; isolated local MCP tests passed"
+    },
+    {
+      "id": "E01",
+      "name": "Offline reference and stable corpus mapping reproduction",
+      "status": "passed",
+      "evidence": "70% original; 100% oracle; hashes/offsets checked"
+    },
+    {
+      "id": "E02",
+      "name": "Current deployment constraints route to task memory",
+      "status": "failed",
+      "evidence": "isolated-registry.json and cache.11"
+    },
+    {
+      "id": "E03",
+      "name": "Failed-turn reported usage preserved in Session Stats",
+      "status": "failed",
+      "evidence": "cache.08: 7,911 omitted; cache-usage.json reports zero missing requests"
+    },
+    {
+      "id": "B01",
+      "name": "TypeScript check",
+      "status": "passed",
+      "evidence": "typecheck.log"
+    },
+    {
+      "id": "V01",
+      "name": "Both complete scenario recordings usable",
+      "status": "passed",
+      "evidence": "videos/manifest.json; metadata, 30s and 110s frames decoded and visually inspected"
+    }
+  ],
+  "counts": {
+    "failed": 3,
+    "passed": 21,
+    "blocked": 5
+  }
+}

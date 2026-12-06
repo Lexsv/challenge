@@ -1,3 +1,4 @@
+import { isActiveProvider } from "./active-providers.ts";
 import { billingUsage, providerCost } from './token-billing.ts';
 import type { Attempt, Settings } from './models';
 import { parseOpenAIResponses, parseOpenAIChatCompletions } from './manager-llm-adapter';
@@ -6,7 +7,7 @@ import { parameterPayload } from './api-parameters';
 /** Use the local saved-key proxy without ever exposing the key to the browser. */
 export async function executeWithSavedProvider(provider: string, settings: Settings, instructions: string, input: string, schema?: object): Promise<Omit<Attempt, 'id'>> {
   const started = performance.now();
-  if (!['openai', 'opencode-console', 'opencode-go'].includes(provider)) return {status:'failed',text:'',error:'Saved credentials are unavailable for this provider.',ms:0};
+  if (!isActiveProvider(provider)) return {status:'failed',text:'',error:'Saved credentials are unavailable for this provider.',ms:0};
   try {
     const params = settings.parameters ? parameterPayload(settings.parameters) : {};
     if (['model','store','instructions','input','messages','text','response_format','tools','tool_choice','max_completion_tokens','reasoning'].some(name => Object.hasOwn(params,name))) throw new Error('Parameter conflicts with managed request fields.');

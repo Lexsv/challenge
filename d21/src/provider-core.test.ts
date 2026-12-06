@@ -9,7 +9,7 @@ describe("provider-neutral core", () => {
     const provider = (id:string) => ({id,catalog:()=>['model'],capabilities:()=>({structuredOutput:false,maxOutputTokens:1000,supportedParameters:{}}),validate:()=>undefined,execute:adapter});
     const registry = new ProviderRegistry([provider('openai'),provider('opencode-console')]);
     const expert = (id:string, providerId:string): Expert => ({id,name:id,description:'',rolePrompt:'role',provider:providerId,model:'model',maxTokens:100});
-    const run = createRun('question','',[expert('one','openai'),expert('two','opencode-console')],'model','openai',registry,{provider:'openai',model:'model',maxTokens:100},'current-v1');
+    const run = createRun('question','',[expert('openai','openai'),expert('opencode-console','opencode-console')],'model','openai',registry,{provider:'openai',model:'model',maxTokens:100},'current-v1');
     const fetcher = vi.fn().mockResolvedValueOnce(new Response('{}',{status:503})).mockResolvedValueOnce(new Response(JSON.stringify({choices:[{message:{content:'answer'}}]}),{status:200})).mockResolvedValueOnce(new Response(JSON.stringify({output:[{type:'message',content:[{type:'output_text',text:'answer'}]}]}),{status:200}));
     vi.stubGlobal('fetch',fetcher);
     try {
@@ -22,14 +22,14 @@ describe("provider-neutral core", () => {
       expect(adapter).not.toHaveBeenCalled();
     } finally {vi.unstubAllGlobals();}
   });
-  it("executes and retries a custom-only provider with its own credentials", async () => {
+  it("executes and retries a Console adapter with its own credentials", async () => {
     const execute = vi
       .fn()
       .mockResolvedValueOnce({ status: "failed", text: "", ms: 1 })
       .mockResolvedValueOnce({ status: "succeeded", text: "answer", ms: 1 });
     const registry = new ProviderRegistry([
       {
-        id: "custom",
+        id: "opencode-console",
         catalog: () => ["model"],
         capabilities: () => ({
           structuredOutput: true,
@@ -45,7 +45,7 @@ describe("provider-neutral core", () => {
       name: "x",
       description: "",
       rolePrompt: "role",
-      provider: "custom",
+      provider: "opencode-console",
       model: "model",
       maxTokens: 100,
     };
@@ -54,16 +54,16 @@ describe("provider-neutral core", () => {
       "",
       [expert],
       "model",
-      "custom",
+      "opencode-console",
       registry,
-      { provider: "custom", model: "model", maxTokens: 100 },
+      { provider: "opencode-console", model: "model", maxTokens: 100 },
       "current-v1",
     );
     const engine = new Engine(() => {}, registry);
-    await engine.execute(run, (id) => (id === "custom" ? "custom-dummy" : ""));
+    await engine.execute(run, (id) => (id === "opencode-console" ? "custom-dummy" : ""));
     await engine.execute(
       run,
-      (id) => (id === "custom" ? "custom-dummy" : ""),
+      (id) => (id === "opencode-console" ? "custom-dummy" : ""),
       0,
     );
     expect(execute.mock.calls.map((call) => call[0])).toEqual([
@@ -76,7 +76,7 @@ describe("provider-neutral core", () => {
     const execute = vi.fn();
     const registry = new ProviderRegistry([
       {
-        id: "custom",
+        id: "opencode-console",
         catalog: () => ["model"],
         capabilities: () => ({
           structuredOutput: true,
@@ -92,7 +92,7 @@ describe("provider-neutral core", () => {
       name: "x",
       description: "",
       rolePrompt: "role",
-      provider: "custom",
+      provider: "opencode-console",
       model: "model",
       maxTokens: 100,
     };
@@ -101,9 +101,9 @@ describe("provider-neutral core", () => {
       "",
       [expert],
       "model",
-      "custom",
+      "opencode-console",
       registry,
-      { provider: "custom", model: "model", maxTokens: 100 },
+      { provider: "opencode-console", model: "model", maxTokens: 100 },
       "current-v1",
     );
     await new Engine(() => {}, registry).execute(run, () => "");

@@ -8,7 +8,7 @@ import { laboratoryWeek } from './app-config';
 
 it('renders Week 3 full-context chat without the Week 2 strategy selector',()=>{
   const conversation=createManagerConversation();conversation.conversation.fullContext=true;
-  const html=renderToStaticMarkup(<SessionChat week3 initialConversation={conversation} title="Week 3" toolRegistry={createBuiltInToolRegistry()} registry={new ProviderRegistry()} openAIModel="gpt-5.6-terra" onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':'','opencode-go':''}} />);
+  const html=renderToStaticMarkup(<SessionChat week3 initialConversation={conversation} title="Week 3" toolRegistry={createBuiltInToolRegistry()} registry={new ProviderRegistry()} openAIModel="gpt-5.6-terra" onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':''}} />);
   expect(html).toContain('Week 3 conversation history');
   expect(html).toContain('Session stats');
   expect(html).not.toContain('aria-label="Context strategy"');
@@ -16,7 +16,7 @@ it('renders Week 3 full-context chat without the Week 2 strategy selector',()=>{
 
 it('offers session MCP selection below the active chat title only in Week 4',()=>{
   const props={initialConversation:createManagerConversation(),title:"Session placement fixture",toolRegistry:createBuiltInToolRegistry(),
-    registry:new ProviderRegistry(),openAIModel:"gpt-5.6-terra",onOpenAIModelChange:()=>{},openAIKey:"",openCodeKeys:{"opencode-console":"","opencode-go":""}};
+    registry:new ProviderRegistry(),openAIModel:"gpt-5.6-terra",onOpenAIModelChange:()=>{},openAIKey:"",openCodeKeys:{"opencode-console":""}};
   for(const flags of [{week3:true},{week3:false,week4:true},{week3:true,week4:true,active:false}])
     expect(renderToStaticMarkup(<SessionChat {...props} {...flags}/>)).not.toContain('Add Tools');
   const html=renderToStaticMarkup(<SessionChat {...props} week3 week4/>);
@@ -27,7 +27,7 @@ it('offers session MCP selection below the active chat title only in Week 4',()=
 });
 
 it('uses the configured week for chat accessibility labels, including the shared Week 4 chat',()=>{
- const props={initialConversation:createManagerConversation(),title:'Synthetic chat',toolRegistry:createBuiltInToolRegistry(),registry:new ProviderRegistry(),openAIModel:'gpt-5.6-terra',onOpenAIModelChange:()=>{},openAIKey:'',openCodeKeys:{'opencode-console':'','opencode-go':''}};
+ const props={initialConversation:createManagerConversation(),title:'Synthetic chat',toolRegistry:createBuiltInToolRegistry(),registry:new ProviderRegistry(),openAIModel:'gpt-5.6-terra',onOpenAIModelChange:()=>{},openAIKey:'',openCodeKeys:{'opencode-console':''}};
  for(const [id,flags] of [['week2',{}],['week3',{week3:true}],['week4',{week3:true,week4:true}]] as const){
   const html=renderToStaticMarkup(<SessionChat {...props} {...flags}/>);
   expect(html).toContain(`aria-label="${laboratoryWeek(id).label} conversation history"`);

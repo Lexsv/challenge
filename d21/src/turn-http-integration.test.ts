@@ -115,7 +115,7 @@ it('fails closed when the server detector configuration is unsupported',async()=
 it('requires an explicit valid OpenAI startup configuration and disables without restarting',()=>{
   const disabled=createInstructionDetectorStartup();
   expect(disabled.config).toBeUndefined();expect(disabled.isEnabled()).toBe(false);
-  for(const pair of [['openai',undefined],['other','x'],['opencode-go','kimi-k3'],['openai','unsupported']] as const)
+  for(const pair of [['openai',undefined],['other','x'],['opencode-console','kimi-k3'],['openai','unsupported']] as const)
     expect(()=>createInstructionDetectorStartup(...pair)).toThrow();
   const enabled=createInstructionDetectorStartup('openai','gpt-5.6-terra');
   expect(enabled.isEnabled()).toBe(true);enabled.disable();expect(enabled.isEnabled()).toBe(false);

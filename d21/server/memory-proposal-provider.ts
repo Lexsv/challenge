@@ -2,6 +2,8 @@ import {
   memoryProposalSchema,
   parseMemoryProposal,
 } from "../src/memory-proposal.ts";
+import { beginMeter, finishMeter, type RequestMeter } from "../src/token-meter.ts";
+import { activeProviderEndpoints, isActiveProvider } from "../src/active-providers.ts";
 
 type Reply = { status: number; body: unknown };
 type Transport = (
@@ -26,7 +28,9 @@ export function verifyProposalFormat(
   provider: string,
   model: string,
   transport: Transport,
+  onMeter?: (meter: RequestMeter) => Promise<void>,
 ) {
+  if (!isActiveProvider(provider)) throw Error("Unsupported server provider.");
   let cache = capabilities.get(transport);
   if (!cache) {
     cache = new Map();
@@ -46,7 +50,17 @@ export function verifyProposalFormat(
         : { messages }),
       ...strictProposalFormat(provider),
     };
-    const { status, body: raw } = await transport(provider, body);
+    const initial = {...await beginMeter(provider, model, body, activeProviderEndpoints[provider]), requestKind:"extraction" as const};
+    await onMeter?.(initial);
+    let reply: Reply;
+    try {
+      reply = await transport(provider, body);
+      await onMeter?.({...finishMeter(initial,reply.body,activeProviderEndpoints[provider]), status:reply.status===200 ? "completed" : "failed"});
+    } catch (error) {
+      await onMeter?.({...initial,status:"failed",endedAt:Date.now()});
+      throw error;
+    }
+    const { status, body: raw } = reply;
     const data = raw as {
       model?: string;
       status?: string;

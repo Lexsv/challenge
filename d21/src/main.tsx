@@ -234,7 +234,6 @@ export function App({
   const [week3SessionRequests] = useState(() => new SessionListRequests());
   const [openCodeKeys, setOpenCodeKeys] = useState<OpenCodeKeys>(() => ({
     "opencode-console": getProviderKey?.("opencode-console") ?? "",
-    "opencode-go": getProviderKey?.("opencode-go") ?? "",
   }));
   const [geminiKey, setGeminiKey] = useState("");
   const providerId = generationBase
@@ -244,10 +243,10 @@ export function App({
   const credential = Object.assign((id: string) =>
     id === "openai"
       ? connectionController.getKey()
-      : id === "opencode-console" || id === "opencode-go"
+      : id === "opencode-console"
         ? openCodeKeys[id]
         : (getProviderKey?.(id) ?? ""), {
-    saved: (id: string) => (id === 'openai' || id === 'opencode-console' || id === 'opencode-go') && credentialStates[id]?.saved === true && credentialStates[id]?.verification === 'verified',
+    saved: (id: string) => (id === 'openai' || id === 'opencode-console') && credentialStates[id]?.saved === true && credentialStates[id]?.verification === 'verified',
   });
   const generationSettings: Settings = generationBase
     ? { ...generationBase, model }
@@ -767,7 +766,7 @@ export function App({
               />
             </Box>
             <Box role="tabpanel" id="labs-knowledge-panel" aria-labelledby="labs-week5-tab" hidden={labsTab !== "week5"}>
-              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} />}
+              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} chat={<Week2AgentToolLab week3 week4 conversationalRag workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)} onProfilesChanged={()=>setProfileRevision(current=>current+1)} toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel} onOpenAIModelChange={setOpenAIModel} openAIKey={key} openCodeKeys={openCodeKeys}/>} />}
             </Box>
             <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
               {laboratoryWeek("week2").label} conversation history is saved locally. Agents, {laboratoryWeek("week1").label} history, and built-in credentials reset on reload.
@@ -974,7 +973,7 @@ export function App({
                               gap={2}
                               sx={{ "& > *": { flex: 1 } }}
                             >
-                              <ProviderField registry={registry} value={editing.provider??""} allow={id=>id!=="opencode-go"}
+                              <ProviderField registry={registry} value={editing.provider??""}
                                 onChange={id=>{if(id!==editing.provider)setRequireExpertModel(true);setEditing(selectExpertProvider(editing,id));}}/>
 
 
@@ -997,8 +996,7 @@ export function App({
                                 }}
                               />
                             </Stack>
-                            {(editing.provider === "opencode-console" ||
-                              editing.provider === "opencode-go") &&
+                            {(editing.provider === "opencode-console") &&
                               !registry.capabilitiesFor(
                                 editing.provider,
                                 editing.model,
