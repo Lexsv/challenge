@@ -1,7 +1,8 @@
-# Week 5 — RAG Knowledge Base Laboratory
+# LLM & RAG Laboratory — Days 21–26
 
 An educational application for comparing retrieval strategies and building cited,
-multi-turn conversations over a local document collection. Days 21–25 share this
+multi-turn conversations over a local document collection, with local-model evaluation
+and durable experiment reports. Days 21–26 share this
 `d21/` project; earlier chat, memory, MCP and scheduler labs remain available.
 The owner accepted the current functionality and UI as a **bounded educational
 MVP**. Strict frozen QA criteria were not fully met; this is not a production-ready
@@ -16,6 +17,7 @@ system or a guarantee of answer accuracy.
 | 23 | SQLite FTS5/BM25 lexical search, vector similarity filtering and Hybrid Search with Reciprocal Rank Fusion; independent Top K controls, execution history and EN/RU comparisons. |
 | 24 | Structured citations with literal quotation validation, insufficient-evidence handling and optional Query Analysis; historical source inspection and comparative evaluation. |
 | 25 | Conversational RAG, contextual EN/RU reconstruction, topic references and clarification; Task Memory and durable sessions; message-level execution details and usage accounting. |
+| 26 | Native Ollama integration, explicit provider/model isolation, capability-based discovery, Thinking controls and native metrics; durable Week 1 experiments, comparison reports and execution diagnostics. |
 
 In **Labs → Week 5**, use **Q&A** to select the shared retrieval configuration.
 **Chat** uses that configuration with session-specific RAG, Query Analysis and
@@ -23,6 +25,36 @@ document selection. New chat sessions enable RAG by default; existing preference
 are preserved. Query Analysis remains off by default. Each answer's **Execution
 details** button opens its saved diagnostics and cited chunks. Session Stats keeps
 provider totals and the Session Summary without duplicate answer previews.
+
+## Day 26: local models and durable experiments
+
+In **Providers**, installed Ollama models are discovered through native `/api/tags`
+and `/api/show`. Conversational and Embedding classifications come from capabilities;
+embedding-only models cannot be used for chat. **Local embedding execution is not
+implemented**. Catalogs are cached per endpoint in the browser, refreshed once per
+application startup and manually on demand; cached availability is visibly unverified.
+
+Select provider and model explicitly. Native `/api/chat` receives conversation
+history and supported settings: Thinking on/off, temperature, Top P, Top K, context
+length, output limit and seed. Unsupported capabilities produce errors, not silent
+model substitutions. Auxiliary operations retain the authorized selection.
+
+**Labs → Week 1** automatically restores a durable SQLite workspace and saves
+configuration, individual receipts and results incrementally. Historical execution
+snapshots preserve questions, expert settings and evaluation data after edits.
+Saved results support filters, pagination, confirmed deletion, comparison reports
+and PDF export. Other workspaces' historical results remain available read-only.
+
+Result Details includes the original question, formatted answer, returned reasoning,
+settings, tokens, performance, retry attempts and bounded Request/Response inspectors.
+Captured credentials are redacted; missing historical payloads are never reconstructed.
+Retry progress is visible for the exact participant. Timeout, Output Limit Reached
+and Suspected Hallucination are distinct diagnostics, independent of answer correctness.
+Incomplete answers remain unevaluated.
+
+Native usage and durations supply generation/prompt-processing speed, model loading,
+generation and total duration. Missing telemetry and local inference cost display
+**N/A**. Generation speed uses generation duration, not wall-clock request duration.
 
 ## Architecture
 
@@ -47,7 +79,9 @@ persistence. SQLite is authoritative for document eligibility, sessions, memory
 and history; Qdrant stores vectors. The existing three-layer memory strategy
 combines recent context, summaries and durable facts/task cards. Model proposals
 must pass deterministic validation before memory changes are committed. Supported
-LLM providers are **OpenAI** and **OpenCode Console**.
+LLM providers are **OpenAI**, **OpenCode Console** and **Ollama**. Week 1 uses a
+separate experiment domain in the same SQLite database; it does not store runs
+as Chat sessions. Native provider adapters share the existing execution contracts.
 
 ## Technology stack
 
@@ -59,8 +93,7 @@ in [package.json](package.json) and [pnpm-lock.yaml](pnpm-lock.yaml).
 ## Installation and configuration
 
 Prerequisites: Node.js **24.12+**, pnpm compatible with the checked-in lockfile,
-and macOS Keychain for the default native credential store. The release environment
-uses Node 26.13.0 and pnpm 12.18.0. Text-based PDF ingestion additionally requires
+and macOS Keychain for the default native credential store. Text-based PDF ingestion additionally requires
 MuPDF's `mutool` on the backend PATH. Vector indexing/search requires a local
 Qdrant service; lexical retrieval does not require embeddings or Qdrant.
 
@@ -69,8 +102,15 @@ cd d21
 pnpm install --frozen-lockfile
 ```
 
-Configure provider credentials through **Providers**; never commit them. For
-Qdrant, supply `QDRANT_URL` (default `http://127.0.0.1:6333`) and `QDRANT_API_KEY`
+Configure cloud-provider credentials through **Providers**; never commit them.
+Ollama requires no API key. Set its backend endpoint before startup:
+
+```sh
+OLLAMA_BASE_URL=http://localhost:11434 pnpm server
+```
+
+Install models separately using Ollama; the application never downloads models or
+falls back to cloud inference. For Qdrant, supply `QDRANT_URL` (default `http://127.0.0.1:6333`) and `QDRANT_API_KEY`
 privately to the backend process. See [local Qdrant setup](docs/technical-reference.md#local-qdrant).
 
 | Optional setting | Behavior |
@@ -103,8 +143,6 @@ Vite proxies API requests to that backend. `pnpm server` optionally loads the
 operator-managed `../infrastructure/qdrant/.env` if it exists; that file and
 directory are not distributed. Exporting the settings privately also works.
 
-The owner's existing accepted installation is separately configured at
-**http://127.0.0.1:15173** and remains running; it is not the fresh-checkout default.
 Do not start a second backend against the same active database. New installations
 create `data/sessions.sqlite` on first normal startup. Upload, approve and index
 synthetic documents before vector RAG; paid provider operations require credentials
@@ -142,8 +180,33 @@ Day 24 Query Analysis OFF/ON scored **10/10 versus 9/10** answers and **5/5 vers
 [Day 23 reports](docs/evaluations/README.md) and
 [Day 24 comparison](docs/technical-reference.md#day-24--verified-citations-and-optional-query-analysis).
 
+### Recorded Day 26 local-model evaluation
+
+The original frozen run used **50 cases: ten questions across five supported Qwen3
+configurations**, executed sequentially. The rubric assessed answer quality separately
+from completion reliability; token usage and native timing were recorded when returned.
+
+| Model | Thinking | Original executions | Completed | Scored correct |
+| --- | --- | ---: | ---: | ---: |
+| Qwen3 4B | On | 10 | 4 | 4 |
+| Qwen3 8B | Off | 10 | 10 | 7 |
+| Qwen3 8B | On | 10 | 8 | 7 |
+| Qwen3 14B | Off | 10 | 10 | 9 |
+| Qwen3 14B | On | 10 | 4 | 4 |
+
+Overall: **36 completed, six incomplete, eight failed without a receipt; 31 scored
+correct out of 50 attempted** (31/36 completed). These are original benchmark counts;
+subsequent manual retries are separate attempts and do not replace this baseline.
+No benchmark was rerun for publication. See [evaluation scope and limitations](docs/day26-evaluation.md).
+
 ## Known limitations
 
+- Ollama generation is non-streaming under the existing contracts. Capability metadata
+  does not guarantee correct reasoning, tool use or memory extraction. Missing native
+  timing cannot be recovered; tokenizer estimates may differ from provider counts.
+- Experiments execute in the browser. Interrupted requests do not restart automatically;
+  a receipt lost before its durable checkpoint cannot be recovered. Use one active
+  execution tab. Private captures can contain user content even after credential redaction.
 - Task Memory can reject valid complex EN/RU declarations or retain stale values
   after rejected updates. Recall cannot recover information never committed.
   See [accepted Task Memory technical debt](docs/day25/task-memory-technical-debt.md).
@@ -151,8 +214,8 @@ Day 24 Query Analysis OFF/ON scored **10/10 versus 9/10** answers and **5/5 vers
   or request unnecessary clarification, particularly in Russian topic chains.
 - Literal quotation verification checks source text, not semantic entailment.
   Correct-looking answers can be withheld when the model supplies no valid quote.
-- OpenCode Console live verification is blocked by the owner's expired token.
-  No credentials were changed for submission.
+- OpenCode Console live verification was blocked by an expired operator token.
+  Authentication failures require operator action; there is no provider fallback.
 - Existing dependency advisories remain documented in the
   [security follow-up](docs/day25/dependency-advisories.md); no dependency upgrade
   or production-security certification is implied.
@@ -161,6 +224,11 @@ Day 24 Query Analysis OFF/ON scored **10/10 versus 9/10** answers and **5/5 vers
   expansion are outside this MVP.
 
 ## Detailed documentation
+
+- [Native Ollama and discovery](docs/day26-native-ollama.md),
+  [provider isolation](docs/day26-provider-isolation.md),
+  [experiment persistence and REST contracts](docs/day26-experiment-persistence.md).
+- [Day 26 evaluation](docs/day26-evaluation.md) and [publication privacy note](docs/day26-release-privacy.md).
 
 - [Technical reference archive](docs/technical-reference.md): preserved implementation
   details, architecture diagrams, operational procedures and earlier measurements.

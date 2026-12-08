@@ -83,13 +83,11 @@ bounded observations do not guarantee performance on other models or corpora.
 
 ## Evidence and reproducibility
 
-- [Original evidence index](../../qa-artifacts/README.md), with frozen reports,
-  metrics, transcripts, source snapshots and screenshots. Historical conclusions
-  and local-path references are preserved; use the index's portable links.
-- [Final assessment](../../qa-artifacts/day25-educational-mvp/QA_REPORT.md) and
-  [metrics](../../qa-artifacts/day25-educational-mvp/metrics.json).
-- [Previous assessment](../../qa-artifacts/day25-final-live/QA_REPORT.md) and
-  [metrics](../../qa-artifacts/day25-final-live/metrics.json).
+Original reports, metrics, transcripts and screenshots are retained locally as
+private QA evidence and are no longer distributed in repository snapshots. The
+recorded measurements above remain unchanged. See the [privacy note](../day26-release-privacy.md)
+for the pre-existing publication history and scope of this remediation.
+
 - [Offline evaluation](evaluation/README.md), [fixed corpus and mappings](evaluation/manifest.json)
   and [English scenario definitions](conversations.json).
 

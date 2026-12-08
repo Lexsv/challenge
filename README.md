@@ -1,6 +1,6 @@
 # AI Engineering Challenge
 
-Training days use project directories at the repository root. Days 21–25 share the existing `d21/` project.
+Training days use project directories at the repository root. Days 21–26 share the existing `d21/` project.
 
 | Day | Description | Source code | Git tag | GitHub Release |
 | --- | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ Training days use project directories at the repository root. Days 21–25 share
 | 23 | SQLite FTS5/BM25 lexical search, vector similarity filtering, and Hybrid Search with Reciprocal Rank Fusion (RRF) and independent Top K settings. | [Week 5 project](d21/README.md) · [Evaluation results](d21/docs/evaluations/README.md) | — | — |
 | 24 | RAG source citations, verbatim quotation validation, insufficient-evidence handling, and optional Query Analysis with comparative evaluation. | [Week 5 project](d21/README.md) | — | — |
 | 25 | Conversational RAG and Task Memory — contextual EN/RU reconstruction, persistent conversations, verified quotations and message-level diagnostics; accepted educational MVP with documented limitations. | [Week 5 project](d21/README.md) · [Day 25 results](d21/docs/day25/results.md) | — | — |
+| 26 | Local LLM Integration & Evaluation — native Ollama support, local Qwen evaluation, durable experiment history, native performance metrics, execution diagnostics and comparative reporting. | [Shared application](d21/) | — | — |
 
 Historical tag links point to the original published revisions.
 
