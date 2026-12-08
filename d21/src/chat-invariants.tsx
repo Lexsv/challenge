@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { isSuspectedHallucination, type MemoryFailureDiagnostic } from './memory-failure-diagnostic';
+import { MemoryFailureBadge } from './memory-failure-warning';
 import {
   Alert,
   Button,
@@ -12,7 +14,7 @@ import {
 type Rule = { id: string; text: string; enabled: boolean };
 export class InvariantRequestError extends Error {
   readonly uncertain: boolean;
-  constructor(message: string, uncertain = false, readonly blocked = false) {
+  constructor(message: string, uncertain = false, readonly blocked = false, readonly classification?: MemoryFailureDiagnostic) {
     super(message);
     this.uncertain = uncertain;
   }
@@ -47,21 +49,28 @@ export async function invariantRequest(
   });
   if (!response.ok) {
     const details = result.diagnostics;
+    const classification = response.status === 422 && result.memoryOutcome === 'rejected' && isSuspectedHallucination(details?.classification) ? details.classification : undefined;
     const tokens = Object.entries(details?.usage ?? {}).filter(
       ([key,value]) => ["input","output","total"].includes(key) && Number.isSafeInteger(value),
     ).map(([key,value]) => `${value} ${key}`);
-    const diagnostic = [details?.validationReason, tokens.length ? `Reported tokens: ${tokens.join(", ")}.` : ""]
+    const diagnostic = [classification ? undefined : details?.validationReason, tokens.length ? `Reported tokens: ${tokens.join(", ")}.` : ""]
       .filter(Boolean).join(" ");
     throw new InvariantRequestError(
       result.invariantId && result.rule?.includes("████████")
         ? "Request blocked. A session rule prohibits the requested name. See Logs · Security."
         : result.rule
         ? `Request blocked. This request conflicts with “${result.rule}”`
-        : [result.error || "Could not verify the session policy.", diagnostic].filter(Boolean).join(" "),
-      false, response.status === 422 && result.error === "Request blocked",
+        : [classification?.message || result.error || "Could not verify the session policy.", diagnostic].filter(Boolean).join(" "),
+      false, response.status === 422 && result.error === "Request blocked", classification,
     );
   }
   return result;
+}
+export function InvariantNotice({notice}: {notice: string | InvariantRequestError}) {
+  return <Alert severity="warning">
+    {notice instanceof InvariantRequestError && notice.classification && <MemoryFailureBadge />}
+    <Typography variant="body2">{typeof notice === 'string' ? notice : notice.message}</Typography>
+  </Alert>;
 }
 export function ChatInvariants({
   base,

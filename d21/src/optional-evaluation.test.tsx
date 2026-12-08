@@ -103,12 +103,34 @@ describe("optional expected answer", () => {
     await new Engine(() => {}, adapter).execute(run, "dummy");
     expect(adapter).toHaveBeenCalledTimes(4);
     expect(run.evaluationStatus).toBe("completed");
-    expect(renderRun(run)).toContain("AI evaluation: Correct");
+    expect(
+      renderToStaticMarkup(
+        <ParticipantDetails
+          run={run}
+          result={run.results[0]}
+          judgment={run.evaluations.at(-1)?.judgments?.[0]}
+          disabled
+          refresh={() => {}}
+          retry={() => {}}
+        />,
+      ),
+    ).toContain("AI evaluation: Correct");
     const legacy = structuredClone(run);
     delete (legacy.snapshot as { evaluationRequested?: boolean })
       .evaluationRequested;
     expect(evaluationRequested(legacy)).toBe(true);
-    expect(renderRun(legacy)).toContain("AI evaluation: Correct");
+    expect(
+      renderToStaticMarkup(
+        <ParticipantDetails
+          run={legacy}
+          result={legacy.results[0]}
+          judgment={legacy.evaluations.at(-1)?.judgments?.[0]}
+          disabled
+          refresh={() => {}}
+          retry={() => {}}
+        />,
+      ),
+    ).toContain("AI evaluation: Correct");
   });
   it("still requires a nonblank question", () => {
     expect(() => createRun("   ", "", team, "gpt-5.6-terra")).toThrow();

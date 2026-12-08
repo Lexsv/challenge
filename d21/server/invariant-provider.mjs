@@ -3,11 +3,12 @@ import { managerContextBudget } from "../src/manager-llm-adapter.ts";
 import { createServerManagerLlmAdapter } from "./manager-llm-adapter.ts";
 
 // Only the public model catalog is fetched during capability discovery.
-export function invariantProvider(db, transport, fetcher = fetch) {
+export function invariantProvider(db, transport, fetcher = fetch, ollamaDiscover) {
   const registry = createProviderRegistry(
     undefined,
     {},
     {
+      ollamaDiscover,
       catalogFetch: (url, options) =>
         fetcher(url, { ...options, signal: AbortSignal.timeout(5000) }),
     },
@@ -31,7 +32,7 @@ export function invariantProvider(db, transport, fetcher = fetch) {
     return entry.promise;
   }
   async function compatibility(s, provider, model) {
-    if (!["opencode-console"].includes(provider) || !model)
+    if (!["opencode-console","ollama"].includes(provider) || !model)
       return null;
     let strategy = s.week3 ? "Summary" : null;
     let maintenanceOnly = false;

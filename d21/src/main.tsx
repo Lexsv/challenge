@@ -1,3 +1,6 @@
+import type { PendingRetry } from "./result-progress";
+import { OllamaParameters } from "./ollama-parameters";
+import { requiresProviderKey } from "./active-providers";
 import { appConfig, laboratoryWeek, laboratoryWeeks, type LabsWeek } from "./app-config";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
 import ExpandMore from "@mui/icons-material/ExpandMore";
@@ -90,8 +93,10 @@ import { ParameterEditor } from "./parameter-editor";
 import { Providers } from "./providers";
 import type { OpenCodeKeys } from "./builtin-connection-settings";
 import { statusLabel } from "./labels";
+import { ExperimentResults } from "./experiment-results";
 import { RunView } from "./results";
 import { ComparisonReport } from "./comparison-report";
+import { ExperimentPersistenceNotice, useExperimentWorkspace } from './experiment-workspace';
 import { usage, seconds } from "./result-format";
 import { BatchTaskList } from "./batch-task-list";
 import { executeBatch, type BatchTask } from "./batch-tasks";
@@ -162,7 +167,7 @@ function Section({
   actions,
   tinted = false,
 }: {
-  title: string;
+  title?: string;
   children: React.ReactNode;
   actions?: React.ReactNode;
   tinted?: boolean;
@@ -184,9 +189,9 @@ function Section({
           <Typography variant="h5" component="h2">{title}</Typography>
           <Stack direction="row" flexWrap="wrap" gap={1}>{actions}</Stack>
         </Stack>
-      ) : (
+      ) : title ? (
         <Typography variant="h5" component="h2" mb={2}>{title}</Typography>
-      )}
+      ) : null}
       {children}
     </Paper>
   );
@@ -217,16 +222,27 @@ export function App({
     connectionController.getSnapshot,
   );
   const { key, verification } = connectionState;
-  const [openAIModel, setOpenAIModel] = useState<string>(
+  const experiment = useExperimentWorkspace({generationSettings:initialGenerationSettings,evaluatorSettings:initialEvaluatorSettings,openAIModel:
     initialGenerationSettings?.provider === "openai"
       ? initialGenerationSettings.model
-      : "gpt-5.6-terra",
-  );
-  const [generationBase] = useState(() => initialGenerationSettings);
-  const [evaluatorBase] = useState(() => initialEvaluatorSettings);
+      : "gpt-5.6-terra"});
+  const {openAIModel,generationSettings:generationBase,evaluatorSettings:evaluatorBase}=experiment.workspace;
+  const setOpenAIModel=experiment.field('openAIModel'),setGenerationBase=experiment.field('generationSettings'),setEvaluatorBase=experiment.field('evaluatorSettings');
   const [registry] = useState(
     () => suppliedRegistry ?? createProviderRegistry(adapter),
   );
+  useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
+  useEffect(() => {
+    const configured=registry.executionOptions().filter(({id})=>{
+      if(!requiresProviderKey(id))return true;
+      const status=credentialStates[id as keyof typeof credentialStates];
+      // OpenAI's existing startup verification already performs GET /models.
+      // Consume its successful cached result; do not automatically retry a failed check.
+      if(id==='openai' && status?.verification!=='verified')return false;
+      return status?.saved && !status.presencePending && status.verification!=='checking';
+    }).map(({id})=>id);
+    void registry.startDiscovery(configured);
+  },[registry,credentialStates]);
   const [toolRegistry] = useState(() => createBuiltInToolRegistry());
   const [mockUsers] = useState<MockUser[]>(() => sampleUsers.map(user => ({...user, sessions:[...user.sessions]})));
   const [profileRevision, setProfileRevision] = useState(0);
@@ -261,17 +277,13 @@ export function App({
   const editorOpen=tab==="worker";
   const [loadedEditor,setLoadedEditor]=useState(false);
   useEffect(()=>{let active=true;setWorkerLoading(true);setWorkerLoadError('');listWorkerRecords(editorOpen).then(items=>{if(active){setWorkers(items.map(workerFromRecord));setLoadedEditor(editorOpen);}}).catch(()=>{if(active)setWorkerLoadError('Could not load Worker templates.');}).finally(()=>{if(active)setWorkerLoading(false);});return()=>{active=false;};},[workerLoadAttempt,editorOpen]);
-  const [experts, setExperts] = useState<Expert[]>([]);
-  const [inactiveIds, setInactiveIds] = useState<string[]>([]);
-  const [excludedExpertIds, setExcludedExpertIds] = useState<string[]>([]);
-  const [excludedTaskIds, setExcludedTaskIds] = useState<string[]>([]);
-  const [runMode, setRunMode] = useState<"selected" | "all">("selected");
+  const {experts,inactiveIds,excludedExpertIds,excludedTaskIds,runMode,tasks,evaluationCriteria}=experiment.workspace;
+  const setExperts=experiment.field('experts'),setInactiveIds=experiment.field('inactiveIds'),setExcludedExpertIds=experiment.field('excludedExpertIds'),setExcludedTaskIds=experiment.field('excludedTaskIds'),setRunMode=experiment.field('runMode'),setTasks=experiment.field('tasks');
   const [labsTab, setLabsTab] = useState<LabsWeek>("week1");
   const dayLabel = tab === "lab" ? laboratoryWeek(labsTab).dayLabel : appConfig.dayLabel;
   useEffect(()=>{document.title=`${dayLabel} — ${appConfig.name}`;},[dayLabel]);
   const [knowledgeOpened, setKnowledgeOpened] = useState(false);
   const showSharedChat = labsTab === "week3" || labsTab === "week4";
-  const [resultTab, setResultTab] = useState<"results" | "history">("results");
   const [clearOpen, setClearOpen] = useState(false);
   const [addText, setAddText] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -302,20 +314,23 @@ export function App({
   const generationLock = useRef(false);
   const [generationAttempts, setGenerationAttempts] = useState<Attempt[]>([]);
   const [generationError, setGenerationError] = useState("");
-  const [tasks, setTasks] = useState<BatchTask[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
   const batchLock = useRef(false);
-  const [runs, setRuns] = useState<Run[]>([]);
-  const [latestRunIds, setLatestRunIds] = useState<string[]>([]);
+  const {runs,setRuns}=experiment;
+  const allRuns = [...runs, ...experiment.historicalRuns];
+  useEffect(()=>{editAgent(null);},[experiment.selected]);
+  const [pendingRetry, setPendingRetry] = useState<PendingRetry>();
   const [runError, setRunError] = useState("");
   const [, redraw] = useState(0);
   const engine = useRef<Engine | null>(null);
+  const checkpoint = useRef(experiment.checkpoint);checkpoint.current=experiment.checkpoint;
   if (!engine.current)
     engine.current = new Engine(
       () => redraw((n) => n + 1),
       adapter,
       {},
       registry,
+      run => checkpoint.current(run),
     );
   const active = !!engine.current.active || batchRunning;
   const savedGenerationConnection = credential.saved(providerId);
@@ -330,15 +345,16 @@ export function App({
   const selectedTasks = tasks.filter(
     (task) => !excludedTaskIds.includes(task.id),
   );
-  const latestBatch = runs.filter((run) => latestRunIds.includes(run.id));
   const expertProblem = selectedExperts
     .map((expert) => {
       const resolved = resolveExpert(expert, model, providerId);
       return configurationProblem(registry, resolved, "Expert", false) ||
-        (!credential(resolved.provider!).trim() && !credential.saved(resolved.provider!) ? `Connect or verify provider ${resolved.provider} in Providers.` : undefined);
+        (requiresProviderKey(resolved.provider!) && !credential(resolved.provider!).trim() && !credential.saved(resolved.provider!) ? `Connect or verify provider ${resolved.provider} in Providers.` : undefined);
     })
     .find(Boolean);
-  const sharedDisabledReason = active
+  const sharedDisabledReason = !experiment.selected || experiment.loading || experiment.error
+    ? 'Wait for the durable workspace to load and resolve any persistence errors before running.'
+    : active
     ? "An experiment or retry is active."
     : !selectedExperts.length
       ? "Select at least one active agent to run an experiment."
@@ -349,7 +365,7 @@ export function App({
     if (!evaluatorBase && providerId !== 'openai') return 'Configure an evaluator for the selected provider before running a task with an expected answer.';
     const evaluator = evaluatorBase ?? { ...settings(model), provider: providerId };
     return configurationProblem(registry, evaluator, 'Evaluator', true) ||
-      (!evaluator.provider || (!credential(evaluator.provider).trim() && !credential.saved(evaluator.provider)) ? `Connect or verify provider ${evaluator.provider || '(not selected)'} in Providers.` : '');
+      (!evaluator.provider || (requiresProviderKey(evaluator.provider) && !credential(evaluator.provider).trim() && !credential.saved(evaluator.provider)) ? `Connect or verify provider ${evaluator.provider || '(not selected)'} in Providers.` : '');
   };
   const batchDisabledReason = taskReadiness(runMode === 'all' ? tasks : selectedTasks);
   const savedEditing = experts.find((agent) => agent.id === editing?.id);
@@ -453,13 +469,12 @@ export function App({
     batchLock.current = true;
     setBatchRunning(true);
     setRunError("");
-    setLatestRunIds([]);
-    setResultTab("results");
     const capturedExperts = structuredClone(selectedExperts);
     const capturedEvaluator = evaluatorBase
       ? structuredClone(evaluatorBase)
       : undefined;
     try {
+      await experiment.flush();
       await executeBatch(
         selectedTasks,
         (task) =>
@@ -472,10 +487,10 @@ export function App({
             registry,
             capturedEvaluator,
             { id: task.id, version: task.version },
+            evaluationCriteria,
           ),
         (run) => engine.current!.execute(run, credential),
         (run) => {
-          setLatestRunIds((current) => [...current, run.id]);
           setRuns((current) => [run, ...current]);
         },
       );
@@ -490,7 +505,14 @@ export function App({
       setBatchRunning(false);
     }
   }
-  const displayedRuns = [...latestBatch].reverse();
+  async function retrySavedRun(run: Run, index?: number, evaluationOnly=false) {
+    if(batchLock.current || engine.current!.active)return;
+    batchLock.current=true;setBatchRunning(true);setRunError('');
+    if(index !== undefined && run.results[index])setPendingRetry({runId:run.id,resultId:run.results[index].id,attempt:run.results[index].attempts.length+1,startedAt:Date.now()});
+    try {await experiment.flush();await engine.current!.execute(run,credential,index,evaluationOnly);}
+    catch {setRunError('The run could not be saved or completed. Resolve the persistence error before retrying.');}
+    finally {batchLock.current=false;setBatchRunning(false);setPendingRetry(undefined);}
+  }
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
@@ -510,6 +532,7 @@ export function App({
               hidden={labsTab !== "week1"}
             >
               <Stack spacing={2}>
+                {experiment.error && <ExperimentPersistenceNotice state={experiment}/>}
                 <Box
                   sx={{
                     display: "grid",
@@ -537,6 +560,15 @@ export function App({
                         }}
                       />
                     </Section>
+                    <Box component="details">
+                      <Typography component="summary" sx={{cursor:'pointer'}}>Evaluator settings</Typography>
+                      <Stack spacing={2} sx={{mt:2}}>
+                        <ProviderField registry={registry} value={evaluatorBase?.provider??''} onChange={provider=>setEvaluatorBase({provider,model:'',maxTokens:4096})}/>
+                        <ModelField label="Evaluator model" registry={registry} providerId={evaluatorBase?.provider} value={evaluatorBase?.model??''} onChange={model=>setEvaluatorBase({...evaluatorBase!,model})}/>
+                        {evaluatorBase?.provider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(evaluatorBase.model)} settings={evaluatorBase} onChange={setEvaluatorBase}/>}
+                        <TextField label="Evaluation criteria (optional)" multiline minRows={2} value={evaluationCriteria} disabled={active} onChange={event=>experiment.field('evaluationCriteria')(event.target.value)}/>
+                      </Stack>
+                    </Box>
                     <Section title="Run Mode">
                       <RadioGroup
                         aria-label="Run Mode"
@@ -594,7 +626,7 @@ export function App({
                   </Stack>
                   <Stack spacing={2} sx={{ minWidth: 0 }}>
                     <Section title="Experiment Setup" actions={<>
-                      <ComparisonReport runs={runs} buttonLabel="Open Full Report" />
+                      <ComparisonReport runs={allRuns} buttonLabel="Open Full Report" />
                       <Button
                         variant="outlined"
                         color="error"
@@ -656,69 +688,32 @@ export function App({
                         </Button>
                       </Stack>
                     </Section>
-                    <Section
-                      title={
-                        latestBatch.length
-                          ? `Results — ${latestBatch.length} ${latestBatch.length === 1 ? "Task" : "Tasks"}`
-                          : "Results"
-                      }
-                    >
-                      <WorkspaceTabs
-                        value={resultTab}
-                        onChange={(_, next: "results" | "history") =>
-                          setResultTab(next)
-                        }
-                        aria-label="Experiment results"
-                        sx={{ mb: 2 }}
-                      >
-                        <WorkspaceTab
-                          icon={<AssessmentOutlined fontSize="small" />} label="Results"
-                          value="results"
-                          id="results-tab"
-                          aria-controls="run-results"
-                        />
-                      </WorkspaceTabs>
-                      <Stack
-                        id="run-results"
-                        role="tabpanel"
-                        aria-labelledby="results-tab"
-                        spacing={2}
-                      >
-                        {!displayedRuns.length && (
-                          <Box
-                            sx={{
-                              py: 5,
-                              textAlign: "center",
-                              bgcolor: "background.default",
-                              borderRadius: 2,
-                            }}
-                          >
-                            <ScienceOutlined color="primary" />
-                            <Typography>No runs yet.</Typography>
-                          </Box>
-                        )}
-                        {displayedRuns.map((run) => (
+                    <Section>
+                      <ExperimentResults pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(
                           <RunView
                             key={run.id}
                             run={run}
-                            disabled={active}
+                            resultIds={resultIds}
+                            pendingRetry={pendingRetry?.runId === run.id ? pendingRetry : undefined}
+                            onDetailsOpen={onDetailsOpen}
+                            onDelete={experiment.historicalRuns.includes(run) ? undefined : onDelete}
+                            disabled={active || experiment.historicalRuns.includes(run)}
+                            historical={experiment.historicalRuns.includes(run)}
                             credential={credential}
                             registry={registry}
-                            refresh={() => redraw((n) => n + 1)}
+                            refresh={() => {redraw(n=>n+1);void experiment.checkpoint(run).catch(()=>{});}}
                             retry={(index) =>
-                              void engine.current!.execute(run, credential, index)
+                              void retrySavedRun(run, index)
                             }
                             retryEvaluation={() =>
-                              void engine.current!.execute(
+                              void retrySavedRun(
                                 run,
-                                credential,
                                 undefined,
                                 true,
                               )
                             }
                           />
-                        ))}
-                      </Stack>
+                        )}/>
                     </Section>
                   </Stack>
                 </Box>
@@ -769,7 +764,7 @@ export function App({
               {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} chat={<Week2AgentToolLab week3 week4 conversationalRag workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)} onProfilesChanged={()=>setProfileRevision(current=>current+1)} toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel} onOpenAIModelChange={setOpenAIModel} openAIKey={key} openCodeKeys={openCodeKeys}/>} />}
             </Box>
             <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
-              {laboratoryWeek("week2").label} conversation history is saved locally. Agents, {laboratoryWeek("week1").label} history, and built-in credentials reset on reload.
+              Named {laboratoryWeek("week1").label} experiments save agent configurations and run history to the local database. {laboratoryWeek("week2").label} conversation history is saved locally.
               Verification and retries may consume tokens.
             </Typography>
           </Stack>
@@ -1030,7 +1025,7 @@ export function App({
                               <Typography variant="subtitle1" fontWeight={700}>
                                 API Parameters
                               </Typography>
-                              {editing.provider === "opencode-console" ? (
+                              {editing.provider === "ollama" ? <OllamaParameters model={registry.get("ollama")?.ollamaModel?.(resolveExpert(editing,model,providerId).model)} settings={editing} onChange={settings=>setEditing({...editing,...settings})}/> : editing.provider === "opencode-console" ? (
                                 <ConsoleParameterEditor
                                   key={editing.id}
                                   parameters={editing.parameters ?? []}
@@ -1047,7 +1042,7 @@ export function App({
                                 />
                               )}
                             </Box>
-                            <Box component="details">
+                            <Box component="details" hidden={editing.provider === "ollama"}>
                               <Typography
                                 component="summary"
                                 variant="body2"
@@ -1295,27 +1290,24 @@ export function App({
 
         <Dialog
           open={clearOpen}
-          onClose={() => setClearOpen(false)}
+          onClose={() => {if(!experiment.saving)setClearOpen(false);}}
           aria-labelledby="clear-results-title"
         >
           <DialogTitle id="clear-results-title">Clear Results?</DialogTitle>
           <DialogContent>
             <Typography>
-              Remove all experiment results and history from this session?
+              Delete all {runs.length} current runs and their results? Earlier experiment history, expert configurations and tasks will be kept.
             </Typography>
+            {experiment.error && <Alert severity="error">{experiment.error}</Alert>}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setClearOpen(false)}>Cancel</Button>
+            <Button disabled={!!experiment.saving} onClick={() => setClearOpen(false)}>Cancel</Button>
             <Button
               color="error"
               variant="contained"
-              disabled={active}
+              disabled={active || !!experiment.saving}
               onClick={() => {
-                setRuns([]);
-                setLatestRunIds([]);
-                setResultTab("results");
-                setRunError("");
-                setClearOpen(false);
+                void experiment.clear().then(()=>{setRunError("");setClearOpen(false);}).catch(()=>{});
               }}
             >
               Clear Results
@@ -1342,6 +1334,12 @@ export function App({
             </IconButton>
           </DialogTitle>
           <DialogContent>
+            <Stack spacing={2} sx={{my:2}}>
+              <Typography variant="subtitle2">Agent generation model</Typography>
+              <ProviderField registry={registry} value={providerId} onChange={provider=>setGenerationBase({provider,model:'',maxTokens:4096})}/>
+              <ModelField label="Generation model" registry={registry} providerId={providerId} value={model} onChange={model=>{setGenerationBase({...generationSettings,model});if(providerId==='openai')setOpenAIModel(model);}}/>
+              {providerId==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(model)} settings={generationSettings} onChange={setGenerationBase}/>}
+            </Stack>
             <Stack
               direction="row"
               spacing={0.5}

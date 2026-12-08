@@ -1,3 +1,4 @@
+import { requiresProviderKey } from "./active-providers";
 import { requestCost } from "./request-cost";
 import {
   last,
@@ -76,6 +77,7 @@ export function createRun(
   evaluatorSettings: Settings,
   policy: "current-v1",
   batchTask?: Readonly<{ id: string; version: number }>,
+  evaluationCriteria?: string,
 ): Run {
   if (policy !== "current-v1")
     throw new Error("Current validation policy is required for new runs.");
@@ -113,6 +115,7 @@ export function createRun(
       reference,
       ...(batchTask ? { batchTask } : {}),
       evaluationRequested: !!reference.trim(),
+      ...(evaluationCriteria ? {evaluationCriteria} : {}),
       experts: resolved,
       evaluator,
     }),
@@ -137,7 +140,12 @@ export class Engine {
   constructor(
     private notify: () => void,
     private registry: ProviderRegistry,
+    private checkpoint?: (run: Run) => Promise<void>,
   ) {}
+  private async changed(run: Run) {
+    this.notify();
+    try { await this.checkpoint?.(structuredClone(run)); } finally { this.notify(); }
+  }
   private async attempt(
     key: CredentialSource,
     settings: Settings,
@@ -207,8 +215,8 @@ export class Engine {
             ? sanitizedConfigText(invalid, settings)
             : "Structured output support is unknown or unsupported.",
         };
-      const currentKey = key(provider);
-      if (!currentKey.trim() && !key.saved?.(provider))
+      const currentKey = requiresProviderKey(provider) ? key(provider) : '';
+      if (requiresProviderKey(provider) && !currentKey.trim() && !key.saved?.(provider))
         return {
           id: crypto.randomUUID(),
           status: "failed",
@@ -216,7 +224,7 @@ export class Engine {
           ms: 0,
           error: "API key missing. Open connection settings before retrying.",
         };
-      const outcome = currentKey.trim()
+      const outcome = !requiresProviderKey(provider) || currentKey.trim()
         ? await selectedAdapter(currentKey, { settings, instructions, input, schema })
         : await executeWithSavedProvider(provider, settings, instructions, input, schema);
       const attempt: Attempt = { id: crypto.randomUUID(), ...outcome };
@@ -238,11 +246,12 @@ export class Engine {
     const pending: Attempt = {
       id: crypto.randomUUID(),
       status: "running",
+      startedAt: Date.now(),
       text: "",
       ms: 0,
     };
     r.attempts.push(pending);
-    this.notify();
+    await this.changed(run);
     const a = await this.attempt(
       key,
       r.expert,
@@ -253,12 +262,12 @@ export class Engine {
       run.snapshot.providerEndpoints,
     );
     Object.assign(pending, { ...a, id: pending.id });
-    this.notify();
+    await this.changed(run);
   }
   private async evaluate(run: Run, key: CredentialSource) {
     if (!evaluationRequested(run)) {
       run.evaluationStatus = "not_evaluated";
-      this.notify();
+      await this.changed(run);
       return;
     }
     const answers = run.results
@@ -266,22 +275,23 @@ export class Engine {
       .map((r) => ({ resultId: r.id, answer: last(r.attempts)!.text }));
     if (!answers.length) {
       run.evaluationStatus = "skipped";
-      this.notify();
+      await this.changed(run);
       return;
     }
     run.evaluationStatus = "running";
     const pending: Attempt = {
       id: crypto.randomUUID(),
       status: "running",
+      startedAt: Date.now(),
       text: "",
       ms: 0,
     };
     run.evaluations.push(pending);
-    this.notify();
+    await this.changed(run);
     const a = await this.attempt(
       key,
       run.snapshot.evaluator,
-      evaluatorInstructions,
+      evaluatorInstructions + (run.snapshot.evaluationCriteria ? "\nAdditional evaluation criteria:\n" + run.snapshot.evaluationCriteria : ""),
       JSON.stringify({
         question: run.snapshot.question,
         referenceAnswer: run.snapshot.reference,
@@ -306,7 +316,7 @@ export class Engine {
         run.evaluationStatus = "failed";
       }
     } else run.evaluationStatus = "failed";
-    this.notify();
+    await this.changed(run);
   }
   async execute(
     run: Run,
@@ -323,37 +333,41 @@ export class Engine {
       return;
     this.active = true;
     run.busy = true;
+    delete run.interrupted;
     run.ended = undefined;
     try {
+      await this.changed(run);
       if (evaluationOnly) await this.evaluate(run, key);
       else if (retryIndex !== undefined) {
         const previousStatus = run.evaluationStatus;
         if (evaluationRequested(run)) run.evaluationStatus = "stale";
-        this.notify();
+        await this.changed(run);
         await this.participant(run, retryIndex, key);
         if (last(run.results[retryIndex].attempts)?.status === "succeeded")
           await this.evaluate(run, key);
         else {
           run.evaluationStatus = previousStatus;
-          this.notify();
+          await this.changed(run);
         }
       } else {
-        let next = 0;
-        await Promise.all(
+        let next = 0, stopped = false;
+        const settled = await Promise.allSettled(
           Array.from({ length: Math.min(3, run.results.length) }, async () => {
-            while (next < run.results.length) {
+            while (!stopped && next < run.results.length) {
               const index = next++;
-              await this.participant(run, index, key);
+              try { await this.participant(run, index, key); } catch(error) { stopped = true; throw error; }
             }
           }),
         );
+        const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) throw failed.reason;
         await this.evaluate(run, key);
       }
     } finally {
       run.busy = false;
       run.ended = Date.now();
       this.active = false;
-      this.notify();
+      await this.changed(run);
     }
   }
 }

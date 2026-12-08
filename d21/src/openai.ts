@@ -1,3 +1,5 @@
+import { outputLimitExplanation } from "./completion-diagnostic.ts";
+import { executionCapture } from "./execution-evidence.ts";
 import { DEFAULT_ENDPOINTS } from "./provider-endpoints.ts";
 import { billingUsage } from './token-billing.ts';
 import { requestClock, withServerTime } from "./server-time-context.ts";
@@ -13,6 +15,8 @@ import { validSettings } from "./openai-model-compat.ts";
 import { sanitizeFailureText } from "./normalized-failure.ts";
 import type { Adapter, Request } from "./provider-contract";
 import type { Attempt } from "./models";
+const requestTimeoutMs = 120000;
+
 export type { Adapter, Request } from "./provider-contract";
 const statusError = (status: number) =>
   status === 401
@@ -31,6 +35,7 @@ async function respondInternal(
   request: Request,
   onDispatch: (body: Record<string, unknown>) => void,
   endpoint: string,
+  capture: ReturnType<typeof executionCapture>,
 ): Promise<Omit<Attempt, "id">> {
   const start = performance.now();
   const controller = new AbortController();
@@ -38,7 +43,7 @@ async function respondInternal(
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 120000);
+  }, requestTimeoutMs);
   let usage: Usage | undefined;
   let actualModel: string | undefined;
   let text = "";
@@ -98,6 +103,9 @@ async function respondInternal(
         : {}),
     };
     onDispatch(body);
+    const dispatched = withServerTime(body, await requestClock(controller.signal));
+    const requestBody = JSON.stringify(dispatched);
+      capture.request({provider:"openai",model:request.settings.model,method:"POST",endpoint,body:JSON.parse(requestBody)});
     const res = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
@@ -107,13 +115,15 @@ async function respondInternal(
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
       },
-      body: JSON.stringify(withServerTime(body, await requestClock(controller.signal))),
+      body: requestBody,
     });
+    capture.response({status:res.status,representation:"body-not-captured"});
     if (!res.ok) {
       let detail = "";
       {
         try {
           const payload = await res.json();
+          capture.response({status:res.status,representation:"json",body:payload});
           const message = typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? payload?.message;
           if (typeof message === "string") detail = sanitizeFailureText(message, key);
         } catch {
@@ -128,6 +138,7 @@ async function respondInternal(
       };
     }
     const data = await res.json();
+    capture.response({status:res.status,representation:"json",body:data});
     actualModel = typeof data.model === "string" ? data.model : undefined;
     usage = billingUsage("openai", data.usage, data.service_tier);
     if (usage && endpoint !== DEFAULT_ENDPOINTS.openai) usage.billingIncomplete = true;
@@ -165,7 +176,7 @@ async function respondInternal(
         text,
         usage, actualModel,
         incompleteReason,
-        error: incompleteExplanation(incompleteReason),
+        error: incompleteReason === "max_output_tokens" ? outputLimitExplanation(text) : incompleteExplanation(incompleteReason),
         ms: performance.now() - start,
       };
     }
@@ -187,6 +198,7 @@ async function respondInternal(
   } catch {
     return {
       status: timedOut ? "timed-out" : "failed",
+      ...(timedOut ? {failure:{category:"timeout" as const,summary:"The request timed out.",timeoutMs:requestTimeoutMs}} : {}),
       text,
       usage,
       error: timedOut
@@ -201,11 +213,12 @@ async function respondInternal(
 
 export const respondAtEndpoint = async (key: string, request: Request, endpoint: string) => {
   let executionParameters: ExecutionParameters | undefined;
+  const capture = executionCapture(key);
   const result = await respondInternal(key, request, (body) => {
     executionParameters = captureExecutionParameters(body, key);
-  }, endpoint);
+  }, endpoint, capture);
   return executionParameters === undefined
-    ? result
-    : { ...result, executionParameters };
+    ? { ...result, evidence: capture.evidence }
+    : { ...result, executionParameters, evidence: capture.evidence };
 };
 export const respond: Adapter = (key, request) => respondAtEndpoint(key, request, "https://api.openai.com/v1/responses");

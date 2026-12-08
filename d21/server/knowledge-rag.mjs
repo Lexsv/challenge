@@ -7,7 +7,6 @@ import {
 import { HybridRetrievalService } from "./knowledge-hybrid.mjs";
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
 import { llmUsage } from "../src/knowledge-llm-usage.ts";
-import { tokenPricing } from "../src/token-billing.ts";
 import { estimateContextInput } from "../src/token-meter.ts";
 import { embeddingPricing } from "../src/embedding-config.ts";
 import { inputTokens } from "./knowledge-embeddings.mjs";
@@ -116,7 +115,7 @@ export function conversationalAdapter(
         const bound =
           id === "openai"
             ? { max_output_tokens: replyTokens }
-            : { max_completion_tokens: replyTokens };
+            : id === "ollama" ? {options:{...request.options,num_predict:replyTokens}} : { max_completion_tokens: replyTokens };
         const format = purpose.analysis
           ? id === "openai"
             ? {
@@ -129,7 +128,7 @@ export function conversationalAdapter(
                   },
                 },
               }
-            : { response_format: { type: "json_object" } }
+            : id === "ollama" ? {format:purpose.schema ?? analysisSchema} : { response_format: { type: "json_object" } }
           : {};
         return transport(
           id,
@@ -151,67 +150,23 @@ export function conversationalAdapter(
     prepare,
     async analysisSettings(provider, model, question = "") {
       await prepare(provider, model);
-      const eligible = [];
-      for (const candidate of registry.modelOptionsFor(provider)) {
-        const capability = registry.capabilitiesFor(provider, candidate);
-        if (
-          capability?.structuredOutput !== true ||
+      const capability = registry.capabilitiesFor(provider, model);
+      const unavailable = () => new DocumentProblem(
+        "Query Analysis requires the selected model to support structured output and a sufficient context/output budget. Select a compatible model or disable Query Analysis; no alternative model will be used.",
+        422,
+      );
+      if (capability?.structuredOutput !== true ||
           !Number.isSafeInteger(capability.maxOutputTokens) ||
-          capability.maxOutputTokens < ragConfig.maxOutputTokens
-        )
-          continue;
-        let validated;
-        try {
-          validated = validateSettings(provider, candidate);
-        } catch (e) {
-          if (e instanceof DocumentProblem) continue;
-          throw e;
-        }
-        const estimate = await estimateManagerRequest({
-          ...validated.config,
-          messages: analysisMessages(question),
-          tools: [],
-        });
-        const schema = await estimateContextInput(candidate, analysisSchema);
-        if (
-          estimate.replyTokens < ragConfig.maxOutputTokens ||
+          capability.maxOutputTokens < ragConfig.maxOutputTokens) throw unavailable();
+      const { config } = validateSettings(provider, model);
+      const estimate = await estimateManagerRequest({...config, messages: analysisMessages(question), tools: []});
+      const schema = await estimateContextInput(model, analysisSchema);
+      if (estimate.replyTokens < ragConfig.maxOutputTokens ||
           !Number.isFinite(estimate.inputBudget) ||
           !Number.isFinite(estimate.estimatedInputTokens) ||
           !Number.isFinite(schema.estimatedInputTokens) ||
-          estimate.estimatedInputTokens + schema.estimatedInputTokens + 64 >
-            estimate.inputBudget
-        )
-          continue;
-        const price = tokenPricing(
-          provider,
-          candidate,
-          registry.endpointFor(provider),
-          0,
-          registry.get(provider)?.limits?.(candidate)?.price,
-        );
-        const cost =
-          price?.currency === "USD" &&
-          Number.isFinite(price.inputPerMillion) &&
-          Number.isFinite(price.outputPerMillion)
-            ? price.inputPerMillion + price.outputPerMillion
-            : null;
-        eligible.push({ model: candidate, cost });
-      }
-      const priced = eligible
-        .filter((candidate) => candidate.cost !== null)
-        .sort(
-          (a, b) =>
-            a.cost - b.cost ||
-            (a.model < b.model ? -1 : a.model > b.model ? 1 : 0),
-        );
-      const chosen =
-        priced[0] ?? eligible.find((candidate) => candidate.model === model);
-      if (!chosen)
-        throw new DocumentProblem(
-          "Query Analysis has no compatible structured-output model with a sufficient context and output budget. Refresh the catalog or select a compatible model.",
-          422,
-        );
-      return { provider, model: chosen.model };
+          estimate.estimatedInputTokens + schema.estimatedInputTokens + 64 > estimate.inputBudget) throw unavailable();
+      return { provider, model };
     },
   });
 }

@@ -1,3 +1,4 @@
+import { isActiveProvider } from "./active-providers";
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { restoreSessionModelPair } from "./session-model-selection";
@@ -66,6 +67,7 @@ it("restores two independent session pairs from request metadata on reopening an
       const restored = restoreHistory(initial, events);
       const pair = restoreSessionModelPair(restored, providers, "gpt-4o-mini");
       expect(pair).toEqual({ provider, model });
+      if (!isActiveProvider(pair.provider)) throw Error("Expected supported fixture provider");
       const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
         expect(JSON.parse(init!.body as string).model).toBe(model);
         return new Response(
@@ -140,8 +142,8 @@ it("uses request creation order rather than late completion snapshots and makes 
   expect(
     restoreSessionModelPair(unavailable, registry(), "gpt-4o-mini"),
   ).toMatchObject({
-    provider: "openai",
-    model: "gpt-4o-mini",
+    provider: "opencode-go",
+    model: "removed-model",
     notice: expect.stringContaining("unavailable"),
   });
 });

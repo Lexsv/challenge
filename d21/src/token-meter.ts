@@ -1,3 +1,4 @@
+import { ollamaUsage, ollamaTiming, type ProviderTiming } from "./ollama-protocol.ts";
 import { Tiktoken, getEncodingNameForModel, type TiktokenModel } from 'js-tiktoken/lite';
 import { billingUsage, providerCost, tokenCost, tokenPricing, type TokenPricing } from './token-billing.ts';
 import { DEFAULT_ENDPOINTS } from './provider-endpoints.ts';
@@ -13,6 +14,7 @@ export type RequestMeter = {
   status: 'running' | 'completed' | 'failed' | 'incomplete';
   encoding?: 'o200k_base' | 'cl100k_base'; estimatedInputTokens?: number;
   actualInputTokens?: number; actualOutputTokens?: number; actualTotalTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number; longCacheWriteTokens?: number;
+  timing?: ProviderTiming;
   providerRequestCost?: number; providerCostEstimated?: boolean;
   pricing?: TokenPricing; actualPricing?: TokenPricing; estimatedInputCost?: number; estimatedRequestCost?: number;
 };
@@ -75,10 +77,15 @@ export function finishMeter(meter: RequestMeter, response: unknown, endpoint: st
   const payload = response as { model?: unknown; service_tier?: unknown; usage?: Record<string, unknown> } | null;
   if (typeof payload?.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(payload.model)) result.actualModel = payload.model;
   const usage = payload?.usage;
-  const billed = billingUsage(result.provider, usage, payload?.service_tier);
+  const billed = result.provider === "ollama" ? ollamaUsage(response) : billingUsage(result.provider, usage, payload?.service_tier);
+  if(result.provider === "ollama") {
+    const timing = ollamaTiming(response);
+    // A later failed callback without a response must not erase a known receipt.
+    if (Object.values(timing).some(valid)) result.timing = timing;
+  }
   result.actualInputTokens = billed?.input;
   result.actualOutputTokens = billed?.output;
-  result.actualTotalTokens = tokens(usage?.total_tokens) ?? (billed?.input !== undefined && billed.output !== undefined
+  result.actualTotalTokens = (result.provider === "ollama" ? undefined : tokens(usage?.total_tokens)) ?? (billed?.input !== undefined && billed.output !== undefined
     ? tokens(billed.input + billed.output) : undefined);
   result.cachedInputTokens = billed?.cachedInput;
   result.cacheWriteTokens = billed?.cacheWriteInput;

@@ -1,8 +1,9 @@
+import { isActiveProvider } from "./active-providers";
 import type { ManagerConversationState } from "./manager-agent";
 import type { ProviderRegistry } from "./provider-registry";
 
 export type SessionModelPair = {
-  provider: "openai" | "opencode-console";
+  provider: string;
   model: string;
   notice?: string;
 };
@@ -14,26 +15,17 @@ export function restoreSessionModelPair(
   defaultModel: string,
 ): SessionModelPair {
   const last = state.requestMeters
-    ?.filter((meter) => meter.sessionId === state.conversation.id)
-    .at(-1);
+    ?.filter((meter) => meter.sessionId === state.conversation.id && (meter.requestKind === undefined || meter.requestKind === "answer"))
+    .at(-1) ?? state.requestMeters?.filter(meter => meter.sessionId === state.conversation.id).at(-1);
   if (!last) return { provider: "openai", model: defaultModel };
   if (
-    (last.provider === "openai" || last.provider === "opencode-console") &&
+    isActiveProvider(last.provider) &&
     registry.modelOptionsFor(last.provider).includes(last.model)
   )
     return { provider: last.provider, model: last.model };
-  const options = registry.modelOptionsFor("openai");
-  const fallback: SessionModelPair = options.length
-    ? {
-        provider: "openai",
-        model: options.includes(defaultModel) ? defaultModel : options[0],
-      }
-    : {
-        provider: "opencode-console",
-        model: registry.modelOptionsFor("opencode-console")[0] ?? "",
-      };
   return {
-    ...fallback,
-    notice: `Saved provider/model ${last.provider} · ${last.model} is unavailable. ${fallback.model ? `Using ${fallback.provider === "openai" ? "OpenAI" : "OpenCode Console"} · ${fallback.model}. Review chat settings before sending.` : "Select an available provider and model before sending."}`,
+    provider: last.provider,
+    model: last.model,
+    notice: `Saved provider/model ${last.provider} · ${last.model} is unavailable. Restore its availability or explicitly select another provider/model before sending.`,
   };
 }

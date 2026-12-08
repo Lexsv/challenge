@@ -8,6 +8,11 @@ afterEach(() => vi.unstubAllGlobals());
 describe("provider endpoint overrides", () => {
   it.each(Object.keys(DEFAULT_ENDPOINTS) as BuiltinEndpointId[])("isolates and explicitly approves %s", (id) => {
     const registry = createProviderRegistry();
+    if(id === 'ollama') {
+      expect(()=>registry.setEndpoint(id,'http://other:11434/api/chat',true)).toThrow('OLLAMA_BASE_URL');
+      expect(registry.endpointFor(id)).toBe('/api/providers/ollama/request');
+      return;
+    }
     const endpoint = new URL(DEFAULT_ENDPOINTS[id]);
     endpoint.host = "trusted.example";
     const custom = endpoint.href;

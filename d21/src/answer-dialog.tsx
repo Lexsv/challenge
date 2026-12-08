@@ -12,6 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import Close from "@mui/icons-material/Close";
+import ContentCopy from "@mui/icons-material/ContentCopy";
 import { AnswerMarkdown } from "./answer-markdown";
 
 export function classifyAnswer(text: string): {
@@ -19,9 +20,25 @@ export function classifyAnswer(text: string): {
   formatted: string;
 } {
   try {
-    const value: unknown = JSON.parse(text);
-    if (value !== null && typeof value === "object")
-      return { kind: "json", formatted: JSON.stringify(value, null, 2) };
+    JSON.parse(text); // Validate only; retain numeric literals, key order and duplicate keys.
+    const tokens = text.match(/"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/g)!;
+    let formatted = "",
+      depth = 0;
+    const line = () => "\n" + "  ".repeat(depth);
+    tokens.forEach((token, index) => {
+      if (token === "{" || token === "[") {
+        formatted += token;
+        depth++;
+        if (!["}", "]"].includes(tokens[index + 1])) formatted += line();
+      } else if (token === "}" || token === "]") {
+        depth--;
+        if (!["{", "["].includes(tokens[index - 1])) formatted += line();
+        formatted += token;
+      } else if (token === ",") formatted += token + line();
+      else if (token === ":") formatted += ": ";
+      else formatted += token;
+    });
+    return { kind: "json", formatted };
   } catch {
     /* Treat non-JSON as text. */
   }
@@ -55,13 +72,19 @@ function JsonValue({ value }: { value: string }) {
     </>
   );
 }
-export function FormattedAnswer({ text }: { text: string }) {
+export function FormattedAnswer({
+  text,
+  subject = "answer",
+}: {
+  text: string;
+  subject?: "answer" | "question" | "reasoning";
+}) {
   const answer = classifyAnswer(text);
   if (answer.kind === "json")
     return (
       <Box
         component="pre"
-        aria-label="Formatted JSON answer"
+        aria-label={`Formatted JSON ${subject}`}
         tabIndex={0}
         sx={{
           m: 0,
@@ -71,6 +94,7 @@ export function FormattedAnswer({ text }: { text: string }) {
           overflow: "auto",
           maxWidth: "100%",
           fontSize: "0.875rem",
+          fontFamily: "monospace",
           lineHeight: 1.55,
           whiteSpace: "pre",
         }}
@@ -88,6 +112,44 @@ export function FormattedAnswer({ text }: { text: string }) {
     </Typography>
   );
 }
+export function CopyAnswerButton({
+  text,
+  subject = "answer",
+}: {
+  text: string;
+  subject?: "answer" | "question" | "reasoning";
+}) {
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    }
+  };
+  return (
+    <Box>
+      <Button
+        size="small"
+        startIcon={<ContentCopy fontSize="small" />}
+        onClick={copy}
+      >
+        Copy {subject}
+      </Button>
+      {status === "copied" && (
+        <Typography role="status" variant="caption">
+          Copied
+        </Typography>
+      )}
+      {status === "failed" && (
+        <Alert severity="warning">
+          Unable to copy. Select and copy the {subject} manually.
+        </Alert>
+      )}
+    </Box>
+  );
+}
 export function AnswerDialog({
   text,
   open,
@@ -97,15 +159,6 @@ export function AnswerDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const [copyError, setCopyError] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyError(false);
-    } catch {
-      setCopyError(true);
-    }
-  };
   return (
     <Dialog
       open={open}
@@ -144,14 +197,9 @@ export function AnswerDialog({
       </DialogTitle>
       <DialogContent dividers sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
         <FormattedAnswer text={text} />
-        {copyError && (
-          <Alert severity="warning" sx={{ mt: 2 }}>
-            Unable to copy. Select and copy the answer manually.
-          </Alert>
-        )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={copy}>Copy Answer</Button>
+        <CopyAnswerButton text={text} />
       </DialogActions>
     </Dialog>
   );

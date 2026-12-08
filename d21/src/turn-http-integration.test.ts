@@ -23,11 +23,12 @@ async function fixture(options:NonNullable<Parameters<typeof createSessionServer
   const root=`/api/week3/sessions/${session.id}`;
   const refs={runId:'test-run',messageId:'test-message'};
   const prepare=()=>app.request(`${root}/turn-context`,refs);
-  const archive=async(status='completed')=>{
+  const archive=async(status='completed',selection={provider:'openai',model:'gpt-5.6-terra'})=>{
     const events=[
       {id:'event-message',sessionId:session.id,type:'message',payload:{id:refs.messageId,conversationId:session.id,runId:refs.runId,createdAt:1,role:'user',type:'text',text:'Always use examples.'}},
       {id:'event-answer',sessionId:session.id,type:'message',payload:{id:'test-answer',conversationId:session.id,runId:refs.runId,createdAt:2,role:'assistant',type:'text',text:'Completed answer.'}},
       {id:'event-run',sessionId:session.id,type:'run',payload:{id:refs.runId,conversationId:session.id,agentId:'manager',status,startedAt:1,endedAt:2,messageIds:[refs.messageId,'test-answer'],toolExecutionIds:[]}},
+      {id:'event-selection',sessionId:session.id,type:'metering',payload:{id:'answer-meter',sessionId:session.id,runId:refs.runId,...selection,library:'js-tiktoken',startedAt:1,status:'completed',requestKind:'answer'}},
     ];
     for(const event of events)expect((await app.request(`${root}/events`,event)).status).toBe(201);
   };
@@ -104,10 +105,10 @@ it('reports provider failure without writing habits',async()=>{
   expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
 });
 
-it('fails closed when the server detector configuration is unsupported',async()=>{
+it('fails closed when the completed turn model is unsupported',async()=>{
   const transport=successTransport();
-  const f=await fixture({instructionDetector:{providerId:'openai',model:'unsupported'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
-  const context=await (await f.prepare()).json();await f.archive();
+  const f=await fixture({instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
+  const context=await (await f.prepare()).json();await f.archive('completed',{provider:'openai',model:'unsupported'});
   expect(await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json()).toEqual({status:'detector_failure'});
   expect(transport).not.toHaveBeenCalled();expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
 });
@@ -127,13 +128,13 @@ it('persists extraction meters with the correct turn and keeps answer accounting
   const context=await (await f.prepare()).json();await f.archive();
   expect(await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json()).toMatchObject({status:'confirmation_required'});
   const events=await (await f.request(`${f.root}/events`)).json();
-  const meters=events.filter((event:{type:string})=>event.type==='metering');
+  const meters=events.filter((event:{type:string;payload:{requestKind?:string}})=>event.type==='metering' && event.payload.requestKind==='extraction');
   expect(meters).toHaveLength(2);
   expect(meters.every((event:{payload:{sessionId:string;runId:string;requestKind:string}})=>event.payload.sessionId===f.session.id && event.payload.runId===f.refs.runId && event.payload.requestKind==='extraction')).toBe(true);
   expect(meters[1].payload).toMatchObject({status:'completed',actualInputTokens:10,actualOutputTokens:5});
   expect(meters[0].payload.id).toBe(meters[1].payload.id);
   const state=restoreHistory({conversation:{id:f.session.id},messages:[],runs:[],toolExecutions:[]} as never,events);
-  const stats=aggregateSessionStats(state);expect(stats.requestCount).toBe(1);expect(stats.lastAnswer).toBeUndefined();
+  const stats=aggregateSessionStats(state);expect(stats.requestCount).toBe(2);expect(stats.lastAnswer).toMatchObject({model:"gpt-5.6-terra"});
 });
 
 it('does not start new detector operations after disable, while an admitted operation finishes',async()=>{
@@ -199,4 +200,34 @@ it('fails detection without a provider call if extraction accounting cannot be r
   expect(await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json()).toEqual({status:'detector_failure'});
   expect(transport).not.toHaveBeenCalled();
   expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
+});
+
+it('isolation: profile extraction uses the completed turn selection, never the separately configured detector model',async()=>{
+  const transport=successTransport();
+  const f=await fixture({instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
+  const context=await (await f.prepare()).json();await f.archive('completed',{provider:'openai',model:'gpt-5.6-luna'});
+  const outcome=await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json();
+  expect(outcome.status).toBe('confirmation_required');
+  expect(transport.mock.calls[0]?.slice(0,2)).toMatchObject(['openai',{model:'gpt-5.6-luna'}]);
+});
+
+it.each([true,false])('isolation: Console profile extraction stays on Console, structured support=%s',async structured=>{
+  const transport=vi.fn(async()=>({status:200,body:{choices:[{message:{content:responseBody}}]}}));
+  const catalogFetch=vi.fn(async()=>Response.json({data:[{id:'kimi-k3',limit:{context:30000,output:4096},capabilities:{structured_output:structured,max_completion_tokens:true}}]}));
+  const f=await fixture({catalogFetch,instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
+  const context=await (await f.prepare()).json();await f.archive('completed',{provider:'opencode-console',model:'kimi-k3'});
+  const outcome=await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json();
+  expect(outcome.status).toBe(structured?'confirmation_required':'detector_failure');
+  expect(transport).toHaveBeenCalledTimes(structured?1:0);
+  if(structured)expect(transport.mock.calls[0]?.slice(0,2)).toMatchObject(['opencode-console',{model:'kimi-k3',response_format:{type:'json_schema'}}]);
+  expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
+});
+it('isolation: conflicting archived answer selections cannot authorize profile extraction',async()=>{
+  const transport=successTransport();
+  const f=await fixture({instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport});
+  const context=await (await f.prepare()).json();await f.archive();
+  const extra={id:'other-selection',sessionId:f.session.id,type:'metering',payload:{id:'other-meter',sessionId:f.session.id,runId:f.refs.runId,provider:'openai',model:'gpt-5.6-luna',library:'js-tiktoken',startedAt:2,status:'completed',requestKind:'answer'}};
+  expect((await f.request(`${f.root}/events`,extra)).status).toBe(201);
+  expect(await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json()).toEqual({status:'detector_failure'});
+  expect(transport).not.toHaveBeenCalled();
 });

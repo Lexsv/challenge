@@ -56,3 +56,14 @@ work/
 /compose*.y*ml
 /docker-compose*.y*ml
 /docker/
+
+# Private local runtime output; source fixtures remain publishable.
+*.sqlite3
+*.sqlite3-*
+*.wal
+*.shm
+*.har
+*.webm
+*.mp4
+/local-config/
+/runtime-logs/

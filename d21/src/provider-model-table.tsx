@@ -1,3 +1,4 @@
+import { providerSupportsPricing } from "./active-providers";
 import { useState } from "react";
 import {
   ModelCapabilitiesCell,
@@ -127,6 +128,7 @@ export function ProviderModelTable({
     column: SortColumn;
     direction: Direction;
   }>({ column: "id", direction: "asc" });
+  if (view === "pricing" && !providerSupportsPricing(provider)) return <Typography>Inference cost: N/A</Typography>;
   const uniqueIds = [...new Set(ids)];
   const pricingRows =
     view === "pricing"
@@ -374,6 +376,7 @@ export function ProviderModelTable({
                     sx={{ overflowWrap: "anywhere" }}
                   >
                     {id}
+                    {view === 'models' && <Typography variant="caption" color="text.secondary" display="block">{registry.catalogSource(provider,id)==='discovered'?'Discovered':registry.catalogSource(provider,id)==='cached'?'Cached · availability unverified':'Bundled profile · availability unverified'}</Typography>}
                   </TableCell>
                   {view === "models" ? (
                     <>
@@ -431,7 +434,7 @@ export function ProviderModelTable({
                               size="small"
                               sx={{ gridColumn: 2, gridRow: 1 }}
                               onClick={() => onConfigure(id)}
-                              disabled={provider === "openai" && !capabilities}
+                              disabled={(provider === "openai" || provider === "ollama") && !capabilities}
                               aria-label={`Configure model ${id}`}
                             >
                               <SettingsOutlined fontSize="small" />

@@ -132,7 +132,7 @@ export function JsonView({
               data-json-line
               sx={{
                 display: "grid",
-                gridTemplateColumns: `${String(lines.length).length + 1}ch minmax(0,1fr)`,
+                gridTemplateColumns: (theme) => `calc(${String(lines.length).length}ch + ${theme.spacing(1.5)} + 1px) minmax(0,1fr)`,
                 alignItems: "start",
                 minWidth: 0,
               }}

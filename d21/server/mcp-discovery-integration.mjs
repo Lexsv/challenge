@@ -2719,12 +2719,13 @@ test("Week 4 backend commands and disconnected chat clients finish through the s
     if (gate) { gate.entered.resolve(); await gate.release.promise; }
     return {content: [{type: "text", text: "record-42"}]};
   };
-  const mock = createDevManagerMock("fixture");
+  const mock = createDevManagerMock("gpt-5.6-luna");
   function application() {
     return createSessionServer(file, {
       executionOptions: {readMcpPolicy: () => policy},
       invariantAdapter: () => ({...mock, async complete(input) {
         if (input.memoryProposal || input.messages[0]?.content.startsWith("Review a proposed")) return mock.complete(input);
+        await input.onMeter?.({id:randomUUID(),provider:"openai",model:"gpt-5.6-luna",library:"js-tiktoken",startedAt:Date.now(),status:"completed",requestKind:"answer"});
         const last = input.messages.at(-1);
         if (last.role === "tool") {
           assert.match(last.content, /record-42/);
@@ -2736,7 +2737,8 @@ test("Week 4 backend commands and disconnected chat clients finish through the s
           providerName: "mcp_" + tool.toolId.replaceAll("-", ""), arguments: args}]};
       }}),
       instructionDetector: {providerId: "openai", model: "gpt-5.6-terra"},
-      instructionDetectorTransport: async () => {
+      instructionDetectorTransport: async (provider, body) => {
+        assert.equal(provider,"openai"); assert.equal(body.model,"gpt-5.6-luna");
         detectorCalls++;
         return {status: 200, body: {output: [{type: "message", content: [{type: "output_text", text: '{"operations":[]}'}]}]}};
       },
@@ -2768,7 +2770,7 @@ test("Week 4 backend commands and disconnected chat clients finish through the s
     definition: policyDigest(definition), revision: conn.revision, arguments: args, safety: "read-only"});
   await stop(app);
   app = application(); // This instance has no inbound HTTP listener.
-  const command = () => ({turnId: randomUUID(), provider: "openai", model: "fixture", question: "Find the fixture record."});
+  const command = () => ({turnId: randomUUID(), provider: "openai", model: "gpt-5.6-luna", question: "Find the fixture record."});
   const direct = command();
   assert.equal(app.listening, false);
   const receipt = await app.executeWeek4Turn(chat, direct);
@@ -3421,7 +3423,7 @@ test("connected board requests recall without mutation, honor session permission
       assert.equal(turn.status,422);
       assert.ok(extractions>=2);
       const count = requests-previousRequests;
-      const expected = {route:"edit",validationReason:"Unsupported fact evidence.",usage:{input:7*count,output:3*count,total:10*count}};
+      const expected = {route:"edit",validationReason:"Unsupported fact evidence.",classification:{code:"SUSPECTED_HALLUCINATION",category:"model_dependent",message:"The model generated evidence that could not be verified against the original message. The memory change was rejected."},usage:{input:7*count,output:3*count,total:10*count}};
       assert.deepEqual(turn.body.diagnostics,expected);
       const error = db.prepare("SELECT error FROM week4_runs WHERE id=?").get(run).error;
       assert.deepEqual(JSON.parse(error).diagnostics,expected);

@@ -1,5 +1,6 @@
 import { discloseDiagnostics, discloseRag, safeAccounting } from "./invariant-disclosure.mjs";
 import { usageEvent } from "./turn-usage.mjs";
+import { memoryFailureDiagnostic } from '../src/memory-failure-diagnostic.ts';
 import { addReportedUsage, memoryValidationReason } from "./chat-turn-diagnostics.mjs";
 import {commitProposalReceipt} from "./week3-memory-proposals.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -418,7 +419,11 @@ export async function executeChatTurn(
   });
   const reason = s.week3 && memoryValidationReason(result.error);
   if (reason) {
-    if (durable?.ctx.turnDiagnostics) durable.ctx.turnDiagnostics.validationReason = reason;
+    if (durable?.ctx.turnDiagnostics) {
+      durable.ctx.turnDiagnostics.validationReason = reason;
+      const classification = memoryFailureDiagnostic(reason);
+      if (classification) durable.ctx.turnDiagnostics.classification = classification;
+    }
     throw new InvariantError(422,"The memory change could not be verified. Specify the topic and its new value.");
   }
   if (result.error || result.run.status !== "completed") {

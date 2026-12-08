@@ -1,3 +1,5 @@
+import { catalogStatusText } from "./model-catalog-storage";
+import { providerSupportsPricing } from "./active-providers";
 import SpeedOutlined from "@mui/icons-material/SpeedOutlined";
 import SellOutlined from "@mui/icons-material/SellOutlined";
 import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
@@ -20,8 +22,7 @@ import { openTemplates, saveTemplates, switchTemplateModel } from "./provider-te
 import { DEFAULT_ENDPOINTS, consoleBaseEndpoint, consoleConfiguredEndpoint } from "./provider-endpoints";
 import { consoleVerificationPlan } from "./opencode-console-verification";
 
-type BuiltinId = "openai" | "opencode-console" | "gemini";
-type RefreshError = { credential: SavedCredentialStatus; endpoint?: string; message: string };
+type BuiltinId = "openai" | "opencode-console" | "gemini" | "ollama";
 type CustomProvider = { id: string; name: string; endpoint: string; key: string; models: { id: string; parameters: ApiParameter[] }[] };
 const LEGACY_STORAGE = "expert-lab:d5:custom-providers";
 const STORAGE = "expert-lab:d5:custom-providers-v2";
@@ -78,23 +79,23 @@ function ProviderParameterSettings({ models, selectedModel, templates, onSave }:
 
 export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeSettings: _oldOpenCodeSettings, registry: suppliedRegistry, keys, onSaveBuiltin, adapter, referencedProviders = [], onDiscovery }: {
   model: string; openAISettings?: ReactNode; openCodeSettings?: ReactNode; openAIKeyPresent?: boolean;
-  registry?: ProviderRegistry; keys?: Record<BuiltinId, string>; onSaveBuiltin?: (id: BuiltinId, key: string, model: string, verified: boolean) => void;
+  registry?: ProviderRegistry; keys?: Partial<Record<BuiltinId, string>>; onSaveBuiltin?: (id: BuiltinId, key: string, model: string, verified: boolean) => void;
   adapter?: Adapter; referencedProviders?: string[]; onDiscovery?: () => void;
 }) {
   const [registry] = useState(() => suppliedRegistry ?? createProviderRegistry(adapter));
+  useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
   const credentialStates = useSyncExternalStore(credentials.subscribe, credentials.getSnapshot, credentials.getSnapshot);
   const builtins = registry.executionOptions(id=>!!credentialStates[id as SavedProvider]?.saved)
     .map(p=>({id:p.id as BuiltinId,name:p.label,endpoint:registry.originalEndpointFor(p.id)??"",subtitle:p.id==="opencode-console"?"Pay as you go":""}));
+  const localStatus=catalogStatusText(registry.catalogStatus('ollama'));
+  const localBusy=registry.catalogStatus('ollama').state==='refreshing';
+  const refreshLocal=()=>refreshModels('ollama');
   const [forgetError, setForgetError] = useState("");
   const [forgetting, setForgetting] = useState(false);
   const [confirmForgetAll, setConfirmForgetAll] = useState(false);
   const [providers, setProviders] = useState(readProviders);
   const [selectedId, setSelectedId] = useState("openai");
   const [view, setView] = useState<ModelView | "settings">("models");
-  const refreshFlight = useRef(new Set<SavedProvider>());
-  const [refreshing, setRefreshing] = useState<ReadonlySet<SavedProvider>>(new Set());
-  const [refreshErrors, setRefreshErrors] = useState<Partial<Record<SavedProvider, RefreshError>>>({});
-  const handledOpenAI = useRef<SavedCredentialStatus | undefined>(undefined);
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [parameterMap, setParameterMap] = useState<Record<string, ApiParameter[]>>({});
   const [savedParameters, setSavedParameters] = useState<Record<string, Record<string, ApiParameter[]>>>({});
@@ -104,7 +105,6 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmEndpoint, setConfirmEndpoint] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [consoleCatalogStatus, setConsoleCatalogStatus] = useState("Catalog: bundled list available; authentication not checked by the catalog.");
   const [storageWarning, setStorageWarning] = useState(false);
   const version = useRef(0);
   const persist = (next: CustomProvider[]) => {
@@ -161,7 +161,6 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
       try { registry.setEndpoint(draft.id as BuiltinId, configuredEndpoint(draft.id, draft.endpoint), confirmed); }
       catch { setStatus("Invalid endpoint. Check the URL and required path."); return; }
       onDiscovery?.();
-      if (draft.id === "opencode-console") setConsoleCatalogStatus("Catalog: bundled list available; authentication not checked by the catalog.");
     }
     const params = { ...parameterMap, [draft.model]: structuredClone(draft.parameters) };
     if (draft.builtin) {
@@ -183,7 +182,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
       const selected = draft;
       const revision = ++version.current;
       setIsVerifying(true); setStatus('Checking…');
-      void credentials.verify(selected.id as SavedProvider, selected.key.trim() || undefined).then((result) => {
+      void credentials.verify(selected.id as SavedProvider, selected.key.trim() || undefined, selected.model).then((result) => {
         if (version.current !== revision || !result) return;
         setStatus(credentialLabel(result));
         setCandidateCheck(selected.key.trim() ? result : undefined);
@@ -199,10 +198,10 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     const id = draft.id, current = ++version.current;
     if (id === "opencode-console") setStatus((value) => value === "Verifying connection…" ? "Authentication: not checked. Model: not checked." : value);
     try {
-      const models = await registry.get(id)?.discover?.();
+      await registry.get(id)?.discover?.();
       onDiscovery?.();
-      if (version.current === current) { setDraft((p) => p && p.id === id ? { ...p, models: [...registry.modelOptionsFor(id)] } : p); if (id === "opencode-console") setConsoleCatalogStatus(`Catalog available: ${models?.length ?? 0} discovered models. The catalog does not verify authentication.`); else setStatus("Model capabilities refreshed. Verification is still required."); }
-    } catch { if (version.current === current) { if (id === "opencode-console") setConsoleCatalogStatus("Catalog discovery failed. Authentication was not checked."); else setStatus("Model discovery failed."); } }
+      if (version.current === current) setDraft((p) => p && p.id === id ? { ...p, models: [...registry.modelOptionsFor(id)] } : p);
+    } catch { if (version.current === current) setStatus("Model discovery failed. Authentication was not checked."); }
   };
   const clearTemporary = (ids: readonly string[]) => {
     version.current++;
@@ -239,62 +238,16 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
   const selectedModel = selectedCustom
     ? selectedCustom.models[0]?.id ?? ""
     : selectedId === "openai" ? model : savedModels[selectedId] ?? "";
-  const modelIds = selectedBuiltin ? (selectedId === "openai" ? [...new Set([...(registry.get("openai")?.catalog()??[]),...(registry.get("openai")?.embeddingCatalog?.()??[])])] : registry.modelOptionsFor(selectedId)) : selectedCustom?.models.map((entry) => entry.id) ?? [];
-  const supportedModelIds = [...new Set(modelIds.filter(id => registry.modelKinds(selectedId, id).length))];
+  const modelIds = selectedBuiltin ? (selectedId === "openai" ? [...new Set([...(registry.get("openai")?.catalog()??[]),...(registry.get("openai")?.embeddingCatalog?.()??[])])] : selectedId === "ollama" ? [...(registry.get(selectedId)?.catalog()??[])] : registry.modelOptionsFor(selectedId)) : selectedCustom?.models.map((entry) => entry.id) ?? [];
+  const visibleModelIds = [...new Set(selectedId === "ollama" ? modelIds : modelIds.filter(id => registry.modelKinds(selectedId, id).length))];
   const openSelected = (requestedModel?: string) => {
     if (selectedBuiltin) openBuiltin(selectedBuiltin.id, requestedModel);
     else if (selectedCustom) openCustom(selectedCustom, requestedModel);
   };
-  async function refreshModels(id: SavedProvider, verifySavedKey = true) {
-    const initial = credentials.getSnapshot()[id];
-    const discovery = registry.get(id)?.discover;
-    if (!initial?.saved || !discovery || initial.verification === "checking" || refreshFlight.current.has(id)) return;
-    const endpointAtStart = registry.endpointFor(id);
-    refreshFlight.current.add(id);
-    setRefreshing(new Set(refreshFlight.current));
-    setRefreshErrors(previous => ({...previous, [id]: undefined}));
-    let checked = initial;
-    try {
-      if (verifySavedKey) {
-        const result = await credentials.verify(id);
-        if (!result) return; // A newer verification or Forget superseded this request.
-        checked = result;
-        if (!checked.saved || checked.verification !== "verified") {
-          const message = checked.saved ? "Key verification failed. " + credentialLabel(checked) + "." : "No API key is saved.";
-          setRefreshErrors(previous => ({...previous, [id]: {credential: checked, endpoint: endpointAtStart, message}}));
-          return;
-        }
-      }
-      if (credentials.getSnapshot()[id] !== checked || registry.endpointFor(id) !== endpointAtStart) return;
-      if (id === "openai") handledOpenAI.current = checked;
-      // OpenAI verification seeds the backend catalog for this credential revision.
-      // Console discovery fetches its public catalog independently of verification.
-      await discovery(id !== "openai");
-      if (credentials.getSnapshot()[id] !== checked || registry.endpointFor(id) !== endpointAtStart) return;
-      if (id === "opencode-console") setConsoleCatalogStatus("");
-      onDiscovery?.();
-    } catch {
-      if (credentials.getSnapshot()[id] === checked && registry.endpointFor(id) === endpointAtStart) {
-        const message = id === "openai" && endpointAtStart !== DEFAULT_ENDPOINTS.openai
-          ? "Saved-key model discovery requires the official OpenAI endpoint."
-          : "Could not refresh the model catalog. Try Refresh again.";
-        setRefreshErrors(previous => ({...previous, [id]: {credential: checked, endpoint: endpointAtStart, message}}));
-      }
-    } finally {
-      refreshFlight.current.delete(id);
-      setRefreshing(new Set(refreshFlight.current));
-    }
+  async function refreshModels(id: string) {
+    try {await registry.get(id)?.discover?.();onDiscovery?.();}
+    catch {/* The shared catalog status retains safe error and cached metadata. */}
   }
-  const openAIState = credentialStates.openai;
-  const openAIBusy = refreshing.has("openai");
-  useEffect(() => {
-    if (!openAIState?.saved || openAIState.verification === "checking") {
-      registry.get("openai")?.onEndpointChanged?.();
-    } else if (openAIState.verification === "verified" && selectedId === "openai" && !openAIBusy &&
-      handledOpenAI.current !== openAIState && registry.endpointFor("openai") === DEFAULT_ENDPOINTS.openai) {
-      void refreshModels("openai", false);
-    }
-  }, [selectedId, openAIState, openAIBusy, registry]);
   const connection = selectedBuiltin ?? selectedCustom;
   const isConsole = selectedId === "opencode-console";
   const providerStatus = (id: string) => credentialStates[id as SavedProvider] ?? uncheckedCredential;
@@ -304,8 +257,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     : providerStatus(draft?.id ?? "");
   const configuredUrl = registry.endpointFor(selectedId) ?? connection?.endpoint ?? "";
   const refreshId = selectedId as SavedProvider;
-  const refreshBusy = refreshing.has(refreshId) || selectedCredential.verification === "checking";
-  const refreshError = refreshErrors[refreshId];
+  const refreshBusy = registry.catalogStatus(selectedId).state === "refreshing" || selectedCredential.verification === "checking";
   const endpoint = isConsole
     ? consoleVerificationPlan(selectedModel, configuredUrl)?.endpoint ?? configuredUrl
     : configuredUrl;
@@ -336,7 +288,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
           {builtins.map((provider) => (
             <ListItemButton key={provider.id} selected={selectedId === provider.id} onClick={() => { setSelectedId(provider.id); setView("models"); }} sx={{ borderRadius: 1.5, mb: 0.5 }}>
               <ListItemIcon sx={{ minWidth: 34 }}><StorageOutlined color="primary" fontSize="small" /></ListItemIcon>
-              <ListItemText primary={provider.name} slotProps={{ secondary: { component: "span", sx: { display: "block", mt: 0.5 } } }} secondary={<CredentialIndicator plain provider={provider.name} showProvider={false} status={providerStatus(provider.id)} />} sx={{ overflowWrap: "anywhere" }} />
+              <ListItemText primary={provider.name} slotProps={{ secondary: { component: "span", sx: { display: "block", mt: 0.5 } } }} secondary={provider.id === "ollama" ? "Local inference · no API key" : <CredentialIndicator plain provider={provider.name} showProvider={false} status={providerStatus(provider.id)} />} sx={{ overflowWrap: "anywhere" }} />
             </ListItemButton>
           ))}
         </List>
@@ -349,10 +301,11 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
             <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
               <Stack direction="row" alignItems="baseline" gap={1.5} flexWrap="wrap">
                 <Typography variant="h5" component="h3" sx={{overflowWrap:"anywhere"}}>{connection.name}</Typography>
-                <CredentialIndicator plain provider={connection.name} showProvider={false} status={selectedCredential} />
+                {selectedId === "ollama" ? <Typography variant="body2">Local inference · no API key</Typography> : <CredentialIndicator plain provider={connection.name} showProvider={false} status={selectedCredential} />}
               </Stack>
               <Stack direction="row" spacing={0.5}>
-                {savedProviders.includes(refreshId) && <Tooltip title={selectedCredential.saved ? "Verify key and refresh models" : "Save an API key to refresh models"}>
+                {selectedId === "ollama" && <IconButton disabled={localBusy} aria-label="Refresh Ollama models" onClick={()=>void refreshLocal()}><Refresh/></IconButton>}
+                {savedProviders.includes(refreshId) && <Tooltip title={selectedCredential.saved ? "Refresh model catalog (no inference)" : "Save an API key to refresh models"}>
                   <span><IconButton size="small" aria-label={`Refresh ${connection.name} models`}
                     aria-busy={refreshBusy}
                     disabled={!selectedCredential.saved || refreshBusy || forgetting}
@@ -373,34 +326,34 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
                   <Typography component="dd" variant="body2" sx={{m:0,overflowWrap:"anywhere"}}>{value}</Typography>
                 </Box>)}
             </Stack>
-            {refreshError?.credential === selectedCredential && refreshError.endpoint === registry.endpointFor(selectedId) && <Alert severity="warning">{refreshError.message}</Alert>}
+            <Typography variant="body2" role="status">{catalogStatusText(registry.catalogStatus(selectedId))}</Typography>
+            <Typography variant="caption" color="text.secondary">Last successful refresh: {registry.catalogStatus(selectedId).lastSuccess === undefined ? 'Never' : new Date(registry.catalogStatus(selectedId).lastSuccess!).toISOString()}</Typography>
+            {isConsole && <Typography variant="caption" color="text.secondary">The public catalog does not verify account authentication or inference access.</Typography>}
             <Box sx={{alignSelf:"flex-start",maxWidth:"100%"}}>
             <WorkspaceTabs value={view} onChange={(_, next: ModelView | "settings") => setView(next)} aria-label="Provider details">
-              <WorkspaceTab id="provider-models-tab" aria-controls="provider-detail" value="models" icon={<ViewInArOutlined fontSize="small" />} label={`Models (${supportedModelIds.length})`} />
-              <WorkspaceTab id="provider-pricing-tab" aria-controls="provider-detail" value="pricing" icon={<SellOutlined fontSize="small" />} label="Pricing" />
+              <WorkspaceTab id="provider-models-tab" aria-controls="provider-detail" value="models" icon={<ViewInArOutlined fontSize="small" />} label={`Models (${visibleModelIds.length})`} />
+              {providerSupportsPricing(selectedId) && <WorkspaceTab id="provider-pricing-tab" aria-controls="provider-detail" value="pricing" icon={<SellOutlined fontSize="small" />} label="Pricing" />}
               <WorkspaceTab id="provider-limits-tab" aria-controls="provider-detail" value="limits" icon={<SpeedOutlined fontSize="small" />} label="Limits" />
               <WorkspaceTab id="provider-settings-tab" aria-controls="provider-detail" value="settings" icon={<SettingsOutlined fontSize="small" />} label="Settings" />
             </WorkspaceTabs>
             </Box>
           </Stack>
           <Box role="tabpanel" id="provider-detail" aria-labelledby={`provider-${view}-tab`} sx={{ px: { xs: 1.5, sm: 2.5 }, pb: 2, minWidth: 0 }}>
-            {isConsole && view === "models" && consoleCatalogStatus.startsWith("Catalog discovery failed") && (
-              <Alert severity="warning" sx={{ mb: 1 }}>Could not refresh models.</Alert>
-            )}
             {view === "settings" ? (
               <ProviderParameterSettings
                 key={selectedId}
-                models={modelIds}
+                models={selectedId === "ollama" ? registry.modelOptionsFor(selectedId) : modelIds}
                 selectedModel={selectedModel}
                 templates={templates}
                 onSave={saveParameterTemplate}
               />
-            ) : <ProviderModelTable ids={view === "models" || view === "pricing" ? supportedModelIds : modelIds} provider={selectedId} selectedModel={selectedModel} view={view} registry={registry} onConfigure={openSelected} />}
+            ) : <ProviderModelTable ids={view === "models" || view === "pricing" ? visibleModelIds : modelIds} provider={selectedId} selectedModel={selectedModel} view={view} registry={registry} onConfigure={openSelected} />}
           </Box>
         </Paper>}
       </Stack>
     </Box>
-    {draft && <ProviderConfigurationDialog key={draft.id} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && !refreshing.has(draft.id as SavedProvider) ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
+    {draft?.id === 'ollama' && <Dialog open onClose={close} fullWidth><DialogTitle>Ollama</DialogTitle><DialogContent><Stack spacing={2} sx={{pt:1}}><Typography>No API key required. Configure OLLAMA_BASE_URL on the backend and restart it to change the server.</Typography><TextField label="Base URL" value={registry.get('ollama')?.baseUrl?.()??'Configured on backend'} slotProps={{input:{readOnly:true}}}/><Typography>{localStatus}</Typography><Button disabled={localBusy} onClick={()=>void refreshLocal()}>Refresh installed models</Button></Stack></DialogContent><DialogActions><Button onClick={close}>Close</Button></DialogActions></Dialog>}
+    {draft && draft.id !== 'ollama' && <ProviderConfigurationDialog key={draft.id} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && registry.catalogStatus(draft.id).state !== 'refreshing' ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
     <Dialog open={confirmEndpoint} onClose={() => setConfirmEndpoint(false)}><DialogTitle>Confirm custom endpoint</DialogTitle><DialogContent><Typography>Requests for {draft?.name} will send its API credential to {draft?.endpoint}. Confirm only if you trust this destination.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmEndpoint(false)}>Cancel</Button><Button onClick={() => save(true)}>Confirm endpoint</Button></DialogActions></Dialog>
     <Dialog open={confirmDelete} onClose={() => { if (!forgetting) setConfirmDelete(false); }}><DialogTitle>Forget key?</DialogTitle><DialogContent><Typography>This clears the saved key and temporary credential. Provider settings and all conversation history are preserved.</Typography>{forgetError && <Alert severity="error">{forgetError}</Alert>}</DialogContent><DialogActions><Button disabled={forgetting} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button disabled={forgetting} color="error" onClick={() => void remove()}>Forget key</Button></DialogActions></Dialog>
     <Dialog open={confirmForgetAll} onClose={() => setConfirmForgetAll(false)}><DialogTitle>Forget all keys?</DialogTitle><DialogContent><Typography>Clear all saved provider keys and temporary credentials? Provider settings, sessions, messages, and Timeline entries will be preserved.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmForgetAll(false)}>Cancel</Button><Button color="error" onClick={() => void forgetAll()}>Forget all keys</Button></DialogActions></Dialog>

@@ -1,3 +1,4 @@
+import { requiresProviderKey } from "./active-providers";
 import type { Expert, Settings } from "./models";
 
 export function generationModelFor(
@@ -28,7 +29,7 @@ export function retryCredentialReason(
 ): string | undefined {
   if (!provider?.trim())
     return "The captured provider is unavailable. This result cannot be retried.";
-  if (!credential(provider).trim() && !credential.saved?.(provider))
+  if (requiresProviderKey(provider) && !credential(provider).trim() && !credential.saved?.(provider))
     return `Connect or verify provider ${provider} in Providers before retrying.`;
   return undefined;
 }

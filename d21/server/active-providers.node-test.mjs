@@ -7,14 +7,14 @@ import {join} from 'node:path';
 import {createSessionServer} from './sessions.mjs';
 import {createSavedProviderTransport,MacKeychainStore} from './credentials.mjs';
 import {FileCredentialStore} from './file-credential-store.mjs';
-import {activeProviderIds,activeProviders} from '../src/active-providers.ts';
+import {activeProviderIds,activeProviders,credentialProviderIds} from '../src/active-providers.ts';
 import {createProviderRegistry,ProviderRegistry} from '../src/provider-registry.ts';
 import {week2ProviderOptions} from '../src/week2-provider.ts';
 import {openCodeAdapter} from '../src/opencode-adapter.ts';
 import {discoverModels} from '../src/opencode-catalog.ts';
 
-test('F1: every provider selector and credential list shares the two approved registrations',()=>{
- assert.deepEqual(activeProviderIds,['openai','opencode-console']);
+test('F1: every provider selector and credential list shares approved provider registrations and credential ownership',()=>{
+ assert.deepEqual(activeProviderIds,['openai','opencode-console','ollama']);
  assert.deepEqual(createProviderRegistry().executionOptions(()=>true),week2ProviderOptions);
  for(const id of ['opencode-go','opencode_go','OpenCode Go','go','unknown']) {
   const registry=new ProviderRegistry();
@@ -47,7 +47,7 @@ test('F1: removed identifiers never reach secure storage or transport across HTT
   if(!cycle){await stop();await start();}
  }
  const transport=createSavedProviderTransport(store,fetcher);
- for(const id of activeProviderIds){const response=await transport(id,{model:'synthetic',messages:[],input:[]});assert.equal(response.status,200);}
+ for(const id of credentialProviderIds){const response=await transport(id,{model:'synthetic',messages:[],input:[]});assert.equal(response.status,200);}
  assert.equal(calls.filter(c=>c[0]==='network').length,2);
  const fileStore=new FileCredentialStore(join(dir,'unused'));
  await assert.rejects(fileStore.status('opencode-go'),/Unsupported/);

@@ -1,3 +1,4 @@
+import { providerSupportsPricing } from "./active-providers";
 import {pricingSourceLabels} from "./token-billing";
 import {
   Accordion,
@@ -23,7 +24,7 @@ export function RequestMeterCard({
 }) {
   const meta = toolExecutionTypeMeta.library;
   const money = (value: number | undefined, currency?: string) =>
-    value === undefined || !currency
+    !providerSupportsPricing(meter.provider) ? "N/A" : value === undefined || !currency
       ? "Cost unavailable"
       : `${formatCost(value)} ${currency}`;
   const details = (
@@ -64,7 +65,7 @@ export function RequestMeterCard({
         {meter.providerRequestCost !== undefined && <Typography variant="body2">
           {meter.providerCostEstimated ? "Provider estimate" : "Provider-reported cost"}: {money(meter.providerRequestCost, "USD")}
         </Typography>}
-        {(meter.actualPricing ?? meter.pricing) && (
+        {providerSupportsPricing(meter.provider) && (meter.actualPricing ?? meter.pricing) && (
           <Typography variant="caption" color="text.secondary">
             Rates: {pricingSourceLabels[(meter.actualPricing ?? meter.pricing)!.source]} ·{" "}
             {(meter.actualPricing ?? meter.pricing)!.asOf}

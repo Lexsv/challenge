@@ -65,7 +65,7 @@ describe("comparison PDF", () => {
     expect(comparisonRecommendation([], [], new Map())).toBe(insufficientRecommendation);
   });
   it("uses exact headers and shows one amount without a provider or duplicate reported price", () => {
-    expect(comparisonHeaders).toEqual(["Expert", "Model", "Correct / Questions", "Average response time", "Input / Output tokens", "Total Cost (USD)"]);
+    expect(comparisonHeaders).toEqual(["Expert", "Model", "Correct / Questions", "Average response time", "Input / Output tokens", "Total Cost (USD)", "Generation Speed (tokens/sec)"]);
     const run = structuredClone(tableFixtureRuns()[0]);
     run.results = [run.results[0]];
     run.results[0].attempts[0].cost = { usd: 0.000966, source: "provider", estimated: false };

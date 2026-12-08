@@ -39,6 +39,31 @@ const makeExpert = (id: string, temp: number): Expert => ({
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("execution parameter snapshots", () => {
+  it("renders all captured parameters in a collapsed, compact left-aligned section without clipping", () => {
+    const parameters = {
+      think: false,
+      options: {
+        temperature: 0.4,
+        stop: ["END", "STOP"],
+        nested: { note: "long-value-".repeat(100) },
+      },
+      empty: null,
+    };
+    const before = JSON.stringify(parameters);
+    const html = renderToStaticMarkup(
+      <ExecutionParametersReport parameters={parameters} />,
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("width:30%");
+    expect(html).toContain("white-space:pre-wrap");
+    expect(html).toContain("long-value-".repeat(100));
+    expect(html).toContain("&quot;STOP&quot;");
+    expect(html).toContain("false");
+    expect(html).toContain("null");
+    expect(html).not.toContain("text-align:center");
+    expect(html).not.toContain("max-height:12em");
+    expect(JSON.stringify(parameters)).toBe(before);
+  });
   it.each([0, 0.7, 1.2])(
     "captures exactly sent options including temperature %s",
     async (temperature) => {

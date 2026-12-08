@@ -1,6 +1,7 @@
 import { addReportedUsage } from "./chat-turn-diagnostics.mjs";
 import { billingUsage } from "../src/token-billing.ts";
 import { finishMeter } from "../src/token-meter.ts";
+import { ollamaResponseFailure } from "../src/ollama-protocol.ts";
 import { activeProviderEndpoints } from "../src/active-providers.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -616,6 +617,11 @@ export class ExecutionService {
               reply.retryAfterMs,
             );
             throw failure;
+          }
+          if (provider === 'ollama') {
+            const failure = ollamaResponseFailure(reply.body);
+            if (failure) throw new OperationFailure(failure);
+            return reply;
           }
           const output = reply.body?.output,
             choices = reply.body?.choices;

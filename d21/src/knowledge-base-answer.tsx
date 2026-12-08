@@ -414,11 +414,7 @@ export function KnowledgeAnswer({
   const [question, setQuestion] = useState(""),
     [enabled, setEnabled] = useState(ragConfig.enabled),
     [provider, setProvider] = useState("openai"),
-    [model, setModel] = useState(() =>
-      registry.modelOptionsFor("openai").includes(defaultModel)
-        ? defaultModel
-        : (registry.modelOptionsFor("openai")[0] ?? ""),
-    ),
+    [model, setModel] = useState(defaultModel),
     [result, setResult] = useState<RagResult | null>(null),
     [busy, setBusy] = useState(false),
     [modelSettingsAnchor, setModelSettingsAnchor] =
@@ -646,7 +642,7 @@ export function KnowledgeAnswer({
                 value={provider}
                 onChange={(e) => {
                   setProvider(e.target.value);
-                  setModel(registry.modelOptionsFor(e.target.value)[0] ?? "");
+                  setModel("");
                   setResult(null);
                 }}
               >

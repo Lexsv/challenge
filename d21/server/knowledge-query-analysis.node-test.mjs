@@ -394,7 +394,7 @@ for (const mode of ["vector", "lexical", "hybrid"])
     assert.equal(result.body.insufficient, false);
     assert.equal(f.calls.analysis.length, 1);
     assert.equal(f.calls.answer.length, 1);
-    assert.equal(f.calls.analysis[0].model, "gpt-5.6-luna");
+    assert.equal(f.calls.analysis[0].model, question.model);
     assert.equal(f.calls.analysis[0].text.format.type, "json_schema");
     assert.deepEqual(JSON.parse(f.calls.analysis[0].input[1].content), {
       question: question.question,
@@ -904,7 +904,7 @@ test("review: returned model and provider total-only usage are retained separate
     }),
     result = await f.service.ask(question);
   assert.equal(result.status, 200);
-  assert.equal(result.body.queryAnalysis.model, "gpt-5.6-luna");
+  assert.equal(result.body.queryAnalysis.model, question.model);
   assert.equal(
     result.body.queryAnalysis.returnedModel,
     "gpt-5.6-luna-snapshot",
@@ -1024,7 +1024,7 @@ for (const warm of [false, true])
       answerCalls: 1,
     });
   });
-test("review: model fallback is deterministic with missing prices and rejects unknown or inadequate fallbacks", async () => {
+test("isolation: analysis retains the selected model regardless of other prices and rejects unsupported selections", async () => {
   const fallback = await catalogFactory({
     answer: compatible({ price: undefined }),
     other: compatible({ price: undefined }),
@@ -1034,7 +1034,7 @@ test("review: model fallback is deterministic with missing prices and rejects un
     answer: compatible({ price: undefined }),
     priced: compatible({ price: { input: 5, output: 5 } }),
   }).analysisSettings("opencode-console", "answer", "short question");
-  assert.equal(chosen.model, "priced");
+  assert.equal(chosen.model, "answer");
   for (const bad of [
     compatible({ capability: undefined, price: undefined }),
     compatible({ context: 1800, price: undefined }),
@@ -1817,3 +1817,14 @@ for (const mode of ["vector", "lexical", "hybrid"])
       }
     }
   });
+
+for (const selected of [compatible(), compatible({capability:false}), compatible({context:1800})]) {
+  test(`isolation: a cheaper compatible model never replaces selected analysis model ${JSON.stringify(selected)}`, async () => {
+    const factory=catalogFactory({answer:selected,cheap:compatible({price:{input:0,output:0}})});
+    if (selected.capability===false || selected.context===1800) {
+      await assert.rejects(()=>factory.analysisSettings("opencode-console","answer","short question"), /Query Analysis/);
+    } else {
+      assert.deepEqual(await factory.analysisSettings("opencode-console","answer","short question"),{provider:"opencode-console",model:"answer"});
+    }
+  });
+}

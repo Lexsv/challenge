@@ -1,10 +1,11 @@
+import { requiresProviderKey, isCredentialProvider } from "./active-providers";
 import { initializeChatRagSettings, useChatRagSettings } from "./conversational-rag-settings";
 import { appConfig, laboratoryWeek } from "./app-config.ts";
 import {ProviderField,CatalogModelField} from "./model-field";
 import { refreshResourceNotifications } from "./notification-center";
 import {SessionTools,useSessionToolJournal} from "./session-tool-journal";
 import { SessionMcpTools } from "./session-mcp-tools";
-import { usePolicyStatus, ChatInvariants, invariantRequest, InvariantRequestError } from './chat-invariants';
+import { usePolicyStatus, ChatInvariants, invariantRequest, InvariantRequestError, InvariantNotice } from './chat-invariants';
 import { readSessionSelection, resolveWorkerSelection, writeSessionSelection, type SessionSelection } from './session-selection';
 import { eventRunId, mergeHistoryPages, prependedScrollTop, retrySavedHistory } from './history-pagination';
 import { sessionLimitOnClose } from "./session-limit";
@@ -764,21 +765,16 @@ function SessionChatView({
   };
 
 
-  const [, refreshModelMetadata] = useState(0);
-  useEffect(() => {
-    if (!active || (week3 && (!topicModeReady || devMockModel)) || provider !== 'opencode-console' || registry.get(provider)?.limits?.(selectedModel)?.contextWindow) return;
-    let current = true;
-    void registry.get(provider)?.discover?.().then(() => { if (current) refreshModelMetadata(n => n + 1); }).catch(() => { /* Unknown catalog limits remain unavailable. */ });
-    return () => { current = false; };
-  }, [active, provider, selectedModel, registry, week3, topicModeReady, devMockModel]);
+  // Root startup and explicit Refresh own discovery; Chat only observes catalog changes.
+  useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
   const providerModels = registry.modelOptionsFor(provider);
-  const selectionProblem = selectedModel && !providerModels.includes(selectedModel) ? 'The selected model is unavailable for this provider. Select an available model.' : '';
-  const selectedKey = provider === "openai" ? openAIKey : openCodeKeys[provider];
+  const selectionProblem = !isWeek2Provider(provider) ? unsupportedWeek2ProviderMessage : selectedModel && !providerModels.includes(selectedModel) ? 'The selected model is unavailable for this provider. Select an available model.' : '';
+  const selectedKey = provider === "openai" ? openAIKey : (provider === "opencode-console" ? openCodeKeys[provider] : "");
   const providerLabel = registry.displayName(provider);
   const credentialStates = useSyncExternalStore(credentials.subscribe, credentials.getSnapshot, credentials.getSnapshot);
-  const savedCredential = credentialStates[provider];
+  const savedCredential = isCredentialProvider(provider) ? credentialStates[provider] : undefined;
   const useSavedKey = !selectedKey.trim() && !!savedCredential?.saved && savedCredential.verification === 'verified';
-  const hasCredential = devMockModel || (week3 ? !!savedCredential?.saved && savedCredential.verification === 'verified' : !!selectedKey.trim() || useSavedKey);
+  const hasCredential = !requiresProviderKey(provider) || devMockModel || (week3 ? !!savedCredential?.saved && savedCredential.verification === 'verified' : !!selectedKey.trim() || useSavedKey);
   const timeline = useMemo(
     () =>
       [...buildWeek2Timeline(conversation, toolRegistry).filter(event=>!visibleRuns || visibleRuns.has(event.runId)), ...uiEvents].sort(
@@ -814,7 +810,7 @@ function SessionChatView({
   }, [timeline, running, active]);
 
   const chatBase=(week3 ? '/api/week3/sessions/' : '/api/sessions/')+encodeURIComponent(initialConversation.conversation.id);
-  const [invariantNotice,setInvariantNotice]=useState('');
+  const [invariantNotice,setInvariantNotice]=useState<string | InvariantRequestError>('');
   const refreshProtectedHistory=()=>{
     pageGeneration.current++;setVisibleRuns(null);setConversation(null);setUiEvents([]);
     setMemoryEntries([]);setSessionMemorySnapshot(undefined);
@@ -905,6 +901,7 @@ function SessionChatView({
          setDialogueCounts(undefined); setSavedDialogueCount(undefined);
         const savedFunctions = await loadFunctions();
         toolRegistry.replaceCustomTools(savedFunctions.map(executableFunction));
+        if (!isWeek2Provider(provider)) throw new InvariantRequestError(unsupportedWeek2ProviderMessage);
         const adapter = createManagerLlmAdapter({
           providerId: provider,
           model: selectedModel,
@@ -964,7 +961,7 @@ function SessionChatView({
       } catch (error) {
         if (error instanceof InvariantRequestError && error.blocked) {
           pendingQuestionId.current = null;
-          setInvariantNotice(error.message);
+          setInvariantNotice(error);
           refreshProtectedHistory();
           return;
         }
@@ -974,7 +971,7 @@ function SessionChatView({
           const id=pendingQuestionId.current; pendingQuestionId.current=null;
           setUiEvents(events=>events.filter(event=>event.id!==id));
         }
-        if(error instanceof InvariantRequestError){setInvariantNotice(error.message);return;}
+        if(error instanceof InvariantRequestError){setInvariantNotice(error);return;}
         const activeRun = runStarted ? working.runs.at(-1) : undefined;
         if (activeRun?.status === "running") {
           activeRun.status = "incomplete";
@@ -1038,7 +1035,7 @@ function SessionChatView({
     <GlobalStyles styles={{ html: { overscrollBehaviorY: 'none' } }} />
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       {historyError && <Alert severity="error" action={<Button disabled={retryingSave || running} onClick={() => { if (saveFailed) void retrySave(); else setHistoryAttempt((n) => n + 1); }}>Retry</Button>}>{historyError}</Alert>}
-      {invariantNotice && <Alert severity="warning">{invariantNotice}</Alert>}
+      {invariantNotice && <InvariantNotice notice={invariantNotice}/>}
       {instructionNotice && <Alert severity="warning">{instructionNotice}</Alert>}
       {instructionSuccess && <Alert severity="success">{instructionSuccess}</Alert>}
       <Paper variant="outlined" sx={{ p: 2, pb: week3 ? 0 : 3 }}>
@@ -1090,8 +1087,8 @@ function SessionChatView({
           >
             <Stack spacing={1.25} sx={{ p: 1.5, minWidth: conversationalRag ? 0 : 260, width: conversationalRag ? 360 : undefined, maxWidth:"calc(100vw - 32px)", boxSizing:"border-box" }}>
               <ProviderField registry={registry} allow={isWeek2Provider} value={provider} onChange={id=>{
-                const next=id as SessionModelPair['provider'], options=registry.modelOptionsFor(next);
-                setSelection({provider:next,model:options.includes(modelChoices[next])?modelChoices[next]:options[0]??""});
+                const next=id;
+                setSelection({provider:next,model:modelChoices[next] ?? ""});
               }}/>
               <CatalogModelField value={selectedModel} options={providerModels} disabledModel={budgetWarning&&!budgetWarning.maintenanceOnly?selectedModel:undefined}
                 onChange={value=>{setSelection({provider,model:value});setModelChoices(current=>({...current,[provider]:value}));}}/>

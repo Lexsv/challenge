@@ -1,11 +1,12 @@
 import { activeProviderEndpoints } from "./active-providers.ts";
-export type BuiltinEndpointId = "openai" | "opencode-console" | "gemini";
+export type BuiltinEndpointId = "openai" | "opencode-console" | "ollama" | "gemini";
 export const DEFAULT_ENDPOINTS: Record<BuiltinEndpointId, string> = {
   ...activeProviderEndpoints,
   gemini: "https://generativelanguage.googleapis.com/v1beta/models",
 };
 
 export function validateEndpoint(id: BuiltinEndpointId, endpoint: string): string | undefined {
+  if (id === "ollama") return endpoint === DEFAULT_ENDPOINTS.ollama ? undefined : "Configure OLLAMA_BASE_URL on the backend.";
   try {
     const url = new URL(endpoint);
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || /[?#]/.test(endpoint) || endpoint.trim() !== endpoint)

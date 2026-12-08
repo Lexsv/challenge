@@ -22,6 +22,7 @@ export function createRun(
   registry = createProviderRegistry(),
   evaluatorSettings?: Settings,
   batchTask?: Readonly<{ id: string; version: number }>,
+  evaluationCriteria?: string,
 ) {
   if (experts.some((expert) => !expert.provider))
     throw new ConfigurationError(
@@ -46,6 +47,7 @@ export function createRun(
     },
     "current-v1",
     batchTask,
+    evaluationCriteria,
   );
 }
 export class Engine extends ProviderEngine {
@@ -54,8 +56,9 @@ export class Engine extends ProviderEngine {
     adapter: Adapter = respond,
     overrides: Record<string, Adapter> = {},
     registry: ProviderRegistry = createProviderRegistry(adapter, overrides),
+    checkpoint?: (run: Run) => Promise<void>,
   ) {
-    super(notify, registry);
+    super(notify, registry, checkpoint);
   }
   execute(
     run: Run,

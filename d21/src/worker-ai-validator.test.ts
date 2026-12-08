@@ -59,3 +59,14 @@ describe('trusted Worker evaluator',()=>{
   expect(await validator.evaluate(context)).toEqual({ok:false,error:'configuration_error'});
  });
 });
+
+it('isolates the worker selection from configuration changes during asynchronous validation',async()=>{
+  const selected={...config};let release!:(value:boolean)=>void;
+  const gate=new Promise<boolean>(resolve=>release=resolve);
+  const transport=vi.fn(async()=>({status:200,body:response(JSON.stringify(good))}));
+  const validator=createWorkerAiValidator(selected,registry(),{isCurrent:()=>gate,transport});
+  const pending=validator.evaluate(context);
+  selected.providerId='opencode-console';selected.model='other';release(true);
+  expect(await pending).toMatchObject({ok:true});
+  expect(transport.mock.calls[0]?.slice(0,2)).toMatchObject(['openai',{model:config.model}]);
+});

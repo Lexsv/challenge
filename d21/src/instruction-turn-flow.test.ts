@@ -45,6 +45,7 @@ it('holds proposed changes after completed answers while preserving history, mem
     expect(result.finalResponse).toBe('Normal answer');expect(result.run.status).toBe('completed');
     const messages=state.messages.filter(item=>item.runId===result.run.id);
     await memory.finishCurrent(messages[0].id,messages.map(item=>({role:item.role,content:item.text})));
+    await saveHistoryEvent({id:`selection-${index}`,sessionId:session.id,type:'metering',payload:{id:`answer-${index}`,sessionId:session.id,runId:result.run.id,provider:'openai',model:'gpt-5.6-terra',library:'js-tiktoken',startedAt:1,status:'completed',requestKind:'answer'}});
     const outcome=await finishProfileTurn(prepared);
     expect(outcome.applied).toBe(false);
     if(index===0)expect(outcome.proposal?.status).toBe('confirmation_required');

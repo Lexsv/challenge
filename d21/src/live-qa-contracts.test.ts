@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {activeProviderIds} from './active-providers';
+import {activeProviderIds,credentialProviderIds} from './active-providers';
 import {savedProviders} from './saved-credentials';
 import {week2ProviderOptions} from './week2-provider';
 import {mapMemoryTopic} from './memory-proposal-mapper';
@@ -8,7 +8,7 @@ import {applyTopic,currentCard,type Catalog} from './topic-cards';
 import {memoryOnlyQuestion,readOnlyAnswerRequest} from './conversation-intent';
 
 it('F1: UI credentials and Chat use the authoritative provider definitions',()=>{
- expect(savedProviders).toEqual(activeProviderIds);
+ expect(savedProviders).toEqual(credentialProviderIds);
  expect(week2ProviderOptions.map(p=>p.id)).toEqual(activeProviderIds);
 });
 const catalog=():Catalog=>({active:'deployment',cards:[{id:'deployment',description:'Deployment audit',tags:['deployment','audit'],changes:[

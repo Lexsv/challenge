@@ -1,4 +1,6 @@
+import { capturedAnswer, outputLimitDiagnostic, outputLimitExplanation } from "./completion-diagnostic.ts";
 import type { Attempt, IncompleteReason, Judgment, Run } from "./models";
+import { technicalStatus, timeoutExplanation } from "./result-status.ts";
 
 export function incompleteExplanation(reason?: IncompleteReason): string {
   switch (reason) {
@@ -15,6 +17,8 @@ export function incompleteExplanation(reason?: IncompleteReason): string {
   }
 }
 export function technicalExplanation(attempt?: Attempt): string {
+  if (technicalStatus(attempt) === "timed-out") return timeoutExplanation;
+  if (outputLimitDiagnostic(attempt)) return outputLimitExplanation(capturedAnswer(attempt));
   switch (attempt?.status) {
     case "incomplete":
       return incompleteExplanation(attempt.incompleteReason);

@@ -2,6 +2,7 @@ import { palette } from "./theme";
 import { Chip, CircularProgress, Tooltip } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { statusLabel } from "./labels";
+import AccessTime from "@mui/icons-material/AccessTime";
 
 export function ResultBadge({
   value,
@@ -20,7 +21,7 @@ export function ResultBadge({
       ? palette.success.main
       : value === "incorrect" || value === "failed"
         ? palette.error.main
-        : ["incomplete", "timed-out", "unable_to_assess"].includes(value)
+        : ["incomplete", "output-limit-reached", "timed-out", "unable_to_assess"].includes(value)
           ? palette.warning.main
           : palette.text.secondary;
   const description = manual
@@ -60,7 +61,9 @@ export function ResultBadge({
         aria-label={description}
         tabIndex={0}
         icon={
-          value === "running" ? (
+          value === "timed-out" ? (
+            <AccessTime fontSize="small" />
+          ) : value === "running" ? (
             <CircularProgress size={11} thickness={5} aria-hidden="true" />
           ) : undefined
         }

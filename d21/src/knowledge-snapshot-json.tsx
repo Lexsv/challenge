@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { JsonView } from "./json-view";
-import type { ProviderSnapshot } from "./knowledge-history-details";
 export function SnapshotJson({
   title,
   snapshot,
   expanded = false,
+  missingText = "Unavailable — no captured payload was recorded for this execution.",
 }: {
   title: string;
   snapshot?: unknown;
   expanded?: boolean;
+  missingText?: string;
 }) {
   const [notice, setNotice] = useState("");
   const json = snapshot ? JSON.stringify(snapshot, null, 2) : null;
@@ -34,8 +35,12 @@ export function SnapshotJson({
       {json ? (
         <>
           <Typography variant="caption">
-            {(snapshot as ProviderSnapshot | null)?.representation === "stream-collected"
-              ? "Collected streaming response"
+            {(snapshot as {representation?:string} | null)?.representation === "stream-collected"
+              ? "Assembled streaming response (not raw chunks)"
+              : (snapshot as {representation?:string} | null)?.representation === "stream-chunks"
+                ? "Captured streaming chunks (not assembled)"
+              : (snapshot as {representation?:string} | null)?.representation === "body-not-captured"
+                ? "Response body was not captured; transport metadata only."
               : "Captured JSON body (authentication data redacted)"}
           </Typography>
           <Button
@@ -62,7 +67,7 @@ export function SnapshotJson({
         </>
       ) : (
         <Typography variant="body2" color="text.secondary">
-          Unavailable — no captured payload was recorded for this execution.
+          {missingText}
         </Typography>
       )}
     </Box>

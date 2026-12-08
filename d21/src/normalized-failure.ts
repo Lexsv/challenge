@@ -1,14 +1,16 @@
 /** Provider-neutral failure metadata. Never store request headers or raw payloads. */
 export type FailureCategory = "request" | "authentication" | "payment" | "permission" | "not_found" | "timeout" | "conflict" | "gone" | "request_too_large" | "rate_limit" | "service" | "transport" | "unsupported_protocol" | "malformed_response" | "http_error";
-export type NormalizedFailure = { category: FailureCategory; summary: string; httpStatus?: number; providerMessage?: string; retryAfter?: string };
+export type NormalizedFailure = { category: FailureCategory; summary: string; httpStatus?: number; providerMessage?: string; retryAfter?: string; timeoutMs?: number };
 
-export function sanitizeFailureText(text: string, credential: string): string {
+export function redactDiagnosticText(text: string, credential: string): string {
   return (credential ? text.split(credential).join("[redacted]") : text)
     .replace(/bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
     .replace(/(?:oc_sk_|sk-|ghp_|opencode-)[a-zA-Z0-9_-]{8,}/gi, "[redacted]")
     .replace(/(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|client[_-]?secret|secret|credential|cookie)["']?\s*[=:]\s*["']?[^\s,;"']+/gi, "$1=[redacted]")
-    .replace(/https?:\/\/[^\s/@:]+:[^\s/@]+@/gi, "https://[redacted]@")
-    .replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 500);
+    .replace(/https?:\/\/[^\s/@:]+:[^\s/@]+@/gi, "https://[redacted]@");
+}
+export function sanitizeFailureText(text: string, credential: string): string {
+  return redactDiagnosticText(text, credential).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 500);
 }
 
 export function httpFailure(status: number, message?: string, retryAfter?: string | null): NormalizedFailure {

@@ -48,7 +48,7 @@ export function SchedulerForm({
   const availableProviders = useProviderOptions(registry);
   const first = availableProviders[0]?.id ?? "";
   const [provider, setProvider] = useState(task?.provider ?? first),
-    [model, setModel] = useState(task?.model ?? registry.modelOptionsFor(first)[0] ?? "");
+    [model, setModel] = useState(task?.model ?? "");
   const [kind, setKind] = useState(task?.schedule.kind ?? "once");
   const original = task?.schedule;
   const [zone, setZone] = useState(task?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -177,7 +177,7 @@ export function SchedulerForm({
               value={provider}
               onChange={(next) => {
                 setProvider(next);
-                setModel(registry.modelOptionsFor(next)[0] ?? "");
+                setModel("");
               }}
             />
             <ModelField

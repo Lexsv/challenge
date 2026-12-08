@@ -1,5 +1,5 @@
 // Omit credentials and request content; retain only the options actually sent.
-const secretName =
+export const secretName =
   /(?:authorization|password|secret|credential|api[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|headers|cookie)|^token$/i;
 const privateField = new Set([
   "model",

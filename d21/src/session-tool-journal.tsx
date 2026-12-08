@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { JsonView } from "./json-view";
+import { MemoryFailureBadge } from './memory-failure-warning';
+import { isSuspectedHallucination } from './memory-failure-diagnostic';
 import { callTransitions } from "./execution-policy";
 import Check from "@mui/icons-material/Check";
 import Close from "@mui/icons-material/Close";
@@ -292,8 +294,10 @@ function decoded(text: string) {
   }
 }
 function Payload({ name, value }: { name: string; value: unknown }) {
+  const classification = (value as {diagnostics?: {classification?: unknown}} | null)?.diagnostics?.classification;
   return (
     <Box sx={{ minWidth: 0 }}>
+      {isSuspectedHallucination(classification) && <Alert severity="warning"><MemoryFailureBadge /><Typography variant="body2">{classification.message}</Typography></Alert>}
       <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
         {name}
       </Typography>

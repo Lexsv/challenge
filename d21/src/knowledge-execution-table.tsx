@@ -12,10 +12,20 @@ export function ExecutionTable({
   title,
   rows,
   basis = 260,
+  labelHeading = "Metric",
+  labelWidth = "52%",
+  compact = false,
+  monospace = false,
+  hideTitle = false,
 }: {
   title: string;
   rows: { label: string; value: string; note?: string }[];
   basis?: number;
+  labelHeading?: string;
+  labelWidth?: string;
+  compact?: boolean;
+  monospace?: boolean;
+  hideTitle?: boolean;
 }) {
   return (
     <Box
@@ -23,9 +33,11 @@ export function ExecutionTable({
       aria-label={title}
       sx={{ flex: `1 1 ${basis}px`, minWidth: 0 }}
     >
-      <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        {title}
-      </Typography>
+      {!hideTitle && (
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+          {title}
+        </Typography>
+      )}
       <Table
         size="small"
         aria-label={`${title} execution metrics`}
@@ -33,7 +45,7 @@ export function ExecutionTable({
           tableLayout: "fixed",
           "& th,& td": {
             px: 1,
-            py: 0.5,
+            py: compact ? 0.35 : 0.5,
             fontSize: 12,
             verticalAlign: "top",
             overflowWrap: "anywhere",
@@ -48,12 +60,12 @@ export function ExecutionTable({
           <TableRow>
             <TableCell
               sx={{
-                width: "52%",
+                width: labelWidth,
                 color: "text.secondary",
                 bgcolor: "action.hover",
               }}
             >
-              Metric
+              {labelHeading}
             </TableCell>
             <TableCell
               sx={{ color: "text.secondary", bgcolor: "action.hover" }}
@@ -68,12 +80,27 @@ export function ExecutionTable({
               <TableCell
                 component="th"
                 scope="row"
-                sx={{ fontWeight: 400, color: "text.secondary" }}
+                sx={{
+                  fontWeight: 400,
+                  color: "text.secondary",
+                  ...(monospace ? { fontFamily: "monospace" } : {}),
+                }}
               >
                 {row.label}
               </TableCell>
               <TableCell
-                sx={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+                sx={{
+                  fontWeight: monospace ? 400 : 600,
+                  fontVariantNumeric: "tabular-nums",
+                  ...(monospace
+                    ? { fontFamily: "monospace", whiteSpace: "pre-wrap" }
+                    : compact
+                      ? {
+                          whiteSpace:
+                            row.value.length <= 16 ? "nowrap" : "normal",
+                        }
+                      : {}),
+                }}
               >
                 {row.value}
                 {row.note && (

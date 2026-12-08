@@ -35,7 +35,10 @@ export type IncompleteReason =
 export type Attempt = {
   id: string;
   executionParameters?: ExecutionParameters;
+  evidence?: import("./execution-evidence").ExecutionEvidence;
+  startedAt?: number;
   actualModel?: string;
+  timing?: import("./ollama-protocol").ProviderTiming;
   status: "running" | "succeeded" | "failed" | "timed-out" | "incomplete";
   text: string;
   error?: string;
@@ -63,6 +66,7 @@ export type Run = {
     reference: string;
     batchTask?: Readonly<{ id: string; version: number }>;
     evaluationRequested?: boolean;
+    evaluationCriteria?: string;
     experts: Expert[];
     evaluator: Settings;
   }>;
@@ -79,6 +83,7 @@ export type Run = {
   started: number;
   ended?: number;
   busy: boolean;
+  interrupted?: boolean;
 };
 export const evaluationRequested = (run: Run) =>
   run.snapshot.evaluationRequested ?? !!run.snapshot.reference.trim();

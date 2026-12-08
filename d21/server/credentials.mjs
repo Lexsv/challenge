@@ -1,4 +1,7 @@
-import { activeProviderEndpoints as endpoints, isActiveProvider } from "../src/active-providers.ts";
+import { executionCapture } from "../src/execution-evidence.ts";
+import { createOllamaProvider } from './ollama-provider.mjs';
+import { consoleVerificationPlan } from "../src/opencode-console-verification.ts";
+import { credentialProviderEndpoints as endpoints, isCredentialProvider } from "../src/active-providers.ts";
 import { appConfig } from "../src/app-config.ts";
 import { serverClock, withServerTime } from "../src/server-time-context.ts";
 import { retryAfterMs } from '../src/execution-policy.ts';
@@ -13,7 +16,7 @@ import { providerUsageReceipt } from './provider-usage.mjs';
 // No Keychain operation runs at import or server startup. All queries use this app's exact service/account.
 export class MacKeychainStore {
   async operation(action, provider, key) {
-    if (!isActiveProvider(provider) && !/^mcp-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(provider)) throw new Error('Unsupported provider.');
+    if (!isCredentialProvider(provider) && !/^mcp-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(provider)) throw new Error('Unsupported provider.');
     if (process.platform !== 'darwin') throw new Error('macOS Keychain unavailable.');
     return new Promise((resolve, reject) => {
       const child = spawn('/usr/bin/swift', [fileURLToPath(new URL('./keychain.swift', import.meta.url))], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -38,8 +41,9 @@ export class MacKeychainStore {
 }
 
 // Internal transport; its result contains only sanitized response data or errors.
-export function createSavedProviderTransport(store = new MacKeychainStore(), fetcher = fetch, waitForPending = async () => {}, clock = serverClock) {
+export function createSavedProviderTransport(store = new MacKeychainStore(), fetcher = fetch, waitForPending = async () => {}, clock = serverClock, ollama = createOllamaProvider({fetcher})) {
   return async (provider, value, isCurrent = () => true, signal, dispatchGuard, diagnostics) => {
+    if(provider==='ollama')return ollama.request(withServerTime(value,clock()),isCurrent,signal,dispatchGuard,diagnostics);
     if (typeof provider !== 'string' || !Object.hasOwn(endpoints, provider)) return { status: 404, body: { error: 'Unsupported saved-key provider.' } };
     try {
       await waitForPending(provider);
@@ -57,10 +61,11 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
         : { ...extra, model: value.model, messages: value.messages, ...(value.response_format && typeof value.response_format === 'object' ? {response_format:value.response_format} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_completion_tokens) && value.max_completion_tokens > 0 ? { max_completion_tokens: value.max_completion_tokens } : {}) };
       const requestBody=JSON.stringify(withServerTime(payload, clock()));
       const dispatch=()=>{
-        diagnostics?.request(executionSnapshot({provider,model:value.model,body:JSON.parse(requestBody)},key));
+        diagnostics?.request(executionSnapshot({provider,model:value.model,method:"POST",endpoint:endpoints[provider],body:JSON.parse(requestBody)},key));
         return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
       };
       const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
+      diagnostics?.response({provider,model:value.model,status:response.status,representation:"body-not-captured"});
       if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data),usage:providerUsageReceipt(data?.usage)} }; }
       const serialized=JSON.stringify(await response.json());
       diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:JSON.parse(serialized)},key));
@@ -193,6 +198,15 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
       if (candidate && (typeof value.key !== 'string' || !value.key.trim() || value.key.length > 8192 || /[\r\n\0]/.test(value.key))) {
         reply(400, { error: 'Invalid key input.' }); return true;
       }
+      if (operation === 'verify' && provider === 'opencode-console' &&
+          (typeof value.model !== 'string' || !value.model.trim() || value.model.length > 200 || /[\p{Cc}]/u.test(value.model))) {
+        reply(400, {error:'Select a Console model before verifying the connection. No model is chosen automatically.'}); return true;
+      }
+      const verificationPlan = operation === 'verify' && provider === 'opencode-console'
+        ? consoleVerificationPlan(value.model,endpoints[provider]) : undefined;
+      if (operation === 'verify' && provider === 'opencode-console' && !verificationPlan?.protectedAuthentication) {
+        reply(400, {error:'Select a supported paid Console model for authenticated verification. No alternative model will be used.'}); return true;
+      }
       if (operation === 'verify') {
         if (!acceptClientRevision([provider], value.clientId, value.revision)) { reply(409, { error: 'A fresh client revision is required.' }); return true; }
         // A newer explicit verification supersedes an older pending check/save.
@@ -200,7 +214,7 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
         revision = generation(provider);
         record({ verification: 'checking' });
       }
-      if (operation === 'request') { const result = await requestSavedProvider(provider, value, () => generation(provider) === revision); reply(result.status, result.body); return true; }
+      if (operation === 'request') { const capture = req.headers['x-experiment-capture'] === '1' ? executionCapture() : undefined; const result = await requestSavedProvider(provider, value, () => generation(provider) === revision, undefined, undefined, capture); reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body); return true; }
       await (queues.get(provider) ?? Promise.resolve()).catch(() => {});
       const saved = await store.status(provider);
       if (!candidate && !saved) { record({ verification: 'unchecked' }); reply(operation === 'verify' ? 200 : 404, { saved: false, verification: 'unchecked' }); return true; }
@@ -210,9 +224,11 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
       const extra = value.parameters && typeof value.parameters === 'object' && !Array.isArray(value.parameters) ? value.parameters : {};
       if (Object.keys(extra).some(name => reserved.has(name))) { reply(400, {error:'A parameter conflicts with managed request fields.'}); return true; }
       // OpenAI's authenticated models route is lightweight. Console's public catalog cannot prove authentication;
-      // use a single-token request to a paid model already present in the local catalog.
-      const target = operation === 'verify' && provider === 'openai' ? 'https://api.openai.com/v1/models' : endpoints[provider];
-      const payload = { model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'OK' }], max_tokens: 1 };
+      // use a single-token request only to the explicitly selected Console model.
+      const target = operation === 'verify' && provider === 'openai' ? 'https://api.openai.com/v1/models' : verificationPlan?.endpoint ?? endpoints[provider];
+      const payload = verificationPlan?.protocol === 'responses'
+        ? {model:value.model,store:false,input:[{role:'user',content:'OK'}],max_output_tokens:1}
+        : {model:value.model,messages:[{role:'user',content:'OK'}],max_tokens:1};
       const response = await fetcher(target, {
         method: operation === 'verify' && provider === 'openai' ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(operation === 'verify' ? 30000 : 120000),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },

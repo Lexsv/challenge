@@ -16,6 +16,7 @@ export function strictProposalFormat(provider: string) {
     strict: true,
     schema: memoryProposalSchema,
   };
+  if(provider === "ollama") return {format:memoryProposalSchema};
   return provider === "openai"
     ? { text: { format: { type: "json_schema", ...definition } } }
     : { response_format: { type: "json_schema", json_schema: definition } };
@@ -47,7 +48,7 @@ export function verifyProposalFormat(
       model,
       ...(provider === "openai"
         ? { store: false, input: messages }
-        : { messages }),
+        : { messages, ...(provider === "ollama" ? {stream:false,options:{num_predict:1024}} : {}) }),
       ...strictProposalFormat(provider),
     };
     const initial = {...await beginMeter(provider, model, body, activeProviderEndpoints[provider]), requestKind:"extraction" as const};
@@ -63,6 +64,7 @@ export function verifyProposalFormat(
     const { status, body: raw } = reply;
     const data = raw as {
       model?: string;
+      done?: boolean; message?: {content?:string};
       status?: string;
       error?: string;
       text?: { format?: { type?: string; strict?: boolean; name?: string } };
@@ -91,18 +93,19 @@ export function verifyProposalFormat(
     )
       return false;
     if (
-      provider !== "openai" &&
+      provider === "opencode-console" &&
       (data.response_format?.type !== "json_schema" ||
         data.response_format.json_schema?.strict !== true ||
         data.response_format.json_schema.name !== "memory_proposal_v1")
     )
       return false;
+    if(provider === "ollama" && data.done!==true)return false;
     const content =
       provider === "openai"
         ? data.output
             ?.flatMap((o) => o.content ?? [])
             .find((c) => c.type === "output_text")?.text
-        : data.choices?.[0]?.message?.content;
+        : provider === "ollama" ? data.message?.content : data.choices?.[0]?.message?.content;
     try {
       const p = parseMemoryProposal(JSON.parse(content ?? ""));
       return p.topic.kind === "dialogue" && !p.facts.length;

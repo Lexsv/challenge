@@ -1,16 +1,18 @@
+import { outputLimitDiagnostic } from "./completion-diagnostic";
+import { performanceColumns, formatPerformance, type PerformanceKey } from "./performance-metrics";
 import type { TDocumentDefinitions } from "pdfmake/interfaces";
 import type { ComparisonRow } from "./comparison-report";
 import { captureExecutionParameters } from "./execution-parameters";
 import { parseParameterValue } from "./api-parameters";
 import { last, type Run } from "./models";
-import { formatCost } from "./request-cost";
+import { formatCost, unavailableCostLabel } from "./request-cost";
 import { seconds } from "./result-format";
 import { comparisonGroupKey } from "./comparison-group";
 import { insufficientRecommendation } from "./comparison-recommendation";
 
-type Details = { experts: string[]; parameters: string[] };
+type Details = { experts: string[]; parameters: string[]; outputLimits?: number };
 export type ComparisonDetails = Map<string, Details>;
-export const comparisonHeaders = ["Expert", "Model", "Correct / Questions", "Average response time", "Input / Output tokens", "Total Cost (USD)"];
+export const comparisonHeaders = ["Expert", "Model", "Correct / Questions", "Average response time", "Input / Output tokens", "Total Cost (USD)", "Generation Speed (tokens/sec)"];
 
 /** Supplemental display data uses the same participant and model identity as compareRuns. */
 export function comparisonDetails(runs: readonly Run[]): ComparisonDetails {
@@ -19,7 +21,8 @@ export function comparisonDetails(runs: readonly Run[]): ComparisonDetails {
     const attempt = last(result.attempts);
     const expert = run.snapshot.experts.find((item) => item.id === result.expert.id);
     const key = comparisonGroupKey(run, result, attempt, expert);
-    const entry = details.get(key) ?? { experts: [], parameters: [] };
+    const entry: Details = details.get(key) ?? { experts: [], parameters: [] };
+    if (outputLimitDiagnostic(attempt)) entry.outputLimits = (entry.outputLimits ?? 0) + 1;
     const name = expert?.name || "Not available";
     if (!entry.experts.includes(name)) entry.experts.push(name);
     const raw: Record<string, unknown> = {};
@@ -42,8 +45,15 @@ export function comparisonCells(row: ComparisonRow, details: ComparisonDetails):
   const known = row.reportedCost.known + row.estimatedCost.known;
   const parameters = item?.parameters.filter((value) => value !== "None recorded").join("\n");
   const indicators = [row.estimatedCost.known ? "estimated" : "", row.missingCost ? "partial" : ""].filter(Boolean);
-  const cost = known ? `${formatCost(row.reportedCost.sum + row.estimatedCost.sum)}${indicators.length ? ` (${indicators.join("; ")})` : ""}` : "Not available";
-  return [item?.experts.join("\n") || "Not available", `${row.model}${parameters ? `\n${parameters}` : ""}`, `${row.correct} / ${row.assigned}`, row.successful ? seconds(row.duration / row.successful) : "—", `${metric(row.input)} / ${metric(row.output)}`, cost];
+  const cost = known ? `${formatCost(row.reportedCost.sum + row.estimatedCost.sum)}${indicators.length ? ` (${indicators.join("; ")})` : ""}` : unavailableCostLabel(row.provider);
+  return [item?.experts.join("\n") || "Not available", `${row.model}${parameters ? `\n${parameters}` : ""}`, `${row.correct} / ${row.assigned}${item?.outputLimits ? `\nOutput Limit Reached: ${item.outputLimits} (OUTPUT_LIMIT_REACHED; not evaluated)` : ""}`, row.successful ? seconds(row.duration / row.successful) : "—", `${metric(row.input)} / ${metric(row.output)}`, cost, comparisonPerformance(row,'tokensPerSecond')];
+}
+
+/** Mean of available provider measurements; missing observations never count as zero. */
+export function comparisonPerformance(row:ComparisonRow,key:PerformanceKey):string {
+  const metric=row.performance?.[key];
+  if(!metric?.known)return 'N/A';
+  return formatPerformance(key,metric.sum/metric.known)+(metric.missing?` (partial; ${metric.missing} missing)`:'');
 }
 
 // Allow long unbroken model identifiers and JSON values to wrap instead of clipping.
@@ -59,7 +69,18 @@ export function comparisonDocument(rows: readonly ComparisonRow[], details: Comp
       { text: "Comparison Report", fontSize: 17, bold: true, margin: [0, 0, 0, 8] },
       { text: `Generated: ${date.toLocaleString("en-GB")}  |  Total experiments: ${count}`, margin: [0, 0, 0, 6] },
       { text: recommendation, margin: [0, 0, 0, 9] },
-      ...(rows.length ? [{ table: { headerRows: 1, widths: [90, 165, 80, 80, 110, 115], body }, layout: "lightHorizontalLines" as const }] : [{ text: "No participant results are available in this session." }]),
+      ...(rows.length ? [{ table: { headerRows: 1, widths: [80, 140, 65, 70, 100, 90, 100], body }, layout: "lightHorizontalLines" as const }] : [{ text: "No participant results are available in this session." }]),
+      ...(rows.length ? [
+        {text:'Provider performance — mean of available measurements',bold:true,margin:[0,12,0,4] as [number,number,number,number]},
+        {text:'Stage rates use provider-reported generation/prompt durations. Missing data is N/A; client request time is not a substitute.',margin:[0,0,0,6] as [number,number,number,number]},
+        {table:{headerRows:1,widths:[140,90,90,90,90,90,90],body:[
+          ['Expert / Model',...performanceColumns.map(([,label])=>label)].map(text=>({text,bold:true,fillColor:'#fff3c4',alignment:'center' as const})),
+          ...rows.map(row=>[
+            {text:wrapLong(details.get(row.key)?.experts.join('\n')??'Not available')+'\n'+wrapLong(row.model,true),alignment:'center' as const},
+            ...performanceColumns.map(([key])=>({text:comparisonPerformance(row,key),alignment:'center' as const})),
+          ]),
+        ]},layout:'lightHorizontalLines' as const},
+      ]:[]),
     ],
   };
 }

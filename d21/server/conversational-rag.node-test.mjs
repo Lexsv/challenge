@@ -393,7 +393,7 @@ async function httpFixture(t, control = {}) {
     const body = JSON.parse(options.body);
     seen.push(body);
     if (control.intercept) {
-      const response = await control.intercept(body, () => server.stopExecutions());
+      const response = await control.intercept(body, () => server.stopExecutions(), _url);
       if (response) return response;
     }
     const analysis = body.text?.format?.name === "query_analysis";
@@ -943,7 +943,7 @@ test('QA F4: qualified task-memory questions bypass every retrieval stage; mixed
 
 for (const scenario of ['cache','retention']) test(`QA F2: ${scenario} exact valid update and answer requests persist through restart`, async t => {
   const {readFile}=await import('node:fs/promises');
-  const evidence=JSON.parse(await readFile(new URL(`../qa-artifacts/day25/live-${scenario}.json`,import.meta.url),'utf8'));
+  const evidence=JSON.parse(await readFile(new URL(`./fixtures/day25-${scenario}-memory.json`,import.meta.url),'utf8'));
   const before=evidence.results.find(row=>row.id===`${scenario}.08`).memory;
   const control={memoryProposal:()=>({version:1,facts:[],topic:{kind:'write',updates:[{
     target:{kind:'existing',card:before.data.catalog.active,mention:{source:'current',quote:scenario==='cache'?'target version':'audit'}},
@@ -996,7 +996,7 @@ for(const mode of ['failed','cancelled','completed']) test(`QA F5: ${mode} turn 
 
 for (const value of ['staging', 'production only, not staging']) test(`R1: original retention HTTP restriction (${value}) survives reload/restart without contradictory writes`, async t => {
   const {readFile}=await import('node:fs/promises');
-  const evidence=JSON.parse(await readFile(new URL('../qa-artifacts/day25/live-retention.json',import.meta.url),'utf8'));
+  const evidence=JSON.parse(await readFile(new URL('./fixtures/day25-retention-memory.json',import.meta.url),'utf8'));
   const before=evidence.results.find(row=>row.id==='retention.08').memory;
   const f=await httpFixture(t,{memoryProposal:()=>({version:1,facts:[],topic:{kind:'write',updates:[{
     target:{kind:'existing',card:before.data.catalog.active,mention:{source:'current',quote:'audit'}},
@@ -1078,7 +1078,9 @@ for(const scenario of [
   {name:'cancellation during retry',failures:1,cancel:true},
 ]) test(`R3: HTTP ${scenario.name} keeps response and session accounting consistent after restart`,async t=>{
   let attempts=0;
-  const f=await httpFixture(t,{intercept:async(body,cancel)=>{
+  const f=await httpFixture(t,{intercept:async(body,cancel,url)=>{
+    assert.equal(url,"https://api.openai.com/v1/responses");
+    assert.equal(body.model,"gpt-5.6-luna");
     attempts++;
     if(scenario.cancel && attempts===2){cancel();throw Error('synthetic cancellation');}
     const failed=attempts<=scenario.failures;
@@ -1155,7 +1157,7 @@ for(const [declaration,valid,invalid] of [
   ['The audit covers production and testing, but not staging or development','production and testing, but not staging or development','staging or development'],
 ]) for(const accepted of [true,false]) test(`R1 final polarity HTTP ${accepted?'valid':'contradictory'}: ${declaration}`,async t=>{
   const {readFile}=await import('node:fs/promises');
-  const evidence=JSON.parse(await readFile(new URL('../qa-artifacts/day25/live-retention.json',import.meta.url),'utf8'));
+  const evidence=JSON.parse(await readFile(new URL('./fixtures/day25-retention-memory.json',import.meta.url),'utf8'));
   const before=evidence.results.find(row=>row.id==='retention.08').memory;
   const value=accepted?valid:invalid;
   const f=await httpFixture(t,{memoryProposal:()=>({version:1,facts:[],topic:{kind:'write',updates:[{
@@ -1205,7 +1207,7 @@ for(const boundary of ['; ','. ','\n']) for(const before of [true,false]) {
 }
 for(const [i,row] of completeRestrictionCases.entries()) test(`R1 complete instruction HTTP ${i}: ${row.text} / ${row.value}`,async t=>{
  const {readFile}=await import('node:fs/promises');
- const frozen=JSON.parse(await readFile(new URL('../qa-artifacts/day25/live-retention.json',import.meta.url),'utf8'));
+ const frozen=JSON.parse(await readFile(new URL('./fixtures/day25-retention-memory.json',import.meta.url),'utf8'));
  const before=structuredClone(frozen.results.find(r=>r.id==='retention.08').memory);
  const original=before.data.catalog.cards.find(c=>c.id===before.data.catalog.active);
  original.changes.push({id:'previous-scope',at:1,order:0,field:'scope',value:'old permitted scope',evidence:'old permitted scope'});
@@ -1236,7 +1238,7 @@ for(const [i,row] of completeRestrictionCases.entries()) test(`R1 complete instr
 // receipts, empty sessions. This does not measure live semantic model quality.
 for (const language of ['en','ru']) for(const scenarioIndex of [0,1]) test(`memory integration: frozen ${language}/${scenarioIndex} conversation from empty session survives restart`,async t=>{
  const {readFile}=await import('node:fs/promises');
- const frozen=JSON.parse(await readFile(new URL(language==='en'?'../docs/day25/conversations.json':'../qa-artifacts/day25-live-retest/ru-frozen.json',import.meta.url),'utf8'));
+ const frozen=JSON.parse(await readFile(new URL(language==='en'?'../docs/day25/conversations.json':'./fixtures/day25-ru-conversations.json',import.meta.url),'utf8'));
  const scenario=frozen.scenarios[scenarioIndex];
  const texts=language==='en'?scenario.messages.map(m=>m.text):scenario.turns.map(m=>m[0]);
  const cite=quote=>({source:'current',quote});
@@ -1291,7 +1293,7 @@ for (const language of ['en','ru']) for(const scenarioIndex of [0,1]) test(`memo
 
 for(const pendingIntent of ['read','write']) for(const independent of ['read','update']) test(`memory integration: stale ${pendingIntent} clarification cannot hijack independent ${independent}`,async t=>{
  const {readFile}=await import('node:fs/promises');
- const evidence=JSON.parse(await readFile(new URL('../qa-artifacts/day25/live-cache.json',import.meta.url),'utf8'));
+ const evidence=JSON.parse(await readFile(new URL('./fixtures/day25-cache-memory.json',import.meta.url),'utf8'));
  const before=structuredClone(evidence.results.find(row=>row.id==='cache.08').memory);
  before.data.catalog.pending={intent:pendingIntent,question:'Which unrelated task?',text:'Change scope to testing.',source:{id:'pending',at:1,order:0}};
  let extracted=0;
@@ -1309,7 +1311,7 @@ for(const pendingIntent of ['read','write']) for(const independent of ['read','u
 
 for(const protectedContent of [false,true]) test(`memory integration: rejected proposal, bounded repair and persisted diagnostics (protected=${protectedContent})`,async t=>{
  const {readFile}=await import('node:fs/promises');
- const evidence=JSON.parse(await readFile(new URL('../qa-artifacts/day25/live-retention.json',import.meta.url),'utf8'));
+ const evidence=JSON.parse(await readFile(new URL('./fixtures/day25-retention-memory.json',import.meta.url),'utf8'));
  const before=evidence.results.find(row=>row.id==='retention.08').memory;
  let calls=0;const f=await httpFixture(t,{memoryProposal:()=>{
   const value=++calls===1?'staging':'production only, not staging';
@@ -1371,19 +1373,10 @@ for(const language of ['en','ru'])for(const channel of ['scope','requirement','n
  await f.restart();assert.deepEqual((await f.api(root+'/memory')).body,before);
 });
 
-async function capturedMemoryTurns() {
- const {readFile}=await import('node:fs/promises');const rows=[];
- for(const language of ['en','ru']) {
-  const evidence=JSON.parse(await readFile(new URL(`../qa-artifacts/day25-final-live/${language}-live.json`,import.meta.url),'utf8'));
-  for(const scenario of evidence.scenarios){let before={revision:0,data:null};for(const turn of scenario.turns){
-   const entries=[...(turn.response.body.diagnostics?.memoryValidation??[]),...turn.related.filter(e=>e.type==='run').flatMap(e=>e.payload.memoryValidation??[])];
-   if(entries.length)rows.push({id:turn.m.id,question:turn.m.text,recordedHttp:turn.response.http,entries,before:structuredClone(before)});
-   before=turn.memory;
-  }}
- }
- return rows;
-}
-const capturedMemory=await capturedMemoryTurns();
+// Reviewed synthetic domain fixtures retain proposals, prior memory and user wording.
+// Raw QA journals, transport envelopes and machine metadata remain private.
+const {readFile:readFixture}=await import('node:fs/promises');
+const capturedMemory=JSON.parse(await readFixture(new URL('./fixtures/day25-memory-proposals.json',import.meta.url),'utf8'));
 test('captured memory evidence contains the unchanged 21 attempts across 13 turns and seven HTTP failures',()=>{
  assert.equal(capturedMemory.length,13);assert.equal(capturedMemory.reduce((n,r)=>n+r.entries.length,0),21);assert.equal(capturedMemory.filter(r=>r.recordedHttp===422).length,7);
 });
@@ -1466,15 +1459,7 @@ for(const c of pendingAuthorizationCases)test(`pending authorization HTTP: ${c.q
 
 // Replays frozen RAG inputs/context. Provider outputs are controlled; this is
 // contract verification, not a new live semantic evaluation.
-const finalRagCaptures=[];
-for(const lang of ['en','ru']){
- const {readFile}=await import('node:fs/promises');
- const data=JSON.parse(await readFile(new URL(`../qa-artifacts/day25-final-live/${lang}-live.json`,import.meta.url),'utf8'));
- for(const scenario of data.scenarios)for(const turn of scenario.turns){
-  const record=turn.related.find(e=>e.type==='message'&&e.payload.rag)?.payload.rag;
-  if(record)finalRagCaptures.push({turn,record,lang});
- }
-}
+const finalRagCaptures=JSON.parse(await readFixture(new URL('./fixtures/day25-rag-context.json',import.meta.url),'utf8'));
 for(const id of ['cache.05','ru-cache.05','ru-cache.06','ru-cache.07','ru-auth.03','ru-auth.08'])test(`final RAG captured handoff: ${id}`,async()=>{
  const {turn,record}=finalRagCaptures.find(c=>c.turn.m.id===id);
  const standalone=id==='cache.05'?record.result.conversation.standaloneQuestion:turn.m.expectedStandalone;

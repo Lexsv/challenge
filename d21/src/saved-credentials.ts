@@ -1,5 +1,5 @@
-import { activeProviderIds, type ActiveProviderId } from "./active-providers.ts";
-export type SavedProvider = ActiveProviderId;
+import { credentialProviderIds, type CredentialProviderId } from "./active-providers.ts";
+export type SavedProvider = CredentialProviderId;
 export type SavedCredentialStatus = {
   saved: boolean;
   presencePending?: boolean;
@@ -7,7 +7,7 @@ export type SavedCredentialStatus = {
   reason?: string;
   removalFailed?: boolean;
 };
-export const savedProviders: readonly SavedProvider[] = activeProviderIds;
+export const savedProviders: readonly SavedProvider[] = credentialProviderIds;
 export async function revealSavedKey(provider: SavedProvider, signal: AbortSignal): Promise<string> {
   const response = await fetch(`/api/credentials/${provider}/reveal`, {
     method: 'POST', headers: { 'X-Day18-UI': 'reveal-provider-key' },
@@ -26,7 +26,7 @@ export function configuredProviderProblem(status: SavedCredentialStatus): boolea
 }
 
 export const credentialLabel = (status?: SavedCredentialStatus) =>
-  status?.verification === 'checking' ? 'Checking…' : status?.verification === 'verified' ? 'Verified'
+  status?.reason === 'model-required' ? 'Select a model before verifying' : status?.verification === 'checking' ? 'Checking…' : status?.verification === 'verified' ? 'Verified'
     : status?.verification === 'not-authorized' ? 'Not authorized'
     : status?.verification === 'retryable' ? status.reason === 'rate-limit' ? 'Rate limited — Retry'
       : status.reason === 'permission' ? 'Access denied' : status.reason === 'timeout' ? 'Check timed out — Retry' : status.reason === 'removal-failed' ? 'Could not forget key — Retry' : 'Check unavailable — Retry'
@@ -73,12 +73,15 @@ export class CredentialController {
         return;
       }
       this.set(provider, { saved: true, verification: 'unchecked' });
-      await this.verify(provider);
+      if (provider === 'openai') await this.verify(provider); // Console needs an explicit model for its generation probe.
     } catch {
       if (this.revisions[provider] === revision) this.set(provider, { saved: false, verification: 'retryable', reason: 'network-or-store' });
     }
   }
-  async verify(provider: SavedProvider, key?: string) {
+  async verify(provider: SavedProvider, key?: string, model?: string) {
+    if (provider === 'opencode-console' && !model?.trim()) {
+      return {...(this.state[provider] ?? uncheckedCredential),verification:'unchecked' as const,reason:'model-required'};
+    }
     const revision = this.next(provider);
     const prior = this.state[provider];
     // A candidate is pending in the dialog. Until it is accepted the
@@ -86,7 +89,7 @@ export class CredentialController {
     const checkingReplacement = key !== undefined && prior?.saved === true;
     if (!checkingReplacement) this.set(provider, { saved: prior?.saved ?? false, verification: 'checking' });
     let result: SavedCredentialStatus;
-    try { result = await this.request(provider, '/verify', credentialPost({ ...(key === undefined ? {} : { key }), clientId: this.clientId, revision })); }
+    try { result = await this.request(provider, '/verify', credentialPost({ ...(key === undefined ? {} : { key }), ...(model === undefined ? {} : {model}), clientId: this.clientId, revision })); }
     catch { result = { saved: this.state[provider]?.saved ?? false, verification: 'retryable', reason: 'network-or-store' }; }
     if (this.revisions[provider] !== revision) return undefined;
     if (!checkingReplacement || result.verification === 'verified' || !result.saved) this.set(provider, result);

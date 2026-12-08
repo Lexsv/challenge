@@ -112,7 +112,9 @@ describe("historical result explanations", () => {
       expect(attempt.text).toBe("Partial");
       expect(attempt.usage?.output).toBe(1024);
       expect(attempt.error).toBe(technicalExplanation(attempt));
-      expect(JSON.stringify(attempt)).not.toContain("unexpected raw payload");
+      const { evidence, ...normalizedAttempt } = attempt;
+      expect(JSON.stringify(normalizedAttempt)).not.toContain("unexpected raw payload");
+      if (reason === "unexpected raw payload") expect(JSON.stringify(evidence?.response)).toContain("unexpected raw payload");
       if (!reason || reason === "unexpected raw payload") {
         expect(technicalExplanation(attempt)).toContain(
           "exact reason was not provided",

@@ -28,7 +28,9 @@ it('one Refresh Models persists the complete public catalog and restores identic
  const reloaded=createProviderRegistry(undefined,{},options);
  expect(modelCapabilityRows(reloaded.get('opencode-console')!.modelFeatures!('deepseek-v4.1-flash'))).toEqual(rows);
  expect(reloaded.get('opencode-console')!.limits!('deepseek-v4.1-flash')).toMatchObject({contextWindow:1000000,maxOutputTokens:32000,price:{input:0.3,output:1.2}});
- expect(markup(reloaded)).toBe(before);expect(before).toContain('+3');
+ expect(first.catalogSource('opencode-console','deepseek-v4.1-flash')).toBe('discovered');
+ expect(reloaded.catalogSource('opencode-console','deepseek-v4.1-flash')).toBe('cached');
+ expect(markup(reloaded).replaceAll('Cached · availability unverified','Discovered')).toBe(before);expect(before).toContain('+3');
  expect(before).toContain('Capabilities for gpt-6-luna: Text, Reasoning, Tools');
  expect(reloaded.get('opencode-console')!.modelFeatures!('gpt-5.5')).toBeUndefined();
  expect(fetcher).toHaveBeenCalledOnce();

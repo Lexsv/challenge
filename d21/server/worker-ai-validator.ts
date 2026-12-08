@@ -60,6 +60,7 @@ export function parseWorkerEvaluation(input:WorkerEvaluationContext, json:string
 
 /** Creates an isolated evaluator. Configuration, context and freshness checks must come from trusted server code. */
 export function createWorkerAiValidator(config:{providerId:string;model:string},registry:ProviderRegistry,options:{isCurrent:(context:WorkerEvaluationContext)=>Promise<boolean>;transport?:Transport;timeoutMs?:number}) {
+  config={...config};
   const timeoutMs=options?.timeoutMs ?? 30000;
   let configured=true;
   try { createServerManagerLlmAdapter(config,registry,options?.transport ?? createSavedProviderTransport()); }
@@ -73,7 +74,7 @@ export function createWorkerAiValidator(config:{providerId:string;model:string},
     let providerStatus:number|undefined;
     const transport=options.transport ?? createSavedProviderTransport();
     const adapter=createServerManagerLlmAdapter(config,registry,async(provider,body)=>{
-      const result=await transport(provider,{...body,...(provider==='openai'?{max_output_tokens:2048,text:{format:schema}}:{max_completion_tokens:2048})});
+      const result=await transport(provider,{...body,...(provider==='openai'?{max_output_tokens:2048,text:{format:schema}}:provider==='ollama'?{format:schema.schema,options:{...body.options as object,num_predict:2048}}:{max_completion_tokens:2048})});
       providerStatus=result.status;return result;
     });
     const messages:ManagerLlmMessage[]=[{role:'system',content:instruction},{role:'user',content:JSON.stringify(snapshot)}];

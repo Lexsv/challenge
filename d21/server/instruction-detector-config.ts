@@ -19,7 +19,7 @@ const responseFormat = {type:'json_schema',name:'persistent_instruction_operatio
   required:['operations'],additionalProperties:false,
 }};
 
-/** Server-owned configuration only; do not construct this from a browser payload. */
+/** Selection comes from the validated completed turn, never the detector output. */
 export function createServerInstructionDetector(
   config:{providerId:string;model:string},
   registry:ProviderRegistry,
@@ -29,7 +29,8 @@ export function createServerInstructionDetector(
   if (typeof onMeter!=='function') throw new Error('Detector metering is required.');
   const adapter=createServerManagerLlmAdapter(config,registry,(provider,body)=>transport(provider,{
     ...body,
-    ...(provider==='openai' ? {max_output_tokens:OUTPUT_TOKEN_LIMIT,text:{format:responseFormat}} : {max_completion_tokens:OUTPUT_TOKEN_LIMIT}),
+    ...(provider==='openai' ? {max_output_tokens:OUTPUT_TOKEN_LIMIT,text:{format:responseFormat}} : provider==='ollama' ? {format:responseFormat.schema,options:{...body.options as object,num_predict:OUTPUT_TOKEN_LIMIT}} : {max_completion_tokens:OUTPUT_TOKEN_LIMIT,response_format:{type:'json_schema',json_schema:responseFormat}}),
   }));
+  if (registry.capabilitiesFor(config.providerId,config.model)?.structuredOutput !== true) throw new Error('The selected model does not support structured instruction detection.');
   return createInstructionDetector(adapter,onMeter);
 }

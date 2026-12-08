@@ -1,3 +1,4 @@
+import { providerSupportsPricing } from "./active-providers.ts";
 export {embeddingPricing} from "./embedding-config.ts";
 // Token prices are USD per million. Persist the rate used with each new meter.
 import { resolvePrice, type Price } from "./opencode-catalog.ts";
@@ -73,6 +74,7 @@ export function tokenPricing(
   input = 0,
   discovered?: Partial<Price>,
 ): TokenPricing | undefined {
+  if (!providerSupportsPricing(provider)) return undefined;
   if (
     !endpoint ||
     endpoint !== DEFAULT_ENDPOINTS[provider as keyof typeof DEFAULT_ENDPOINTS]

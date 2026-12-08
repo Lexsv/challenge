@@ -170,7 +170,7 @@ it("does not restore removed connections from historical custom-provider storage
   vi.stubGlobal("sessionStorage", {getItem:()=>JSON.stringify([{id:"opencode-go",name:"OpenCode Go",endpoint:"https://example.test",models:[]}])});
   try {
     const markup=renderToStaticMarkup(<Providers model="fixture" />);
-    expect(markup).toContain("Connections (2)");
+    expect(markup).toContain("Connections (3)");
     expect(markup).not.toContain("OpenCode Go");
   } finally {vi.unstubAllGlobals();}
 });

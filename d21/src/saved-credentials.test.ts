@@ -146,7 +146,7 @@ it('saves only after successful verification, rechecks on reload, and retains an
     const network = await (await call('openai', '/verify', 'POST', {})).text();
     expect(network).not.toContain('placeholder-private-message');
     expect(JSON.parse(network)).toMatchObject({ verification: 'retryable' });
-    await call('opencode-console', '/verify', 'POST', { key: 'placeholder-console' });
+    await call('opencode-console', '/verify', 'POST', { key: 'placeholder-console', model: 'deepseek-v4.1-flash' });
     expect(upstream.mock.calls.at(-1)?.[0]).toBe('https://opencode.ai/inference/openai/v1/chat/completions');
     expect(JSON.parse(upstream.mock.calls.at(-1)?.[1]?.body as string).max_tokens).toBe(1);
     expect(values.get('opencode-console')).toBe('placeholder-console');
@@ -188,7 +188,7 @@ it('does not save or mark Verified when Forget wins a pending verification, and 
 it('Forget all preserves a calculation session and full chat/Timeline after backend restart and reload', async () => {
   await fixture(async ({ api, call, restart, values }) => {
     await call('openai', '/verify', 'POST', { key: 'placeholder-openai' });
-    await call('opencode-console', '/verify', 'POST', { key: 'placeholder-console' });
+    await call('opencode-console', '/verify', 'POST', { key: 'placeholder-console', model: 'deepseek-v4.1-flash' });
     const session = await (await api('sessions', 'POST')).json();
     const tools = createBuiltInToolRegistry();
     const execute = vi.spyOn(tools, 'executeById');
@@ -453,5 +453,26 @@ it.each(['sessions','week3/sessions'])('restores server-side usage after switchi
     expect(await (await api(session+'/usage')).json()).toEqual(result);
     const other=await (await api(base,'POST',{})).json();
     expect((await (await api(base+'/'+other.id+'/usage')).json()).summary.requests).toBe(0);
+  });
+});
+
+it('isolation: Console verification requires an explicit model before credential access and uses only that model',async()=>{
+  await fixture(async({call,store,upstream})=>{
+    const missing=await call('opencode-console','/verify','POST',{key:'fixture-only'});
+    expect(missing.status).toBe(400);
+    expect(store.read).not.toHaveBeenCalled();expect(store.status).not.toHaveBeenCalled();expect(upstream).not.toHaveBeenCalled();
+    for(const model of ['unknown-model','deepseek-v4.1-flash-free']) {
+      expect((await call('opencode-console','/verify','POST',{key:'fixture-only',model})).status).toBe(400);
+    }
+    expect(store.read).not.toHaveBeenCalled();expect(store.status).not.toHaveBeenCalled();expect(upstream).not.toHaveBeenCalled();
+    const result=await call('opencode-console','/verify','POST',{key:'fixture-only',model:'kimi-k3'});
+    expect(result.status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(upstream.mock.calls[0][1]!.body as string).model).toBe('kimi-k3');
+    expect(upstream.mock.calls[0][0]).toBe('https://opencode.ai/inference/openai/v1/chat/completions');
+    expect((await call('opencode-console','/verify','POST',{key:'fixture-only',model:'gpt-5.6-terra'})).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(upstream.mock.calls[1][0]).toBe('https://opencode.ai/inference/openai/v1/responses');
+    expect(JSON.parse(upstream.mock.calls[1][1]!.body as string)).toMatchObject({model:'gpt-5.6-terra',store:false,max_output_tokens:1,input:expect.any(Array)});
   });
 });

@@ -34,11 +34,12 @@ describe('server instruction detector configuration',()=>{
   it.each(['opencode-console'] as const)('uses the %s chat output limit for a configured model with known server limits',async providerId=>{
     const reg=registry(),provider=reg.get(providerId)!;
     provider.limits=()=>({contextWindow:32000,maxOutputTokens:4096});
+    provider.capabilities=()=>({structuredOutput:true,maxOutputTokens:4096,supportedParameters:{}});
     const transport=vi.fn(async()=>({status:200,body:{choices:[{message:{content:JSON.stringify({operations:[]})}}],usage:{prompt_tokens:10,completion_tokens:2,total_tokens:12}}}));
     const detector=createServerInstructionDetector({providerId,model:'kimi-k3'},reg,async()=>{},transport);
     expect(await detector.detect(input)).toEqual({ok:true,operations:[]});
     const body=(transport.mock.calls[0] as unknown as [string,Record<string,unknown>])[1];
-    expect(body).toMatchObject({model:'kimi-k3',max_completion_tokens:512,tools:[],tool_choice:'none'});
+    expect(body).toMatchObject({model:'kimi-k3',max_completion_tokens:512,tools:[],tool_choice:'none',response_format:{type:'json_schema'}});
   });
   it('rejects unsupported or untrusted configuration before dispatch',()=>{
     const transport=vi.fn();

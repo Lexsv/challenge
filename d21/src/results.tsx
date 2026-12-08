@@ -1,8 +1,11 @@
-import { centeredTable } from "./table-alignment";
-import { experimentCost, formatCost, requestCost } from "./request-cost";
+import { capturedAnswer, capturedThinking, outputLimitDiagnostic, outputLimitExplanation } from "./completion-diagnostic";
+import { SnapshotJson } from "./knowledge-snapshot-json";
+import { missingExecutionEvidence } from "./execution-evidence";
+import { ResultProgress, activeAttempt, type PendingRetry } from "./result-progress";
+import { experimentCost, formatCost } from "./request-cost";
 import { retryCredentialReason } from "./interaction-safety";
-import { configurationProblem } from './engine';
-import type { ProviderRegistry } from './provider-registry';
+import { configurationProblem } from "./engine";
+import type { ProviderRegistry } from "./provider-registry";
 import { useState } from "react";
 import {
   Accordion,
@@ -11,7 +14,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -30,7 +32,8 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { alpha } from "@mui/material/styles";
+import DeleteOutline from "@mui/icons-material/DeleteOutline";
+import { technicalStatus, timeoutExplanation } from "./result-status";
 import Close from "@mui/icons-material/Close";
 import ExpandMore from "@mui/icons-material/ExpandMore";
 import {
@@ -43,18 +46,19 @@ import {
   type Verdict,
 } from "./models";
 import { statusLabel } from "./labels";
-import { formatTokens, seconds } from "./result-format";
 import { ExpertRoleLabel } from "./expert-role-label";
 import {
   technicalExplanation,
   verdictExplanation,
 } from "./result-explanations";
 import { ResultBadge } from "./result-badge";
-import { AnswerDialog } from "./answer-dialog";
-import { AnswerPreview } from "./answer-preview";
+import { FormattedAnswer, CopyAnswerButton } from "./answer-dialog";
 import { ExecutionParametersReport } from "./execution-parameters-report";
-import { AnswerMarkdown } from "./answer-markdown";
-import { ResultMetadata, resultHeadingStyle } from "./result-metadata";
+import {
+  ResultMetadata,
+  resultMetadataRows,
+  resultHeadingStyle,
+} from "./result-metadata";
 
 const fullText = {
   whiteSpace: "pre-wrap",
@@ -69,27 +73,115 @@ const visibleFocus = {
   },
 };
 
-function AttemptError({ attempt, result }: { attempt: Attempt; result: Result }) {
+function AttemptError({
+  attempt,
+  result,
+}: {
+  attempt: Attempt;
+  result: Result;
+}) {
+  if (outputLimitDiagnostic(attempt)) return <Alert severity="warning" sx={{ my: 1 }}>
+    {outputLimitExplanation(capturedAnswer(attempt))}
+  </Alert>;
+  if (technicalStatus(attempt) === "timed-out" && !attempt.failure)
+    return (
+      <Alert severity="warning" sx={{ my: 1 }}>
+        {timeoutExplanation}
+        {attempt.error && (
+          <Typography variant="body2">{attempt.error}</Typography>
+        )}
+      </Alert>
+    );
   if (!attempt.error && !attempt.failure) return null;
-  if (!attempt.failure) return <Alert severity="error" sx={{ my: 1, overflowWrap: "anywhere" }}>{attempt.error}</Alert>;
+  if (!attempt.failure)
+    return (
+      <Alert severity="error" sx={{ my: 1, overflowWrap: "anywhere" }}>
+        {attempt.error}
+      </Alert>
+    );
   const failure = attempt.failure;
-  return <Box sx={{ minWidth: 0 }}>
-    <Alert severity="error" sx={{ overflowWrap: "anywhere" }}>{failure.summary}</Alert>
-    <Accordion disableGutters elevation={0}>
-      <AccordionSummary expandIcon={<ExpandMore />}><Typography variant="body2">Technical details</Typography></AccordionSummary>
-      <AccordionDetails><Stack spacing={0.5} sx={{ overflowWrap: "anywhere" }}>
-        <Typography variant="body2">Provider: {result.expert.provider || "Not available"}</Typography>
-        <Typography variant="body2">Model: {attempt.actualModel || result.expert.model || "Not available"}</Typography>
-        <Typography variant="body2">Category: {failure.category.replaceAll("_", " ")}</Typography>
-        {failure.httpStatus !== undefined && <Typography variant="body2">HTTP status: {failure.httpStatus}</Typography>}
-        {failure.retryAfter && <Typography variant="body2">Retry-After: {failure.retryAfter}</Typography>}
-        {failure.providerMessage && <Typography variant="body2">Provider message: {failure.providerMessage}</Typography>}
-      </Stack></AccordionDetails>
-    </Accordion>
-  </Box>;
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Alert
+        severity={
+          technicalStatus(attempt) === "timed-out" ? "warning" : "error"
+        }
+        sx={{ overflowWrap: "anywhere" }}
+      >
+        {technicalStatus(attempt) === "timed-out"
+          ? timeoutExplanation
+          : failure.summary}
+      </Alert>
+      <Accordion disableGutters elevation={0}>
+        <AccordionSummary expandIcon={<ExpandMore />}>
+          <Typography variant="body2">Technical details</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Stack spacing={0.5} sx={{ overflowWrap: "anywhere" }}>
+            {technicalStatus(attempt) === "timed-out" && (
+              <Typography variant="body2">
+                Diagnostic: {failure.summary}
+              </Typography>
+            )}
+            {attempt.error && attempt.error !== failure.summary && (
+              <Typography variant="body2">Details: {attempt.error}</Typography>
+            )}
+            <Typography variant="body2">
+              Provider: {result.expert.provider || "Not available"}
+            </Typography>
+            <Typography variant="body2">
+              Model:{" "}
+              {attempt.actualModel || result.expert.model || "Not available"}
+            </Typography>
+            <Typography variant="body2">
+              Category: {failure.category.replaceAll("_", " ")}
+            </Typography>
+            {failure.httpStatus !== undefined && (
+              <Typography variant="body2">
+                HTTP status: {failure.httpStatus}
+              </Typography>
+            )}
+            {failure.retryAfter && (
+              <Typography variant="body2">
+                Retry-After: {failure.retryAfter}
+              </Typography>
+            )}
+            {failure.providerMessage && (
+              <Typography variant="body2">
+                Provider message: {failure.providerMessage}
+              </Typography>
+            )}
+          </Stack>
+        </AccordionDetails>
+      </Accordion>
+    </Box>
+  );
 }
 
+function AttemptThinking({ attempt }: { attempt?: Attempt }) {
+  const thinking = capturedThinking(attempt);
+  if (!thinking) return null;
+  return <Accordion defaultExpanded={false} disableGutters elevation={0}>
+    <AccordionSummary expandIcon={<ExpandMore />}>
+      <Typography variant="subtitle2" sx={resultHeadingStyle}>Thinking / Reasoning</Typography>
+    </AccordionSummary>
+    <AccordionDetails>
+      <CopyAnswerButton text={thinking} subject="reasoning" />
+      <FormattedAnswer text={thinking} subject="reasoning" />
+      <Typography variant="caption" color="text.secondary">Provider-returned content from the bounded execution capture.</Typography>
+    </AccordionDetails>
+  </Accordion>;
+}
+
+function AttemptEvidence({ attempt }: { attempt?: Attempt }) {
+  return <Stack spacing={1}>
+    <SnapshotJson title="Request" snapshot={attempt?.evidence?.request} missingText={missingExecutionEvidence} />
+    <SnapshotJson title="Response" snapshot={attempt?.evidence?.response} missingText={missingExecutionEvidence} />
+  </Stack>;
+}
 function AttemptHistory({ result }: { result: Result }) {
+  if (result.attempts.length <= 1) return null;
+  const current = last(result.attempts)!;
   return (
     <Accordion defaultExpanded={false} disableGutters elevation={0}>
       <AccordionSummary expandIcon={<ExpandMore />}>
@@ -102,37 +194,62 @@ function AttemptHistory({ result }: { result: Result }) {
         </Typography>
       </AccordionSummary>
       <AccordionDetails>
-        <Stack spacing={2}>
-          {!result.attempts.length && <Typography>No attempts yet.</Typography>}
-          {result.attempts.map((attempt, index) => (
+        <Stack spacing={1}>
+          <Typography variant="body2" color="text.secondary">
+            Attempt {result.attempts.length} is shown in the main summary above.
+          </Typography>
+          {result.attempts.slice(0, -1).map((attempt, index) => (
             <Paper
               key={attempt.id}
               variant="outlined"
-              sx={{ p: 1.5, minWidth: 0 }}
+              sx={{ p: 1, minWidth: 0 }}
             >
               <Typography
                 variant="subtitle2"
                 sx={{ ...resultHeadingStyle, mb: 1 }}
               >
-                Attempt {index + 1} · {statusLabel(attempt.status)}
+                Attempt {index + 1} · <ResultBadge value={technicalStatus(attempt)} explanation={technicalExplanation(attempt)} />
               </Typography>
               <ResultMetadata
                 result={result}
                 attempt={attempt}
                 includeTotals={false}
+                showConfiguration={
+                  JSON.stringify(
+                    resultMetadataRows(result, attempt, false).settings,
+                  ) !==
+                  JSON.stringify(
+                    resultMetadataRows(result, current, false).settings,
+                  )
+                }
                 labelPrefix={`Attempt ${index + 1}`}
               />
-              <Box sx={{ mt: 2 }}>
-                <ExecutionParametersReport
-                  parameters={attempt.executionParameters}
-                />
-              </Box>
-              <AttemptError attempt={attempt} result={result} />
-              {attempt.text && (
-                <Box sx={{ mt: 1.5 }}>
-                  <AnswerMarkdown text={attempt.text} />
+              {JSON.stringify(attempt.executionParameters) !==
+              JSON.stringify(current.executionParameters) ? (
+                <Box sx={{ mt: 1 }}>
+                  <ExecutionParametersReport
+                    parameters={attempt.executionParameters}
+                  />
                 </Box>
+              ) : (
+                <Typography variant="caption" color="text.secondary">
+                  API parameters match the current attempt.
+                </Typography>
               )}
+              <AttemptError attempt={attempt} result={result} />
+              {capturedAnswer(attempt) && (
+                <Accordion disableGutters elevation={0}>
+                  <AccordionSummary expandIcon={<ExpandMore />}>
+                    <Typography variant="body2">Attempt answer</Typography>
+                  </AccordionSummary>
+                  <AccordionDetails>
+                    <CopyAnswerButton text={capturedAnswer(attempt)} />
+                    <FormattedAnswer text={capturedAnswer(attempt)} />
+                  </AccordionDetails>
+                </Accordion>
+              )}
+              <AttemptThinking attempt={attempt} />
+              <AttemptEvidence attempt={attempt} />
               {attempt.manual && (
                 <Typography variant="body2">
                   Manual verdict: {statusLabel(attempt.manual)}
@@ -154,6 +271,7 @@ export function ParticipantDetails({
   refresh,
   retry,
   retryReason,
+  pendingRetry,
 }: {
   run: Run;
   result: Result;
@@ -162,40 +280,108 @@ export function ParticipantDetails({
   refresh: () => void;
   retry: () => void;
   retryReason?: string;
+  pendingRetry?: PendingRetry;
 }) {
   const attempt = last(result.attempts);
   return (
-    <Stack spacing={3} sx={{ minWidth: 0 }}>
-      <Chip
-        label={`Technical status: ${statusLabel(attempt?.status || "pending")}`}
-        variant="outlined"
-        sx={{ alignSelf: "flex-start", maxWidth: "100%" }}
-      />
-      {attempt && <AttemptError attempt={attempt} result={result} />}
-      <Box component="section" sx={{ minWidth: 0 }}>
-        <Typography
-          variant="subtitle1"
-          component="h3"
-          sx={{ ...resultHeadingStyle, mb: 1 }}
+    <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+      <Stack
+        direction="row"
+        spacing={0.75}
+        flexWrap="wrap"
+        alignItems="center"
+        sx={{ alignSelf: "flex-start", rowGap: 0.75 }}
+        aria-label="Result status"
+      >
+        {activeAttempt(result, pendingRetry) ? <ResultProgress result={result} pending={pendingRetry} /> : <ResultBadge
+          value={technicalStatus(attempt)}
+          explanation={technicalExplanation(attempt)}
+        />}
+        {attempt?.status === "succeeded" && attempt.manual && (
+          <ResultBadge
+            manual
+            value={attempt.manual}
+            explanation="Manual assessment; independent of technical execution status."
+          />
+        )}
+        {(attempt?.status !== "succeeded" || !attempt.manual) && (
+          <ResultBadge
+            automated
+            value={
+              attempt?.status !== "succeeded"
+                ? "Not evaluated"
+                : (judgment?.verdict ??
+                  (["stale", "pending", "running"].includes(
+                    run.evaluationStatus,
+                  ) && evaluationRequested(run)
+                    ? run.evaluationStatus
+                    : "Not evaluated"))
+            }
+            explanation={verdictExplanation(run.evaluationStatus, judgment)}
+          />
+        )}
+      </Stack>
+      <Box
+        component="section"
+        aria-label="Question"
+        sx={{
+          minWidth: 0,
+          p: 1.5,
+          bgcolor: "background.default",
+          borderRadius: 1,
+        }}
+      >
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          sx={{ mb: 0.5 }}
         >
-          Full answer
-        </Typography>
-        {attempt?.text ? (
-          <AnswerMarkdown text={attempt.text} />
+          <Typography
+            variant="subtitle1"
+            component="h3"
+            sx={resultHeadingStyle}
+          >
+            Question
+          </Typography>
+          <CopyAnswerButton text={run.snapshot.question} subject="question" />
+        </Stack>
+        <FormattedAnswer text={run.snapshot.question} subject="question" />
+      </Box>
+      <Box component="section" sx={{ minWidth: 0 }}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          sx={{ mb: 0.5 }}
+        >
+          <Typography
+            variant="subtitle1"
+            component="h3"
+            sx={resultHeadingStyle}
+          >
+            Full answer
+          </Typography>
+          {capturedAnswer(attempt) && <CopyAnswerButton text={capturedAnswer(attempt)} />}
+        </Stack>
+        {attempt && <AttemptError attempt={attempt} result={result} />}
+        {capturedAnswer(attempt) ? (
+          <FormattedAnswer text={capturedAnswer(attempt)} />
         ) : (
           <Typography>No answer available.</Typography>
         )}
       </Box>
-      <Box component="section" sx={{ minWidth: 0 }}>
-        <Typography
-          variant="subtitle1"
-          component="h3"
-          sx={{ ...resultHeadingStyle, mb: 1 }}
-        >
-          Captured role prompt
-        </Typography>
-        <Typography sx={fullText}>{result.expert.rolePrompt}</Typography>
-      </Box>
+      <AttemptThinking attempt={attempt} />
+      <Accordion disableGutters elevation={0} defaultExpanded={false}>
+        <AccordionSummary expandIcon={<ExpandMore />}>
+          <Typography variant="subtitle2" sx={resultHeadingStyle}>
+            Captured role prompt
+          </Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Typography sx={fullText}>{result.expert.rolePrompt}</Typography>
+        </AccordionDetails>
+      </Accordion>
       <Box component="section" sx={{ minWidth: 0 }}>
         <Typography
           variant="subtitle1"
@@ -204,10 +390,14 @@ export function ParticipantDetails({
         >
           Model and captured execution settings
         </Typography>
-        <ResultMetadata result={result} attempt={attempt} />
+        <ResultMetadata
+          result={result}
+          attempt={attempt}
+          includeTotals={result.attempts.length > 1}
+        />
       </Box>
       <ExecutionParametersReport parameters={attempt?.executionParameters} />
-      {evaluationRequested(run) && (
+      {(evaluationRequested(run) || attempt?.status !== "succeeded") && (
         <Box component="section" sx={{ minWidth: 0 }}>
           <Typography
             variant="subtitle1"
@@ -242,6 +432,7 @@ export function ParticipantDetails({
             <TextField
               select
               label="Manual verdict override (this answer attempt)"
+              disabled={disabled}
               sx={{ mt: 2 }}
               value={attempt.manual || "none"}
               onChange={(event) => {
@@ -280,6 +471,7 @@ export function ParticipantDetails({
           </Box>
         )}
       <AttemptHistory result={result} />
+      <AttemptEvidence attempt={attempt} />
     </Stack>
   );
 }
@@ -292,22 +484,42 @@ export function RunView({
   retryEvaluation,
   credential,
   registry,
+  resultIds,
+  onDelete,
+  historical = false,
+  pendingRetry,
+  onDetailsOpen,
 }: {
+  historical?: boolean;
+  pendingRetry?: PendingRetry;
+  onDetailsOpen?: (open: boolean) => void;
+  resultIds?: string[];
+  onDelete?: () => void;
   run: Run;
   disabled: boolean;
   refresh: () => void;
   retry: (index: number) => void;
   retryEvaluation: () => void;
-  credential?: ((provider: string) => string) & { saved?: (provider: string) => boolean };
+  credential?: ((provider: string) => string) & {
+    saved?: (provider: string) => boolean;
+  };
   registry?: ProviderRegistry;
 }) {
-  const currentPolicy = run.snapshot.validationPolicy !== 'historical-openai-v0';
-  const evaluatorRetryReason = (registry && currentPolicy ? configurationProblem(registry, run.snapshot.evaluator, 'Evaluator', true) : undefined) || (credential ? retryCredentialReason(run.snapshot.evaluator.provider, credential) : undefined);
+  const currentPolicy =
+    run.snapshot.validationPolicy !== "historical-openai-v0";
+  const evaluatorRetryReason =
+    (registry && currentPolicy
+      ? configurationProblem(
+          registry,
+          run.snapshot.evaluator,
+          "Evaluator",
+          true,
+        )
+      : undefined) ||
+    (credential
+      ? retryCredentialReason(run.snapshot.evaluator.provider, credential)
+      : undefined);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
-  const [answerResultId, setAnswerResultId] = useState<string | null>(null);
-  const answerResult = run.results.find(
-    (result) => result.id === answerResultId,
-  );
   const selectedIndex = run.results.findIndex(
     (result) => result.id === selectedResultId,
   );
@@ -342,9 +554,47 @@ export function RunView({
         <Typography variant="caption" color="text.secondary">
           {new Date(run.started).toLocaleString("en-US")}
         </Typography>
+        {onDelete && (
+          <IconButton
+            size="small"
+            aria-label="Delete run"
+            color="error"
+            disabled={run.busy || disabled}
+            onClick={onDelete}
+            sx={{ ml: "auto !important" }}
+          >
+            <DeleteOutline fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
-      {run.snapshot.batchTask && <Typography variant="caption" color="text.secondary">Task version {run.snapshot.batchTask.version}</Typography>}
-      <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontWeight: 400, mt: 0.5 }}>{run.snapshot.question}</Typography>
+      {historical && (
+        <Typography component="div" variant="caption" color="text.secondary">
+          Saved history · read-only
+        </Typography>
+      )}
+      {run.snapshot.batchTask && (
+        <Typography variant="caption" color="text.secondary">
+          Task version {run.snapshot.batchTask.version}
+        </Typography>
+      )}
+      {run.interrupted && (
+        <Alert severity="warning" sx={{ my: 1 }}>
+          Execution was interrupted. Saved results are preserved; inference has
+          not been restarted.
+        </Alert>
+      )}
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          fontWeight: 400,
+          mt: 0.5,
+        }}
+      >
+        {run.snapshot.question}
+      </Typography>
       <Box role="status" aria-live="polite" my={1}>
         <Typography variant="body2">
           {completed} of {run.results.length} finished · {succeeded} succeeded ·
@@ -361,8 +611,9 @@ export function RunView({
       </Box>
       {completed > succeeded && (
         <Alert severity="warning" sx={{ mb: 1 }}>
-          Partial failure: {completed - succeeded} participants did not produce
-          a complete answer. Successful answers are preserved.
+          {succeeded > 0 ? "Partial failure" : "Unsuccessful results"}:{" "}
+          {completed - succeeded} participants did not produce a complete
+          answer. Successful answers are preserved.
         </Alert>
       )}
       {run.evaluationStatus === "skipped" && (
@@ -393,225 +644,109 @@ export function RunView({
           )}
         </Alert>
       )}
-      <TableContainer
-        sx={{ mt: 1, overflowX: "auto" }}
-        tabIndex={0}
-        aria-label="Scrollable participant results"
-        role="region"
-      >
+      <TableContainer sx={{ mt: 1 }}>
         <Table
           size="small"
           aria-label="Participant results"
           sx={{
             tableLayout: "fixed",
-            minWidth: "70rem",
-            "& td": {
-              textAlign: "center",
+            width: "100%",
+            "& th, & td": {
+              px: { xs: 0.75, sm: 1.5 },
+              py: 0.75,
+              fontSize: { xs: 12, sm: 14 },
+              textAlign: "left",
               verticalAlign: "middle",
               overflowWrap: "anywhere",
-              px: 1.5,
-              py: 1.25,
             },
-            "& tbody td": { borderBottom: (theme) => `1px solid ${alpha(theme.palette.text.primary, 0.16)}` },
-            "& tbody tr:last-child td": { borderBottom: 0 },
-
-            "& td:nth-of-type(5), & td:nth-of-type(6), & td:nth-of-type(7)": {
-              fontVariantNumeric: "tabular-nums",
+            "& thead th": {
+              fontWeight: 700,
+              color: "primary.dark",
+              bgcolor: "action.hover",
               whiteSpace: "nowrap",
             },
-            ...centeredTable,
+            "& tbody tr:last-child td": { borderBottom: 0 },
+            "& col:nth-of-type(1)": { width: { xs: "auto", sm: "40%" } },
+            "& col:nth-of-type(2)": { width: { xs: 90, sm: "34%" } },
+            "& col:nth-of-type(3)": { width: { xs: 90, sm: "26%" } },
           }}
         >
           <colgroup>
-            <col style={{ width: "9rem" }} />
-            <col style={{ width: "8rem" }} />
-            <col style={{ width: "8rem" }} />
             <col />
-            <col style={{ width: "6.5rem" }} />
-            <col style={{ width: "6.5rem" }} />
-            <col style={{ width: "6.5rem" }} />
-            <col style={{ width: "7.5rem" }} />
-            {evaluationRequested(run) && <col style={{ width: "9rem" }} />}
+            <col />
+            <col />
           </colgroup>
-          <TableHead
-            sx={{
-              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
-              "& th": {
-                fontWeight: 700,
-                color: "primary.dark",
-                borderBottom: "2px solid",
-                borderColor: (theme) => alpha(theme.palette.primary.main, 0.35),
-                px: 1.5,
-                py: 1.25,
-                textAlign: "center",
-                verticalAlign: "middle",
-              },
-            }}
-          >
+          <TableHead>
             <TableRow>
-              {[
-                "Expert",
-                "Actual model",
-                "Technical status",
-                "Answer",
-                "Input tokens",
-                "Output tokens",
-                "Request time",
-                "Cost (USD)",
-                ...(evaluationRequested(run) ? ["Verdict"] : []),
-              ].map((label) => (
-                <TableCell key={label} align="center">
-                  {["Input tokens", "Output tokens", "Request time"].includes(
-                    label,
-                  ) ? (
-                    <>
-                      {label.split(" ")[0]}
-                      <br />
-                      {label.split(" ")[1]}
-                    </>
-                  ) : (
-                    label
-                  )}
-                </TableCell>
+              {["Expert", "Actual model", "Status"].map((label) => (
+                <TableCell key={label}>{label}</TableCell>
               ))}
             </TableRow>
           </TableHead>
           <TableBody>
-            {run.results.map((result) => {
-              const attempt = last(result.attempts);
-              const judgment = currentEvaluation?.judgments?.find(
-                (item) => item.resultId === result.id,
-              );
-              return (
-                <TableRow key={result.id}>
-                  <TableCell
-                    role="button"
+            {run.results
+              .filter((result) => !resultIds || resultIds.includes(result.id))
+              .map((result) => {
+                const attempt = last(result.attempts);
+                return (
+                  <TableRow
+                    key={result.id}
+                    hover
                     tabIndex={0}
                     aria-label={`View result for ${result.expert.name}`}
                     aria-haspopup="dialog"
-                    onClick={() => setSelectedResultId(result.id)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
+                      if (
+                        event.target === event.currentTarget &&
+                        (event.key === "Enter" || event.key === " ")
+                      ) {
                         event.preventDefault();
-                        setSelectedResultId(result.id);
+                        setSelectedResultId(result.id); onDetailsOpen?.(true);
                       }
                     }}
+                    onClick={() => {setSelectedResultId(result.id); onDetailsOpen?.(true);}}
                     sx={{
                       cursor: "pointer",
-                      "&:hover": {
-                        bgcolor: (theme) =>
-                          alpha(theme.palette.primary.main, 0.06),
-                      },
                       ...visibleFocus,
+                      outlineOffset: -2,
+                      "&:focus-within": { bgcolor: "action.hover" },
                     }}
                   >
-                    <Box sx={{ maxWidth: 180, mx: "auto" }}>
-                      <Typography
-                        component="span"
-                        sx={{
-                          display: "block",
-                          color: "primary.dark",
-                          fontWeight: 650,
-                          fontSize: "0.8125rem",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
+                    <TableCell>
+                      <Typography variant="body2" fontWeight={600}>
                         {result.expert.name}
                       </Typography>
-                      <ExpertRoleLabel roleLabel={result.expert.roleLabel} />
-                    </Box>
-                  </TableCell>
-                  <TableCell>
-                    {attempt?.actualModel || result.expert.model}
-                  </TableCell>
-                  <TableCell>
-                    <ResultBadge
-                      value={attempt?.status || "pending"}
-                      explanation={technicalExplanation(attempt)}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <AnswerPreview
-                      text={attempt?.text || ""}
-                      expertName={result.expert.name}
-                      onMore={() => setAnswerResultId(result.id)}
-                    />
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    sx={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {formatTokens(attempt?.usage?.input)}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    sx={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {formatTokens(attempt?.usage?.output)}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    sx={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {attempt?.status === "running"
-                      ? "Running"
-                      : attempt
-                        ? seconds(attempt.ms)
-                        : "—"}
-                  </TableCell>
-                  <TableCell sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                    {(() => { const cost = requestCost(attempt, result.expert.provider); return cost ? `${cost.estimated ? "~" : ""}${formatCost(cost.usd)}` : "Not available"; })()}
-                  </TableCell>
-                  {evaluationRequested(run) && (
-                    <TableCell>
-                      <ResultBadge
-                        automated
-                        explanation={verdictExplanation(
-                          run.evaluationStatus,
-                          judgment,
-                        )}
-                        value={
-                          judgment?.verdict ??
-                          (run.evaluationStatus === "stale"
-                            ? "stale"
-                            : ["pending", "running"].includes(
-                                  run.evaluationStatus,
-                                )
-                              ? run.evaluationStatus
-                              : "Not available")
-                        }
-                      />
-                      {attempt?.manual && (
-                        <Box sx={{ mt: 0.5 }}>
-                          <ResultBadge
-                            manual
-                            value={attempt.manual}
-                            explanation="This verdict was set manually for this answer attempt. It is separate from the AI evaluation and its explanation."
-                          />
-                        </Box>
-                      )}
                     </TableCell>
-                  )}
-                </TableRow>
-              );
-            })}
+                    <TableCell>
+                      {attempt?.actualModel || "Not available"}
+                    </TableCell>
+                    <TableCell>
+                      {activeAttempt(result, pendingRetry) ? <ResultProgress result={result} pending={pendingRetry} /> : <ResultBadge
+                        value={technicalStatus(attempt)}
+                        explanation={technicalExplanation(attempt)}
+                      />}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
           </TableBody>
         </Table>
       </TableContainer>
       <Typography variant="body2" sx={{ mt: 1.5, overflowWrap: "anywhere" }}>
-        Total experiment cost: {costTotal.known ? `${costTotal.estimated ? "~" : ""}${formatCost(costTotal.amount)}` : "Not available"}
-        {costTotal.missing.length > 0 && ` (partial; unavailable: ${costTotal.missing.join(", ")})`}
-        {costTotal.estimated && " · Includes catalog estimates; historical rates or cache pricing may differ"}
+        Total experiment cost:{" "}
+        {costTotal.known
+          ? `${costTotal.estimated ? "~" : ""}${formatCost(costTotal.amount)}`
+          : costTotal.notApplicable && !costTotal.missing.length
+            ? "N/A"
+            : "Not available"}
+        {costTotal.missing.length > 0 &&
+          ` (partial; unavailable: ${costTotal.missing.join(", ")})`}
+        {costTotal.estimated &&
+          " · Includes catalog estimates; historical rates or cache pricing may differ"}
       </Typography>
-      <AnswerDialog
-        key={answerResultId ?? "closed"}
-        open={!!answerResult}
-        text={last(answerResult?.attempts ?? [])?.text ?? ""}
-        onClose={() => setAnswerResultId(null)}
-      />
       <Dialog
         open={!!selected}
-        onClose={() => setSelectedResultId(null)}
+        onClose={() => {setSelectedResultId(null); onDetailsOpen?.(false);}}
         aria-labelledby={dialogTitleId}
         fullWidth
         maxWidth="md"
@@ -640,7 +775,7 @@ export function RunView({
           <IconButton
             autoFocus
             aria-label="Close participant details"
-            onClick={() => setSelectedResultId(null)}
+            onClick={() => {setSelectedResultId(null); onDetailsOpen?.(false);}}
           >
             <Close />
           </IconButton>
@@ -649,6 +784,7 @@ export function RunView({
           {selected && (
             <ParticipantDetails
               key={selected.id}
+              pendingRetry={pendingRetry}
               run={run}
               result={selected}
               judgment={currentEvaluation?.judgments?.find(
@@ -656,7 +792,17 @@ export function RunView({
               )}
               disabled={disabled}
               retryReason={
-                (registry && currentPolicy ? configurationProblem(registry, selected.expert, 'Expert', false) : undefined) || (credential ? retryCredentialReason(selected.expert.provider, credential) : undefined)
+                (registry && currentPolicy
+                  ? configurationProblem(
+                      registry,
+                      selected.expert,
+                      "Expert",
+                      false,
+                    )
+                  : undefined) ||
+                (credential
+                  ? retryCredentialReason(selected.expert.provider, credential)
+                  : undefined)
               }
               refresh={refresh}
               retry={() => retry(selectedIndex)}
@@ -664,7 +810,7 @@ export function RunView({
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setSelectedResultId(null)}>Close</Button>
+          <Button onClick={() => {setSelectedResultId(null); onDetailsOpen?.(false);}}>Close</Button>
         </DialogActions>
       </Dialog>
     </Paper>

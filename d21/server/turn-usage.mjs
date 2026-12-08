@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { contextualRules, memoryRules, redactValue, REDACTION } from "./invariant-validator.mjs";
 import { isActiveProvider } from "../src/active-providers.ts";
+import { providerTimingFields } from "../src/ollama-protocol.ts";
 
 const numeric = ["startedAt", "endedAt", "toolExecutionOffset", "sentInputTokens", "beforeInputTokens", "afterInputTokens", "estimatedInputTokens", "actualInputTokens", "actualOutputTokens", "actualTotalTokens", "cachedInputTokens", "cacheWriteTokens", "longCacheWriteTokens", "providerRequestCost", "estimatedInputCost", "estimatedRequestCost"];
 const rates = ["inputPerMillion", "outputPerMillion", "cachedInputPerMillion", "cacheWritePerMillion", "longCacheWritePerMillion"];
@@ -18,6 +19,8 @@ export function usageEvent(meter, sessionId, runId, rules = []) {
   // publishing arbitrary strings or colliding redacted identifiers.
   if (!/^[a-f0-9-]{36}$/i.test(payload.id)) payload.id = id;
   for (const key of numeric) if (finite(meter[key])) payload[key] = meter[key];
+  const timing = Object.fromEntries(providerTimingFields.filter(key => finite(meter.timing?.[key])).map(key => [key, meter.timing[key]]));
+  if (Object.keys(timing).length) payload.timing = timing;
   for (const key of ["compacted", "providerCostEstimated"]) if (typeof meter[key] === "boolean") payload[key] = meter[key];
   if (["answer", "summary", "extraction"].includes(meter.requestKind)) payload.requestKind = meter.requestKind;
   if (["o200k_base", "cl100k_base"].includes(meter.encoding)) payload.encoding = meter.encoding;

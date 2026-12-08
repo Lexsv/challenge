@@ -1,3 +1,4 @@
+import { executionCapture } from "./execution-evidence.ts";
 import { billingUsage, providerCost } from './token-billing.ts';
 import { requestClock, withServerTime } from "./server-time-context.ts";
 import { httpFailure, sanitizeFailureText, type NormalizedFailure } from "./normalized-failure.ts";
@@ -6,6 +7,8 @@ import { captureExecutionParameters } from "./execution-parameters.ts";
 import { consoleTransportUrl } from "./opencode-console-transport.ts";
 import { consoleVerificationPlan } from "./opencode-console-verification.ts";
 import type { Adapter, Request } from "./provider-contract";
+
+const requestTimeoutMs = 120000;
 
 export type OpenCodeMode = "console";
 export const INFERENCE_ENDPOINTS = {
@@ -18,7 +21,7 @@ export function openCodeAdapter(
   fetcher: typeof fetch = fetch,
   endpoint: () => string = () => INFERENCE_ENDPOINTS[mode],
 ): Adapter {
-  return async (key: string, request: Request) => {
+  const execute = async (key: string, request: Request, capture: ReturnType<typeof executionCapture>): ReturnType<Adapter> => {
     if (mode !== "console") throw new Error("Unsupported provider mode.");
     const started = performance.now();
     if (!key.trim() || !request.settings.model.trim())
@@ -33,7 +36,7 @@ export function openCodeAdapter(
     const timer = setTimeout(() => {
       timeout = true;
       abort.abort();
-    }, 120000);
+    }, requestTimeoutMs);
     try {
       const plan = mode === "console" ? consoleVerificationPlan(request.settings.model, endpoint()) : undefined;
       if (mode === "console" && !plan) return { status: "failed", text: "", error: "OpenCode Console protocol is unavailable for this model or endpoint.", failure: { category: "unsupported_protocol", summary: "The model protocol is unavailable for this endpoint." } satisfies NormalizedFailure, ms: performance.now() - started };
@@ -85,6 +88,9 @@ export function openCodeAdapter(
         configuration,
         key,
       );
+      const dispatched = withServerTime(body, await requestClock(abort.signal));
+      const requestBody = JSON.stringify(dispatched);
+      capture.request({provider:"opencode-console",model:request.settings.model,method:"POST",endpoint:plan?.endpoint ?? endpoint(),body:JSON.parse(requestBody)});
       const response = await fetcher(plan ? consoleTransportUrl(plan.endpoint) : endpoint(), {
         method: "POST",
         redirect: "error",
@@ -94,13 +100,15 @@ export function openCodeAdapter(
           "Content-Type": "application/json",
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify(withServerTime(body, await requestClock(abort.signal))),
+        body: requestBody,
       });
+      capture.response({status:response.status,representation:"body-not-captured"});
       if (!response.ok) {
         let detail = "";
         let failureCost: ReturnType<typeof providerCost>;
         try {
           const payload: unknown = await response.json();
+          capture.response({status:response.status,representation:"json",body:payload});
           if (payload && typeof payload === "object") {
             const billing = (payload as { usage?: { cost?: unknown; opencode?: { estimated?: unknown } } }).usage;
             if (endpoint() === INFERENCE_ENDPOINTS[mode]) failureCost = providerCost("opencode-" + mode, billing);
@@ -131,7 +139,7 @@ export function openCodeAdapter(
         };
       }
       let data: any;
-      try { data = await response.json(); }
+      try { data = await response.json(); capture.response({status:response.status,representation:"json",body:data}); }
       catch { return { status: "failed", text: "", error: "The provider returned an invalid response.", failure: { category: "malformed_response", summary: "The provider returned an invalid response.", httpStatus: response.status }, ms: performance.now() - started, executionParameters }; }
       if (!data || typeof data !== "object" || Array.isArray(data)) return { status: "failed", text: "", error: "The provider returned an invalid response.", failure: { category: "malformed_response", summary: "The provider returned an invalid response.", httpStatus: response.status }, ms: performance.now() - started, executionParameters };
       const choice = data.choices?.[0];
@@ -182,12 +190,17 @@ export function openCodeAdapter(
           ? "OpenCode request timed out; the remote request may still be billable."
           : "OpenCode request could not complete. Check the network and settings.",
         failure: timeout
-          ? { category: "timeout", summary: "The request timed out." }
+          ? { category: "timeout", summary: "The request timed out.", timeoutMs: requestTimeoutMs }
           : { category: "transport", summary: "The request could not complete. A network, browser CORS, or local proxy issue may be responsible." },
         ms: performance.now() - started,
       };
     } finally {
       clearTimeout(timer);
     }
+  };
+  return async (key, request) => {
+    const capture = executionCapture(key);
+    const result = await execute(key, request, capture);
+    return {...result, evidence:capture.evidence};
   };
 }

@@ -137,7 +137,7 @@ it('keeps the row until save succeeds, reports deletion failure, and prevents du
 });
 
 it('offers only supported Week 2 providers and blocks a legacy Go send without clearing its draft/history', async () => {
-  expect(week2ProviderOptions.map((option) => option.id)).toEqual(['openai', 'opencode-console']);
+  expect(week2ProviderOptions.map((option) => option.id)).toEqual(['openai', 'opencode-console', 'ollama']);
   expect(isWeek2Provider('opencode-go')).toBe(false);
   let draft = 'Legacy question';
   const history = { messages: ['Prior user message', 'Prior response'], toolResult: 115 };

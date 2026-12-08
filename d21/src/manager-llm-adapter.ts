@@ -1,3 +1,5 @@
+import { isActiveProvider } from "./active-providers.ts";
+import { ollamaResponseFailure } from "./ollama-protocol.ts";
 import { requestClock, withServerTime } from "./server-time-context.ts";
 import { providerError, type ProviderErrorMetadata } from "../server/provider-error.mjs";
 import { openAIContextLimits } from "./openai-model-catalog.ts";
@@ -13,7 +15,7 @@ import type {
 } from "./manager-agent";
 import type { ToolCatalogItem } from "./tool-runtime";
 
-export type ProviderId = "openai" | "opencode-console";
+export type ProviderId = "openai" | "opencode-console" | "ollama";
 
 type FunctionToolSchema = {
   type: "function";
@@ -288,7 +290,7 @@ export function parseOpenAIChatCompletions(
 }
 
 export type ManagerRequestConfig = {
-  providerId: ProviderId;
+  providerId: string;
   model: string;
   registry: ProviderRegistry;
   maxOutputTokens?: number;
@@ -306,7 +308,8 @@ export function managerContextBudget(input: ManagerRequestConfig) {
   return { replyTokens, uncertaintyTokens, inputBudget, contextWindow: limits?.contextWindow, requestTokenLimit: input.requestTokenLimit ?? 0 };
 }
 
-export function buildManagerRequestBody(input: { providerId: ProviderId; model: string; messages: readonly ManagerLlmMessage[]; tools: readonly ToolCatalogItem[]; outputTokens: number }) {
+export function buildManagerRequestBody(input: { providerId: string; model: string; messages: readonly ManagerLlmMessage[]; tools: readonly ToolCatalogItem[]; outputTokens: number }) {
+  if (!isActiveProvider(input.providerId)) throw new Error("Unsupported provider. Explicitly select an available provider.");
   const map = buildProviderToolNameMap(input.tools);
   const hasFunctions = input.tools.some(tool => tool.executable && tool.kind === 'user-defined' && tool.executionType === 'function');
   const external=input.tools.some(tool=>tool.kind==="mcp") ||
@@ -316,6 +319,14 @@ export function buildManagerRequestBody(input: { providerId: ProviderId; model: 
     {role:'system', content:'When an available function matches the user’s requested operation and all required arguments are known, call that function to compute the result, even for simple calculations. Choose based on its description and input schema. Do not invent missing arguments or call unrelated functions.'},
     ...guarded,
   ] : guarded;
+  if (input.providerId === 'ollama') return {
+    model: input.model, stream: false, options: {num_predict:input.outputTokens},
+    messages: toOpenAIChatMessages(messages,map).map(({tool_call_id, name, tool_calls, ...message})=>({
+      ...message, ...(name ? {tool_name:name} : {}),
+      ...(Array.isArray(tool_calls)?{tool_calls:tool_calls.map(call=>({function:{...call.function,arguments:tryParseArguments(call.function.arguments)}}))}:{}),
+    })),
+    ...(input.tools.length?{tools:toolSchemas(input.tools,map).map(({type,...definition})=>({type,function:definition}))}:{}),
+  };
   return input.providerId === 'openai' ? {
     model: input.model, store: false, input: toOpenAIResponsesInput(messages, map),
     tools: toolSchemas(input.tools, map, true), tool_choice: input.tools.length ? 'auto' : 'none',
@@ -345,6 +356,8 @@ export function createManagerLlmAdapter(input: {
   maxOutputTokens?: number;
   requestTokenLimit?: number;
 }): ManagerLlmAdapter {
+  // A turn owns its selection even if the caller changes settings while awaiting a stage.
+  input = { ...input };
   const fetcher = input.fetcher ?? fetch;
   const endpoint = input.registry.endpointFor(input.providerId);
   if (!endpoint) {
@@ -356,6 +369,10 @@ export function createManagerLlmAdapter(input: {
       if (guard && !input.transportSupportsDispatchGuard) throw new Error('Guarded dispatch is unavailable.');
       const result=await input.transport(input.providerId,body as Record<string,unknown>,guard);
       return new Response(JSON.stringify(result.body),{status:result.status,headers:{'Content-Type':'application/json'}});
+    }
+    if (input.providerId === 'ollama') {
+      const dispatch=()=>fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Day18-UI':'ollama'},body:JSON.stringify(meteredBody)});
+      return guard?guard(dispatch):dispatch();
     }
     if (input.useSavedKey) {
       if (guard) throw new Error('Guarded saved-key dispatch is unavailable.');
@@ -379,7 +396,8 @@ export function createManagerLlmAdapter(input: {
     return { tokens: estimate.estimatedInputTokens, modelInputBudget: estimate.inputBudget, limit: estimate.inputBudget, target: estimate.requestTokenLimit };
   };
   const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false, guard?: <T>(dispatch:()=>T)=>T) => {
-    if (!input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
+    if (input.providerId !== 'ollama' && !input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
+    if(input.providerId==='ollama' && tools.length && !input.registry.get('ollama')?.ollamaModel?.(input.model)?.tools) throw Error('The selected Ollama model does not support tools.');
     const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.(onMeter) : {})};
     const meteredBody = withServerTime(body, await requestClock());
     const estimate = await estimateContextInput(input.model, meteredBody);
@@ -395,7 +413,7 @@ export function createManagerLlmAdapter(input: {
     };
     let data: unknown;
     try {
-      const response = await providerFetch(body, meteredBody, input.providerId === 'openai' ? endpoint : consoleTransportUrl(endpoint),guard);
+      const response = await providerFetch(body, meteredBody, input.providerId === 'opencode-console' ? consoleTransportUrl(endpoint) : endpoint,guard);
       if (!response.ok) {
         data = await response.json().catch(() => null);
         throw new ManagerProviderError(providerError(response.status, data));
@@ -406,6 +424,11 @@ export function createManagerLlmAdapter(input: {
       // Transport errors must not leak headers, credentials or raw upstream text.
       if (error instanceof ManagerProviderError) throw error;
       throw new Error('Manager provider request could not complete. Please retry.');
+    }
+    const nativeFailure = input.providerId === 'ollama' ? ollamaResponseFailure(data) : undefined;
+    if (nativeFailure) {
+      await record(data, nativeFailure === 'incomplete' ? 'incomplete' : 'failed');
+      throw Error(nativeFailure === 'incomplete' ? 'The selected Ollama model returned an incomplete response. Increase its output allowance explicitly.' : 'Malformed provider response.');
     }
     if (proposal && data && typeof data==="object") {
       const response=data as {output?:{content?:{type?:string}[]}[];choices?:{message?:{refusal?:string}}[]};
@@ -433,7 +456,8 @@ export function createManagerLlmAdapter(input: {
     if(scopedNames) map.scoped=true;
     let parsed: ManagerLlmResponse;
     try {
-      parsed = input.providerId === 'openai' ? parseOpenAIResponses(data, map) : parseOpenAIChatCompletions(data, map);
+      const native=data as {message?:{content?:string;tool_calls?:{function:unknown}[]}};
+      parsed = input.providerId === 'openai' ? parseOpenAIResponses(data, map) : parseOpenAIChatCompletions(input.providerId==='ollama'?{choices:[{message:{...native.message,tool_calls:native.message?.tool_calls?.map(call=>({...call,id:'ollama-'+crypto.randomUUID()}))}}]}:data, map);
       if (!parsed.text && !parsed.toolCalls?.length) throw Error('Malformed provider response.');
     } catch {
       await record(data, 'failed');

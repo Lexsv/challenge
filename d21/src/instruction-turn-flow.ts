@@ -21,7 +21,7 @@ export function instructionOutcomeNotice(outcome:InstructionTurnOutcome):string|
     case 'clarification_required':return 'This instruction may conflict with an existing profile instruction. Please clarify or edit your profile; no change was saved.';
     case 'unknown_commit':return 'The profile instruction save could not be confirmed. Check the profile before making changes.';
     case 'invalid_token':return 'Profile instruction processing expired or was already used. Check the profile before making changes.';
-    case 'detector_failure':return 'Profile instruction detection was unavailable; no instruction update was saved.';
+    case 'detector_failure':return 'Profile instruction detection was unavailable; no instruction update was saved. Check the selected provider/model and its structured-output support. No alternative model was used.';
     case 'persistence_failure':return 'Profile instructions could not be saved.';
     default:return 'Profile instruction processing could not be completed for this turn.';
   }

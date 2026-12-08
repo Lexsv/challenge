@@ -1,3 +1,4 @@
+import { providerSupportsPricing } from "./active-providers";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { providerInfo } from "./provider-registry";
 import { historicalContext } from "./context-compaction";
@@ -108,7 +109,8 @@ function StatSection({ title, summary, rows, children }: {
 
 export function SessionUsageCards({stats}: {stats:SessionStats}) {
   const card = (title:string, row:SessionStats["summary"] | SessionStats["models"][number], summary=false) => {
-    const cost = row.pricedRequests
+    const pricingApplicable = "provider" in row ? providerSupportsPricing(row.provider) : !stats.models.length || stats.models.some(model => providerSupportsPricing(model.provider));
+    const cost = !pricingApplicable ? "N/A" : row.pricedRequests
       ? (row.receiptCount < row.pricedRequests ? "≈ " : "") + formatSessionCost(row.usd) + " USD"
       : row.requests ? "Unavailable" : formatSessionCost(0) + " USD";
     const field = (label:string, value:string | number) => <Box sx={{display:"flex", justifyContent:"space-between", gap:1}}>

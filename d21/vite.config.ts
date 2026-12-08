@@ -26,6 +26,8 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path === "/__d5_opencode_console/models" ? "/inference/v1/models" : path.replace(/^\/__d5_opencode_console\//, "/inference/openai/v1/"),
       },
+      "/api/providers": { target: localServer.apiOrigin },
+      "/api/experiments": { target: localServer.apiOrigin },
       "/api/credentials": { target: localServer.apiOrigin },
       [ragRoute]: { target: localServer.apiOrigin },
       "/api/knowledge/query-history": { target: localServer.apiOrigin },

@@ -207,7 +207,8 @@ describe("forgotten credentials and queued operations", () => {
     const adapter = vi.fn<Adapter>(() => response.promise);
     const engine = new Engine(() => {}, adapter);
     const p = engine.execute(run, c.getKey);
-    expect(adapter).toHaveBeenCalledTimes(3);
+    // Execution now awaits durable checkpoints before dispatching participants.
+    await vi.waitFor(() => expect(adapter).toHaveBeenCalledTimes(3));
     c.forget();
     response.resolve(success);
     await p;

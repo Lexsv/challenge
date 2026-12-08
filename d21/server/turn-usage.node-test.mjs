@@ -103,3 +103,14 @@ for (const pricing of ['actual','estimated','unknown','zero']) test(`R3: retry p
  const frozen=structuredClone(snapshot);rag.recordMeter({...initial,status:'failed',actualInputTokens:1});
  assert.deepEqual(snapshot,frozen);
 });
+
+test('native failed-turn timing projection retains only finite nonnegative allowlisted numbers',()=>{
+ const m={...meter(),provider:'ollama',model:'fixture',timing:{totalMs:4000,loadMs:0,promptMs:1000,generationMs:2000,tokensPerSecond:5,promptTokensPerSecond:40}};
+ assert.deepEqual(usageEvent(m,'session','run').payload.timing,m.timing);
+ for(const invalid of [NaN,Infinity,-1,'20',null,{},[]]) {
+  const event=usageEvent({...m,timing:{...m.timing,generationMs:invalid,raw:'30 days',nested:{secret:'30 days'}}},'session','run');
+  assert.deepEqual(event.payload.timing,{totalMs:4000,loadMs:0,promptMs:1000,tokensPerSecond:5,promptTokensPerSecond:40});
+  assert(!JSON.stringify(event.payload.timing).includes('30 days'));
+ }
+ assert.equal(usageEvent({...m,timing:undefined},'session','run').payload.timing,undefined);
+});

@@ -1,3 +1,7 @@
+import { createOllamaProvider } from './ollama-provider.mjs';
+import { createExperimentRepository } from './experiment-repository.mjs';
+import { createExperimentRoutes } from './experiment-routes.mjs';
+import { providerTimingFields } from '../src/ollama-protocol.ts';
 import { isActiveProvider } from "../src/active-providers.ts";
 import { ConversationalRag } from "./conversational-rag.mjs";
 import { createQueryHistory, queryHistoryRoutes } from './knowledge-query-history.mjs';
@@ -105,7 +109,7 @@ function validateContext(p) {
 }
 
 function validateMeter(p, sessionId) {
-  const fields = ['id', 'sessionId', 'runId', 'toolExecutionOffset', 'provider', 'model', 'actualModel', 'requestKind', 'sentInputTokens', 'beforeInputTokens', 'afterInputTokens', 'compacted', 'library', 'startedAt', 'endedAt', 'status', 'encoding', 'estimatedInputTokens', 'actualInputTokens', 'actualOutputTokens', 'actualTotalTokens', 'cachedInputTokens', 'cacheWriteTokens', 'longCacheWriteTokens', 'providerRequestCost', 'providerCostEstimated', 'pricing', 'actualPricing', 'estimatedInputCost', 'estimatedRequestCost'];
+  const fields = ['id', 'sessionId', 'runId', 'toolExecutionOffset', 'provider', 'model', 'actualModel', 'requestKind', 'sentInputTokens', 'beforeInputTokens', 'afterInputTokens', 'compacted', 'library', 'startedAt', 'endedAt', 'status', 'encoding', 'estimatedInputTokens', 'actualInputTokens', 'actualOutputTokens', 'actualTotalTokens', 'cachedInputTokens', 'cacheWriteTokens', 'longCacheWriteTokens', 'timing', 'providerRequestCost', 'providerCostEstimated', 'pricing', 'actualPricing', 'estimatedInputCost', 'estimatedRequestCost'];
   if (Object.keys(p).some((key) => !fields.includes(key)) || p.sessionId !== sessionId || p.library !== 'js-tiktoken' || !isActiveProvider(p.provider) || typeof p.model !== 'string' || p.model.length > 200 || !['running', 'completed', 'failed', 'incomplete'].includes(p.status)) return null;
   if (typeof p.runId !== 'string' || !Number.isFinite(p.startedAt) || (p.endedAt !== undefined && !Number.isFinite(p.endedAt))) return null;
   if (p.requestKind !== undefined && !['answer', 'summary', 'extraction'].includes(p.requestKind)) return null;
@@ -113,6 +117,7 @@ function validateMeter(p, sessionId) {
   if (p.actualModel !== undefined && (typeof p.actualModel !== 'string' || p.actualModel.length > 200)) return null;
   if (p.encoding !== undefined && !['o200k_base', 'cl100k_base'].includes(p.encoding)) return null;
   for (const key of ['sentInputTokens', 'beforeInputTokens', 'afterInputTokens', 'toolExecutionOffset', 'estimatedInputTokens', 'actualInputTokens', 'actualOutputTokens', 'actualTotalTokens', 'cachedInputTokens', 'cacheWriteTokens', 'longCacheWriteTokens']) if (p[key] !== undefined && (!Number.isSafeInteger(p[key]) || p[key] < 0)) return null;
+  if(p.timing !== undefined && (!p.timing || typeof p.timing !== 'object' || Array.isArray(p.timing) || Object.entries(p.timing).some(([k,v])=>!providerTimingFields.includes(k)||!Number.isFinite(v)||v<0)))return null;
   if (p.providerCostEstimated !== undefined && typeof p.providerCostEstimated !== 'boolean') return null;
   for (const key of ['providerRequestCost', 'estimatedInputCost', 'estimatedRequestCost']) if (p[key] !== undefined && (!Number.isFinite(p[key]) || p[key] < 0)) return null;
   for (const name of ['pricing', 'actualPricing']) if (p[name] !== undefined) {
@@ -130,9 +135,11 @@ export function createSessionServer(databasePath, options = {}) {
   databasePath = runtime.databasePath;
   options = {...options, mcpOptions:{tlsDirectory:process.env.DAY18_MCP_TLS_DIR || runtime.tlsDir,...options.mcpOptions}};
   if(options.mockModel && process.env.NODE_ENV==='production')throw new Error('The test model is unavailable in production.');
+  const ollama=createOllamaProvider({fetcher:options.ollamaFetch??options.fetcher,baseUrl:options.ollamaBaseUrl});
   const credentialRoutes = createCredentialRoutes(options.credentialStore, options.fetcher);
   mkdirSync(dirname(databasePath), { recursive: true });
   const db = new DatabaseSync(databasePath);
+  const experimentRoutes = createExperimentRoutes(createExperimentRepository(db));
   const profiles = createContextProfileRepository(db);
   const profileRoutes = createContextProfileRoutes(profiles);
   db.exec(`PRAGMA journal_mode = WAL;
@@ -223,13 +230,25 @@ export function createSessionServer(databasePath, options = {}) {
   };
   const unavailableDetector={detect:async()=>({ok:false,error:{code:'EXECUTION_FAILED'}})};
   const processInstructionTurn=async input=>{
-    let detector=unavailableDetector;
-    if(options.instructionDetector && (options.instructionDetectorEnabled?.() ?? true)) {
+    // The feature switch does not authorize a different provider/model. Resolve
+    // the completed turn's answer selection only after coordinator validation.
+    const detector={detect:async value=>{
+      if(!options.instructionDetector || !(options.instructionDetectorEnabled?.() ?? true))return unavailableDetector.detect();
       try {
-        detector=createServerInstructionDetector(options.instructionDetector,createProviderRegistry(),
-          meter=>(options.instructionDetectorMeter ?? recordDetectorMeter)({sessionId:input.sessionId,runId:input.runId,meter}),options.instructionDetectorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher));
-      } catch { /* No unvalidated configuration reaches the provider. */ }
-    }
+        const selections=db.prepare(`SELECT DISTINCT json_extract(payload,'$.provider') AS providerId,
+          json_extract(payload,'$.model') AS model FROM week3_history_events
+          WHERE sessionId=? AND type='metering' AND json_extract(payload,'$.runId')=?
+          AND (json_extract(payload,'$.requestKind') IS NULL OR json_extract(payload,'$.requestKind')='answer')`).all(input.sessionId,input.runId);
+        // Missing or conflicting historical selection cannot authorize an auxiliary call.
+        if(selections.length!==1)return unavailableDetector.detect();
+        const {providerId,model}=selections[0];
+        if(!isActiveProvider(providerId))return unavailableDetector.detect();
+        if(providerId!=='openai')await policyProvider.discover(providerId);
+        return await createServerInstructionDetector({providerId,model},policyProvider.registry,
+          meter=>(options.instructionDetectorMeter ?? recordDetectorMeter)({sessionId:input.sessionId,runId:input.runId,meter}),
+          options.instructionDetectorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama)).detect(value);
+      } catch { return unavailableDetector.detect(); }
+    }};
     return createInstructionCoordinator({db,profiles,resolve:resolveSessionPersonalization,contexts:turnContexts,proposals:instructionProposals,detector}).process(input);
   };
   const decideInstructionProposal=input=>createInstructionCoordinator({db,profiles,resolve:resolveSessionPersonalization,contexts:turnContexts,proposals:instructionProposals,detector:unavailableDetector}).decide(input);
@@ -242,8 +261,8 @@ export function createSessionServer(databasePath, options = {}) {
   const workerRepository=createWorkerRepository(db),workerTransitions=createWorkerTransitionRepository(db, options.workerTransitionOptions);
   const evaluateWorker=async prepared=>{
     if(options.workerEvaluator)return options.workerEvaluator(prepared);
-    const providerId=process.env.DAY18_WORKER_VALIDATOR_PROVIDER ?? options.instructionDetector?.providerId;
-    const model=process.env.DAY18_WORKER_VALIDATOR_MODEL ?? options.instructionDetector?.model;
+    const providerId=process.env.DAY18_WORKER_VALIDATOR_PROVIDER;
+    const model=process.env.DAY18_WORKER_VALIDATOR_MODEL;
     if(!providerId||!model)return {ok:false,error:'configuration_error'};
     const {snapshot,state,revision,binding}=prepared;
     const steps=snapshot.document.steps;
@@ -254,7 +273,9 @@ export function createSessionServer(databasePath, options = {}) {
       const criteria=step.evaluation.kind==='correct_option'?`${step.evaluation.criteria} Correct option ID: ${step.evaluation.optionId}.`:step.evaluation.criteria;
       return {stepId:step.id,result,criteria};
     })};
-    const validator=createWorkerAiValidator({providerId,model},createProviderRegistry(),{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher),isCurrent:async()=>{
+    const validatorRegistry=createProviderRegistry(undefined,{}, {ollamaDiscover:ollama.discover,catalogFetch:options.catalogFetch});
+    if(providerId!=="openai") {try{await validatorRegistry.get(providerId)?.discover?.();}catch{return {ok:false,error:"configuration_error"};}}
+    const validator=createWorkerAiValidator({providerId,model},validatorRegistry,{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama),isCurrent:async()=>{
       const latest=workerTransitions.load(state.sessionId);
       return latest.ok && latest.data.revision===binding.sourceRevision;
     }});
@@ -294,9 +315,9 @@ export function createSessionServer(databasePath, options = {}) {
   });
   const scheduledTasks = createScheduledTasks(db, {...options.executionOptions, providerAvailable, log});
   const week4Execution = createWeek4Execution(db,{...options.executionOptions,mcpManager,scheduledTasks,schedulerLog:log});
-  const transport = createSavedProviderTransport(options.credentialStore,options.fetcher);
+  const transport = createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama);
   const journalRoute=sessionToolJournal(db);
-  const policyProvider = invariantProvider(db,week4Execution.transport(transport),options.catalogFetch);
+  const policyProvider = invariantProvider(db,week4Execution.transport(transport),options.catalogFetch,ollama.discover);
   const compatibility = options.invariantAdapter ? async () => null : policyProvider.compatibility;
   const schedulerRoute = schedulerRoutes(db, scheduledTasks, journalRoute);
   const commands = createChatCommands(db, invariantStore, options.invariantAdapter ?? policyProvider.adapter, compatibility, {
@@ -347,6 +368,8 @@ export function createSessionServer(databasePath, options = {}) {
       if (path === '/api/health' && ['GET','HEAD'].includes(req.method)) {
         reply(200,{status:'ready',mode:'application',applicationReady:true,...runtimeDiagnostics(runtime)}); return;
       }
+      if (await ollama.route(req,path,reply)) return;
+      if (await experimentRoutes(req,path,reply)) return;
       if (path === serverTimePath && req.method === 'GET') { reply(200, serverClock()); return; }
       if (await invariants.route(req,path,reply)) return;
       protect=invariants.guard(req,path);

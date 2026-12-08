@@ -1,6 +1,8 @@
+import { ollamaAdapter } from "./ollama-adapter.ts";
+import { ollamaRoute, ollamaOptions, publicOllamaModels, type OllamaModel } from "./ollama-protocol.ts";
 import { activeProviders, isActiveProvider } from "./active-providers.ts";
 import {embeddingModels,isEmbeddingModel} from "./embedding-config.ts";
-import {browserCatalogStorage, loadModelCatalog, saveModelCatalog, type CatalogStorage} from './model-catalog-storage.ts';
+import {browserCatalogStorage, loadModelCatalog, ModelCatalog, publicCatalogModels, type CatalogStatus, type CatalogStorage} from './model-catalog-storage.ts';
 import type { ModelFeatures } from "./model-capabilities";
 import type { Settings } from "./models";
 import {
@@ -44,12 +46,15 @@ export const providerInfo = activeProviders;
 
 export type ProviderAdapter = {
   label?:string;
+  ollamaModel?:(model:string)=>OllamaModel|undefined;
+  baseUrl?:()=>string|undefined;
   savedOnly?:boolean;
   id: string;
   allowUndiscoveredSelection?: boolean;
   executionAvailable?: boolean;
   catalog: () => readonly string[];
   embeddingCatalog?: () => readonly string[];
+  modelKinds?: (model:string) => readonly string[];
   discover?: (refresh?:boolean) => Promise<readonly DiscoveredModel[]>;
   capabilities: (model: string) => ProviderModelCapabilities | undefined;
   modelFeatures?: (model: string) => ModelFeatures | undefined;
@@ -64,9 +69,30 @@ export type ProviderAdapter = {
 export function validateExpertConfiguration(provider: ProviderAdapter, config: Settings): string | undefined {
   const error = validateParameters(config.parameters ?? []);
   if (error) return error;
-  return provider.validate({ ...config, parameters: undefined });
+  return provider.validate(provider.id === "ollama" ? config : { ...config, parameters: undefined });
 }
 export class ProviderRegistry {
+  private readonly catalogs = new Map<string, Pick<ModelCatalog, "models" | "status">>();
+  private readonly startup = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+  private catalogRevision = 0;
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => {this.listeners.delete(listener);}; };
+  getSnapshot = () => this.catalogRevision;
+  catalogChanged = () => {this.catalogRevision++;this.listeners.forEach(listener=>listener());};
+  attachCatalog(id:string, catalog:Pick<ModelCatalog, "models" | "status">) { this.catalogs.set(id,catalog); }
+  catalogStatus(id:string):CatalogStatus { return this.catalogs.get(id)?.status??{state:'empty',endpoint:this.endpointFor(id)??''}; }
+  catalogSource(id:string, model:string) {
+    const catalog=this.catalogs.get(id);
+    return catalog?.models?.some(m=>m.id===model) ? catalog.status.state==='available'?'discovered':'cached' : 'bundled';
+  }
+  async startDiscovery(configured:readonly string[]) {
+    await Promise.all(configured.map(async id=>{
+      const provider=this.get(id);
+      if(this.startup.has(id)||!provider?.discover)return;
+      this.startup.add(id);
+      try {await provider.discover(false);} catch {/* Status exposes failure; retry is manual. */}
+    }));
+  }
   private readonly providers = new Map<string, ProviderAdapter>();
   private readonly endpoints: Record<BuiltinEndpointId, string> = { ...DEFAULT_ENDPOINTS };
   constructor(providers: readonly ProviderAdapter[] = []) {
@@ -105,6 +131,8 @@ export class ProviderRegistry {
     }
   }
   modelKinds(providerId:string,id:string):readonly string[]{
+    const declared=this.get(providerId)?.modelKinds?.(id);
+    if(declared)return declared;
     if(providerId==="openai"&&isEmbeddingModel(id))return ["embedding"];
     return this.capabilitiesFor(providerId,id)?["conversational"]:[];
   }
@@ -131,27 +159,28 @@ export class ProviderRegistry {
 export function createProviderRegistry(
   openAI: Adapter = respond,
   overrides: Record<string, Adapter> = {},
-  options: {catalogFetch?:typeof fetch; catalogStorage?: () => CatalogStorage | undefined} = {},
+  options: {ollamaDiscover?:()=>Promise<OllamaModel[]>; catalogFetch?:typeof fetch; catalogStorage?: () => CatalogStorage | undefined} = {},
 ) {
   const registry = new ProviderRegistry();
-  let accountModels: string[] | undefined;
-  let catalogRevision = 0;
-  registry.register({
-    id: "openai", label:providerInfo.openai.label,
-    catalog: () => accountModels ?? openAICatalog,
-    embeddingCatalog:()=>accountModels?.filter(isEmbeddingModel)??Object.keys(embeddingModels),
-    onEndpointChanged: () => { accountModels = undefined; catalogRevision++; },
-    discover: async (refresh = true) => {
+  const storage = () => (options.catalogStorage ?? browserCatalogStorage)();
+  const fetchCatalog = (...args: Parameters<typeof fetch>) => (options.catalogFetch ?? fetch)(...args);
+  const accountCatalog = new ModelCatalog({provider:'openai',endpoint:registry.endpointFor('openai')!,storage,
+    normalize:publicCatalogModels,changed:registry.catalogChanged,
+    discover:async(refresh)=>{
       if (registry.endpointFor("openai") !== DEFAULT_ENDPOINTS.openai) throw Error("Saved-key discovery requires the official OpenAI endpoint.");
-      const revision = ++catalogRevision;
-      const response = await (options.catalogFetch ?? fetch)("/api/credentials/openai/models" + (refresh ? "?refresh=1" : ""), {credentials:"same-origin",redirect:"error"});
+      const response = await fetchCatalog("/api/credentials/openai/models" + (refresh ? "?refresh=1" : ""), {credentials:"same-origin",redirect:"error"});
       if (!response.ok) throw Error("Model discovery failed (HTTP " + response.status + ").");
       const data = await response.json();
-      if (!Array.isArray(data?.ids) || !data.ids.every((id:unknown)=>typeof id === "string")) throw Error("Invalid model catalog.");
-      if (revision !== catalogRevision) throw Error("Catalog changed during discovery.");
-      accountModels = [...new Set<string>(data.ids)];
-      return accountModels.map(id=>({id,name:id}));
-    },
+      if (!Array.isArray(data?.ids) || !data.ids.every((id:unknown)=>typeof id === "string" && id)) throw Error("Invalid model catalog.");
+      return [...new Set<string>(data.ids)].map(id=>({id,name:id}));
+    }});
+  registry.attachCatalog('openai',accountCatalog);
+  registry.register({
+    id: "openai", label:providerInfo.openai.label,
+    catalog: () => accountCatalog.models?.map(m=>m.id) ?? openAICatalog,
+    embeddingCatalog:()=>accountCatalog.models?.map(m=>m.id).filter(isEmbeddingModel)??Object.keys(embeddingModels),
+    onEndpointChanged: () => accountCatalog.setEndpoint(registry.endpointFor('openai')!),
+    discover: accountCatalog.discover,
     capabilities: (model) => {
       const c = capabilities(model);
       return c
@@ -174,32 +203,21 @@ export function createProviderRegistry(
   {
     const mode = "console";
     const id = "opencode-console";
-    const storage = () => (options.catalogStorage ?? browserCatalogStorage)();
-    const restoreCatalog = () => {
-      try {return loadModelCatalog(registry.endpointFor(id)!, storage());} catch {return [];}
-    };
-    const discovered = new Map<string, DiscoveredModel>(restoreCatalog().map(model=>[model.id,model]));
-    let endpointVersion = 0;
+    const consoleCatalog = new ModelCatalog({provider:id,endpoint:registry.endpointFor(id)!,storage,
+      normalize:publicCatalogModels,changed:registry.catalogChanged,
+      legacy:endpoint=>loadModelCatalog(endpoint,storage()),
+      discover:(_refresh,endpoint)=>discoverModels(mode,fetchCatalog,discoveryEndpoint(id,endpoint))});
+    registry.attachCatalog(id,consoleCatalog);
+    const discovered=(model:string)=>consoleCatalog.models?.find(m=>m.id===model);
     registry.register({
       id, label:providerInfo[id].label,
       allowUndiscoveredSelection: true,
-      limits: (model) => discovered.get(model),
-      modelFeatures: (model) => discovered.get(model)?.features,
-      catalog: () => Array.from(new Set([...catalog.map((model) => model.id), ...discovered.keys()])).filter((model) => consoleModelSelectable(model, discovered.get(model))),
-      discover: async () => {
-        const version = endpointVersion;
-        const models = await discoverModels(mode, options.catalogFetch ?? fetch, discoveryEndpoint(id, registry.endpointFor(id)!));
-        if (version !== endpointVersion) throw new Error("Endpoint changed during model discovery.");
-        {
-          try {saveModelCatalog(registry.endpointFor(id)!, models, storage());}
-          catch {throw new Error('Model catalog could not be saved. Retry Refresh Models.');}
-        }
-        discovered.clear();
-        models.forEach((model) => discovered.set(model.id, model));
-        return models;
-      },
+      limits: discovered,
+      modelFeatures: (model) => discovered(model)?.features,
+      catalog: () => Array.from(new Set([...catalog.map((model) => model.id), ...(consoleCatalog.models??[]).map(m=>m.id)])).filter((model) => consoleModelSelectable(model, discovered(model))),
+      discover: consoleCatalog.discover,
       capabilities: (model) => {
-        const data = discovered.get(model);
+        const data = discovered(model);
         if (
           !data ||
           data.structuredOutput === undefined ||
@@ -213,7 +231,7 @@ export function createProviderRegistry(
         };
       },
       validate: (config) => {
-        const data = discovered.get(config.model);
+        const data = discovered(config.model);
         if (!data || data.maxOutputTokens === undefined)
           return "OpenCode model capabilities are unknown. Discover the model before execution.";
         const invalid = validateParameters(config.parameters ?? []);
@@ -262,7 +280,7 @@ export function createProviderRegistry(
         }
         return undefined;
       },
-      onEndpointChanged: () => { endpointVersion++; discovered.clear(); restoreCatalog().forEach(model=>discovered.set(model.id,model)); },
+      onEndpointChanged: () => consoleCatalog.setEndpoint(registry.endpointFor(id)!),
       execute: overrides[id] ?? openCodeAdapter(mode, fetch, () => registry.endpointFor(id)!),
     });
   }
@@ -277,6 +295,36 @@ export function createProviderRegistry(
       : undefined,
     validate: () => "Gemini execution is not available yet.",
     execute: async () => ({ status: "failed", text: "", ms: 0, error: "Gemini execution is not available yet." }),
+  });
+  const localCatalog = new ModelCatalog<OllamaModel>({provider:'ollama',endpoint:ollamaRoute,storage,
+    normalize:publicOllamaModels,changed:registry.catalogChanged,restoreLastEndpoint:true,
+    ...(!options.ollamaDiscover?{resolveEndpoint:async()=>{
+      const response=await fetchCatalog(ollamaRoute+'/config',{headers:{'X-Day18-UI':'ollama'},credentials:'same-origin',redirect:'error'});
+      if(!response.ok)throw Error('Ollama configuration unavailable.');
+      const data=await response.json();
+      const url=new URL(data.baseUrl);
+      if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error('Invalid Ollama origin.');
+      return url.origin;
+    }}:{}),
+    discover:async(_refresh,endpoint)=>{
+      if(options.ollamaDiscover)return options.ollamaDiscover();
+      const response=await fetchCatalog(ollamaRoute+'/models',{headers:{'X-Day18-UI':'ollama'},credentials:'same-origin',redirect:'error'});
+      if(!response.ok)throw Error('Ollama discovery failed. Check OLLAMA_BASE_URL and the server.');
+      const data=await response.json();
+      if(data.baseUrl!==endpoint)throw Error('Endpoint changed during model discovery. Retry Refresh.');
+      return data.models;
+    }});
+  registry.attachCatalog('ollama',localCatalog);
+  const localModel=(model:string)=>localCatalog.models?.find(m=>m.id===model);
+  registry.register({id:'ollama',label:providerInfo.ollama.label,
+    catalog:()=>(localCatalog.models??[]).map(m=>m.id),ollamaModel:localModel,baseUrl:()=>localCatalog.status.endpoint===ollamaRoute?undefined:localCatalog.status.endpoint,
+    onEndpointChanged:()=>localCatalog.setEndpoint(registry.endpointFor('ollama')!),
+    discover:localCatalog.discover,
+    modelKinds:model=>{const m=localModel(model);return [...(m?.completion?['conversational']:[]),...(m?.embedding?['embedding']:[])];},
+    capabilities:model=>{const m=localModel(model);return m?.local && m.completion && m.maxOutputTokens > 0 ?{structuredOutput:true,maxOutputTokens:m.maxOutputTokens,contextWindow:m.contextWindow,supportedParameters:{temperature:true,top_p:true,top_k:true,num_ctx:true,seed:true,think:m.thinking.length>0}}:undefined;},
+    limits:model=>{const m=localModel(model);return m?.contextWindow ? m : undefined;},
+    validate:config=>{const m=localModel(config.model);if(!m)return 'Refresh Ollama models; the selected model is unavailable.';try{ollamaOptions(config,m);}catch(e){return e instanceof Error?e.message:'Invalid Ollama settings.';}},
+    execute:ollamaAdapter(model=>localModel(model)),
   });
   return registry;
 }

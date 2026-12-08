@@ -99,6 +99,8 @@ describe("captured result settings and usage presentation", () => {
       attempt,
     );
     expect(Object.fromEntries(rows.settings)).toEqual({
+      "Provider": result.expert.provider ?? "Not available",
+      "Thinking mode": "N/A",
       "Actual model": "reported-model-id",
       "Requested model": "gpt-5.6-terra",
       "Reasoning effort": "Low",
@@ -168,16 +170,16 @@ describe("captured result settings and usage presentation", () => {
         .partial,
     ).toBe(true);
   });
-  it("renders two-column standard settings and metric tables with the reasoning explanation", () => {
+  it("reuses compact RAG metric groups with the reasoning explanation", () => {
     const html = render(
       <ResultMetadata
         result={{ ...result, attempts: [attempt] }}
         attempt={attempt}
       />,
     );
-    expect(html).toContain("Participant captured settings");
-    expect(html).toContain("Participant usage");
-    expect(html).toContain("Setting");
+    expect(html).toContain("Configuration execution metrics");
+    expect(html).toContain("Token Usage execution metrics");
+    expect(html).toContain("Performance execution metrics");
     expect(html).toContain("Metric");
     expect(html).toContain("Value");
     expect(html).toContain(
@@ -203,14 +205,14 @@ describe("captured result settings and usage presentation", () => {
     expect(html).not.toContain(run.id);
     expect(html).not.toContain(result.id);
     expect(html).not.toContain("Run context");
-    expect(html).not.toContain("Stored question");
+    expect(html).toContain("Stored question");
     expect(html).not.toContain("Stored reference");
     expect(html).toContain("Captured **literal** prompt");
     expect(html).toContain("<strong>Bold answer</strong>");
     expect(html).toContain("Correct reason");
     expect(JSON.stringify(run.snapshot)).toBe(snapshotBefore);
   });
-  it("keeps no-answer failures and attempt history available", () => {
+  it("keeps no-answer failure diagnostics without redundant one-attempt history", () => {
     const failed = {
       ...attempt,
       status: "incomplete" as const,
@@ -230,7 +232,7 @@ describe("captured result settings and usage presentation", () => {
     expect(html).toContain("No answer available.");
     expect(html).toContain("Incomplete synthetic response");
     expect(html).toContain("Retry this participant");
-    expect(html).toContain("Attempt history");
+    expect(html).not.toContain("Attempt history");
     expect(html).toContain('aria-expanded="false"');
   });
 });

@@ -1,0 +1,146 @@
+import { outputLimitReason, outputLimitExplanation } from "./completion-diagnostic.ts";
+import { executionCapture, capturedEvidence, type ExecutionEvidence } from "./execution-evidence.ts";
+import type { Adapter } from "./provider-contract";
+import {
+  OllamaValidationError,
+  ollamaOptions,
+  ollamaUsage,
+  ollamaTiming,
+  ollamaResponseFailure,
+  ollamaRoute,
+  type OllamaModel,
+} from "./ollama-protocol.ts";
+import { captureExecutionParameters } from "./execution-parameters.ts";
+import { httpFailure } from "./normalized-failure.ts";
+
+export function ollamaAdapter(
+  metadata: (model: string) => OllamaModel | undefined,
+  fetcher: typeof fetch = fetch,
+): Adapter {
+  return async (_key, request) => {
+    const started = performance.now();
+    const capture = executionCapture();
+    const timeoutMs = 120000;
+    let executionParameters:
+      ReturnType<typeof captureExecutionParameters> | undefined;
+    try {
+      const model = metadata(request.settings.model);
+      if (!model)
+        throw new OllamaValidationError(
+          "Refresh Ollama models in Connections; the selected model is unavailable.",
+        );
+      const parameters = ollamaOptions(request.settings, model);
+      executionParameters = captureExecutionParameters(parameters, "");
+      const body = {
+        model: request.settings.model,
+        messages: [
+          { role: "system", content: request.instructions },
+          { role: "user", content: request.input },
+        ],
+        stream: false,
+        ...parameters,
+        ...(request.schema ? { format: request.schema } : {}),
+      };
+      capture.request({boundary:"local proxy; provider dispatch not confirmed",method:"POST",endpoint:ollamaRoute+"/request",provider:"ollama",model:body.model,body});
+      const response = await fetcher(ollamaRoute + "/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Day18-UI": "ollama", "X-Experiment-Capture": "1" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      capture.response({boundary:"local proxy",status:response.status,representation:"body-not-captured"});
+      const data = await response.json();
+      const {executionEvidence: _captured, ...proxyBody} = data ?? {};
+      capture.response({boundary:"local proxy",status:response.status,representation:"json",body:data && typeof data === "object" && !Array.isArray(data) ? proxyBody : data});
+      const metrics = {
+        evidence: {...capture.evidence, ...(data?.executionEvidence ? capturedEvidence(data.executionEvidence) as ExecutionEvidence : {})},
+        usage: ollamaUsage(data),
+        timing: ollamaTiming(data),
+        actualModel: typeof data?.model === "string" ? data.model : undefined,
+        ms: performance.now() - started,
+        executionParameters: captureExecutionParameters(
+          { model: body.model, ...parameters },
+          "",
+        ),
+      };
+      if (!response.ok) {
+        const failure =
+          data?.failure?.category === "timeout"
+            ? {
+                category: "timeout" as const,
+                summary: "The request timed out.",
+                ...(Number.isFinite(data.failure.timeoutMs) &&
+                data.failure.timeoutMs > 0
+                  ? { timeoutMs: data.failure.timeoutMs }
+                  : {}),
+              }
+            : httpFailure(response.status);
+        return {
+          ...metrics,
+          status: failure.category === "timeout" ? "timed-out" : "failed",
+          text:
+            typeof data?.message?.content === "string"
+              ? data.message.content
+              : "",
+          failure,
+          error:
+            typeof data?.error === "string"
+              ? data.error
+              : "Ollama request failed.",
+        };
+      }
+      const nativeFailure = ollamaResponseFailure(data);
+      if (nativeFailure === "schema")
+        return {
+          ...metrics,
+          status: "failed",
+          text: "",
+          error: "Ollama returned an invalid response.",
+        };
+      if (nativeFailure === "incomplete")
+        return {
+          ...metrics,
+          status: "incomplete",
+          text: typeof data?.message?.content === "string" ? data.message.content : "",
+          ...(outputLimitReason(data) ? { incompleteReason: "max_output_tokens" as const } : {}),
+          error: outputLimitReason(data)
+            ? outputLimitExplanation(typeof data?.message?.content === "string" ? data.message.content : "")
+            : "Ollama returned an incomplete response; the exact reason was not provided.",
+        };
+      if (
+        typeof data?.message?.content !== "string" ||
+        !data.message.content.trim()
+      )
+        return {
+          ...metrics,
+          status: "failed",
+          text: "",
+          error: "Ollama returned no answer text.",
+        };
+      return { ...metrics, status: "succeeded", text: data.message.content };
+    } catch (error) {
+      const timeout = error instanceof Error && error.name === "TimeoutError";
+      return {
+        evidence: capture.evidence,
+        status: timeout ? "timed-out" : "failed",
+        text: "",
+        executionParameters,
+        ...(timeout
+          ? {
+              failure: {
+                category: "timeout" as const,
+                summary: "The request timed out.",
+                timeoutMs,
+              },
+            }
+          : {}),
+        ms: performance.now() - started,
+        error: timeout
+          ? "The request timed out."
+          : error instanceof OllamaValidationError
+            ? error.message
+            : "Ollama is unavailable. Check the configured Base URL and server.",
+      };
+    }
+  };
+}

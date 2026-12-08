@@ -155,3 +155,30 @@ it("shows the grounded edit failure and reported usage even when the chat did no
       "The memory change could not be verified. Unsupported field evidence. Reported tokens: 0 input, 7 output, 7 total.");
   } finally { mock.mockRestore(); }
 });
+
+it('renders suspected evidence hallucination as an amber warning, preserves rejection and usage, and clears for subsequent success',async()=>{
+ const {InvariantRequestError,InvariantNotice}=await import('./chat-invariants');
+ const {memoryFailureDiagnostic}=await import('./memory-failure-diagnostic');
+ const classification=memoryFailureDiagnostic('Unsupported fact evidence.')!;
+ const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({memoryOutcome:'rejected',error:'The memory change could not be verified.',diagnostics:{validationReason:'Unsupported fact evidence.',classification,usage:{input:80,output:20,total:100}}},{status:422}));
+ try {
+  let caught:unknown;try{await invariantRequest('/api/week4/sessions/fixture/invariant-turn','POST',{});}catch(error){caught=error;}
+  expect(caught).toBeInstanceOf(InvariantRequestError);
+  const error=caught as InstanceType<typeof InvariantRequestError>;
+  expect(error.classification).toEqual(classification);expect(error.uncertain).toBe(false);expect(error.blocked).toBe(false);
+  expect(error.message).toContain('100 total');
+  const html=renderToStaticMarkup(<InvariantNotice notice={error}/>);
+  expect(html).toContain('Suspected Hallucination');expect(html).toContain('MuiChip-colorWarning');expect(html).toContain('WarningAmberIcon');expect(html).toContain(classification.message);
+  fetcher.mockResolvedValueOnce(Response.json({status:'completed',memoryOutcome:'committed'}));
+  expect(await invariantRequest('/api/week4/sessions/next/invariant-turn','POST',{})).toEqual({status:'completed',memoryOutcome:'committed'});
+ } finally {fetcher.mockRestore();}
+});
+it.each([422,503])('does not infer hallucinations from unrelated HTTP %s errors',async(status)=>{
+ const {InvariantNotice,InvariantRequestError}=await import('./chat-invariants');
+ const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({error:'Unsupported model',memoryOutcome:'rejected',diagnostics:{validationReason:'Unsupported field evidence.'}},{status}));
+ try{
+  let caught:unknown;try{await invariantRequest('/fixture');}catch(e){caught=e;}
+  expect((caught as InstanceType<typeof InvariantRequestError>).classification).toBeUndefined();
+  expect(renderToStaticMarkup(<InvariantNotice notice={caught as InstanceType<typeof InvariantRequestError>}/>)).not.toContain('Suspected Hallucination');
+ }finally{fetcher.mockRestore();}
+});

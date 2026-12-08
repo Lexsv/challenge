@@ -44,3 +44,12 @@ tmp/
 /d4/Dockerfile
 /d4/.dockerignore
 /d4/*.tar
+
+# Day 26 local evaluation evidence and runtime exports (never publish raw captures).
+/d21/qa-artifacts/
+/d21/benchmark-exports/
+/d21/request-response-captures/
+/d21/recordings/
+/d21/screenshots/
+/d21/playwright-report/
+/d21/test-results/

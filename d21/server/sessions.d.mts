@@ -26,6 +26,9 @@ export function createSessionServer(databasePath?: string, options?: {
   schedulerOptions?: {pollMs?:number};
   credentialStore?: import('./credentials.mjs').CredentialStore;
   fetcher?: typeof fetch;
+  catalogFetch?: typeof fetch;
+  ollamaFetch?: typeof fetch;
+  ollamaBaseUrl?: string;
   topicProcess?: (repository:import('../src/topic-lifecycle').TopicSegmentRepository,sessionId:string,runId:string)=>Promise<void>;
   mockModel?: boolean;
   instructionDetector?: {providerId:string;model:string};

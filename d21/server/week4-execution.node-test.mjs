@@ -616,3 +616,70 @@ test("real Week 4 HTTP turn records independent operations; Week 3 never enters 
     0,
   );
 });
+
+const nativeCompletion = {model:'fixture:small',done:true,message:{role:'assistant',content:'Synthetic'},prompt_eval_count:40,eval_count:10,eval_duration:2000000000};
+for (const [name,body,code] of [
+  ['native completion',nativeCompletion,undefined],
+  ['native tool response',{...nativeCompletion,message:{role:'assistant',content:'',tool_calls:[{function:{name:'calculate',arguments:{x:1}}}]}},undefined],
+  ['unfinished stream',{...nativeCompletion,done:false},'incomplete'],
+  ['output limit',{...nativeCompletion,done_reason:'length'},'incomplete'],
+  ['missing envelope',{choices:[]},'schema'],
+  ['bad message',{...nativeCompletion,message:{content:42}},'schema'],
+  ['native error',{...nativeCompletion,error:'synthetic-private-value'},'schema'],
+]) test(`native durable response boundary: ${name}`,async t=>{
+  const {ctx,service,j,db}=fixture(t);let calls=0;
+  const invoke=()=>service.transport(ctx,'ollama',{model:body.model},async()=>{calls++;return {status:200,body};});
+  if(code)await assert.rejects(invoke,{code});else assert.deepEqual((await invoke()).body,body);
+  assert.equal(calls,1);assert.equal(j.operations(ctx.id).at(-1).state,code?'Failed':'Success');
+  assert(!JSON.stringify(db.prepare('SELECT * FROM week4_operations').all()).includes('synthetic-private-value'));
+});
+for(const outcome of ['success','exhausted','cancelled'])test(`native durable retries: ${outcome}, receipts retain timing without fallback`,async t=>{
+ const {ctx,service,waits,j}=fixture(t);let calls=0;
+ const initial={id:randomUUID(),provider:'ollama',model:'fixture:small',library:'js-tiktoken',startedAt:1,status:'running'};
+ ctx.usageMeters=new Map([[initial.id,initial]]);ctx.meterId=initial.id;
+ const body={model:initial.model,messages:[{role:'user',content:'Synthetic'}]};
+ const send=async()=>{
+  calls++;
+  if(outcome==='cancelled')ctx.controller.abort();
+  return {status:outcome==='success'&&calls===2?200:429,body:nativeCompletion};
+ };
+ if(outcome==='cancelled')await assert.rejects(()=>service.transport(ctx,'ollama',body,send),{code:'cancelled'});
+ else {
+  const result=await service.transport(ctx,'ollama',body,send);
+  assert.equal(result.status,outcome==='success'?200:429);
+  await service.transport(ctx,'ollama',body,send); // identical dispatch is deduplicated
+ }
+ assert.equal(calls,outcome==='success'?2:outcome==='exhausted'?3:1);
+ assert.equal(j.operations(ctx.id).length,1);
+ assert.equal(ctx.usageMeters.size,calls);
+ for(const meter of ctx.usageMeters.values()){
+  assert.equal(meter.provider,'ollama');assert.equal(meter.model,initial.model);
+  assert.equal(meter.actualTotalTokens,50);assert.equal(meter.timing.generationMs,2000);assert.equal(meter.timing.tokensPerSecond,5);
+ }
+ if(outcome==='success')assert.deepEqual(waits,[2000]);
+});
+
+test('native Manager tool continuation traverses durable service without changing envelope or selected model',async t=>{
+ const {createProviderRegistry}=await import('../src/provider-registry.ts');
+ const {ollamaModel}=await import('../src/ollama-protocol.ts');
+ const {createServerManagerLlmAdapter}=await import('./manager-llm-adapter.ts');
+ const {ctx,service}=fixture(t);
+ const metadata=ollamaModel('fixture:small',{capabilities:['completion','tools'],model_info:{'general.architecture':'fixture','fixture.context_length':32768}});
+ const registry=createProviderRegistry(undefined,{}, {catalogStorage:()=>undefined,ollamaDiscover:async()=>[metadata]});
+ await registry.startDiscovery(['ollama']);
+ const bodies=[];
+ const adapter=createServerManagerLlmAdapter({providerId:'ollama',model:metadata.id},registry,(provider,body)=>{
+  assert.equal(provider,'ollama');assert.equal(body.model,metadata.id);
+  return service.transport(ctx,provider,body,async()=>{
+   bodies.push(body);
+   return {status:200,body:bodies.length===1?{...nativeCompletion,message:{role:'assistant',content:'',tool_calls:[{function:{name:'calculate',arguments:{x:1}}}]}}:nativeCompletion};
+  });
+ });
+ const messages=[{role:'user',content:'Synthetic calculation'}];
+ const first=await adapter.complete({messages,tools:[]});
+ assert.equal(first.toolCalls[0].toolId,'calculate');assert.deepEqual(first.toolCalls[0].arguments,{x:1});
+ const next=await adapter.complete({messages:[...messages,{role:'assistant',content:'',toolCalls:first.toolCalls},{role:'tool',toolCallId:first.toolCalls[0].id,toolId:'calculate',content:'2'}],tools:[]});
+ assert.equal(next.text,'Synthetic');assert.equal(bodies.length,2);
+ assert.equal(bodies[1].messages.at(-1).role,'tool');assert.equal(bodies[1].messages.at(-1).content,'2');
+ assert(bodies.every(body=>body.stream===false));
+});

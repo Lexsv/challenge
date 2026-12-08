@@ -1,3 +1,4 @@
+import { providerSupportsPricing } from "../src/active-providers.ts";
 import type { ManagerConversationState } from "../src/manager-agent.ts";
 import type { ModelRequestMeter } from "../src/token-meter.ts";
 const count = (value: unknown): value is number =>
@@ -58,7 +59,7 @@ export function aggregateSessionStats(
       ? meter.providerRequestCost
       : meter.estimatedRequestCost;
     if (
-      amount(cost) &&
+      providerSupportsPricing(meter.provider) && amount(cost) &&
       (receipt || (meter.actualPricing ?? meter.pricing)?.currency === "USD")
     ) {
       row.usd += cost;

@@ -58,10 +58,14 @@ test('V2 HTTP sessions collect, evaluate, complete, and survive restart',async()
  }finally{if(server?.listening)await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });
 
-test('trusted adapter uses server criteria and rejects a stale evaluation',async()=>{
+test('trusted adapter requires explicit worker selection, uses server criteria and rejects a stale evaluation',async t=>{
+ const priorProvider=process.env.DAY18_WORKER_VALIDATOR_PROVIDER,priorModel=process.env.DAY18_WORKER_VALIDATOR_MODEL;
+ delete process.env.DAY18_WORKER_VALIDATOR_PROVIDER;delete process.env.DAY18_WORKER_VALIDATOR_MODEL;
+ t.after(()=>{for(const [key,value] of [['DAY18_WORKER_VALIDATOR_PROVIDER',priorProvider],['DAY18_WORKER_VALIDATOR_MODEL',priorModel]]){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
  const dir=await mkdtemp(join(tmpdir(),'worker-v2-provider-'));let server,release,entered;const gate=new Promise(resolve=>{release=resolve;}), arrived=new Promise(resolve=>{entered=resolve;});let providerCalls=0;
  try{
   server=createSessionServer(join(dir,'test.sqlite'),{instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},workerValidatorTransport:async(_provider,body)=>{
+   assert.equal(_provider,"openai");assert.equal(body.model,"gpt-5.6-luna");
    providerCalls++;entered();await gate;
    const message=body.input.find(item=>item.role==='user');const input=JSON.parse(message.content);
    const findings=input.results.map(item=>({stepId:item.stepId,passed:true,reason:'Reviewed',evidence:item.result}));
@@ -73,6 +77,9 @@ test('trusted adapter uses server criteria and rejects a stale evaluation',async
   const command=(action,payload={})=>({requestId:`id-${++n}`,expectedRevision:revision++,action,payload});
   assert.equal((await post(url,command('start'))).status,200);
   for(let i=0;i<5;i++){assert.equal((await post(url,command('submit',{result:{type:'action',status:'completed'}}))).status,200);if(i<4)assert.equal((await post(url,command('next'))).status,200);}
+  const missing=await post(url,{requestId:'missing-worker-config',expectedRevision:revision,action:'validate',payload:{}});
+  assert.equal(missing.status,503);assert.equal(missing.body.code,'validation_unavailable');assert.equal(providerCalls,0);
+  process.env.DAY18_WORKER_VALIDATOR_PROVIDER='openai';process.env.DAY18_WORKER_VALIDATOR_MODEL='gpt-5.6-luna';
   const evaluation=post(url,command('validate'));await arrived;
   // A concurrent valid navigation invalidates the exact captured revision.
   assert.equal((await post(url,{requestId:'concurrent-back',expectedRevision:revision-1,action:'back',payload:{}})).status,200);
