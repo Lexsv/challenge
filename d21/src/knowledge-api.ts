@@ -69,7 +69,7 @@ export function uploadFile(
   });
 }
 
-export async function answerRequest(question:RagQuestion):Promise<RagResult> {
+export async function answerRequest(question: Omit<RagQuestion, "provider" | "model"> & Partial<Pick<RagQuestion, "provider" | "model">>):Promise<RagResult> {
   const res=await fetch(ragRoute,{method:"POST",headers:{"Content-Type":"application/json","X-Day18-UI":"knowledge"},body:JSON.stringify(question),cache:"no-store"});
   const data=await res.json();
   if(!res.ok && !data?.error) throw Error("Answer service unavailable.");

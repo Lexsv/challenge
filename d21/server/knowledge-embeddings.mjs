@@ -1,35 +1,110 @@
 import { getEncoding } from "js-tiktoken";
+import { createHash } from "node:crypto";
 import {
-  embeddingModels,
+  collections,
+  embeddingProfile,
+  ollamaEmbeddingKey,
   isEmbeddingModel,
   estimatedEmbeddingCost,
 } from "../src/embedding-config.ts";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { IndependentRetrievalFailure, recognizedNetworkFailure } from "./knowledge-retrieval-failure.mjs";
+import { OllamaValidationError, ollamaEmbeddingDimensions, ollamaUsage } from "../src/ollama-protocol.ts";
+import { embeddingVerificationText, vectorValid } from "./knowledge-vector-contracts.ts";
+export { vectorValid };
 let encoder;
 export function inputTokens(text) {
   encoder ??= getEncoding("cl100k_base");
   return encoder.encode(text, [], []).length;
 }
-export function vectorValid(v, d) {
-  if (!Array.isArray(v) || v.length !== d) return false;
-  let nonzero = false;
-  for (let i = 0; i < d; i++) {
-    if (!Object.hasOwn(v, i)) return false;
-    const coordinate = v[i];
-    if (!Number.isFinite(coordinate)) return false;
-    if (coordinate !== 0) nonzero = true;
-  }
-  return nonzero;
-}
 export function selectModel(model) {
-  if (!isEmbeddingModel(model))
+  const profile = embeddingProfile(model);
+  if (!profile)
     throw new DocumentProblem("Unsupported embedding model.", 400);
-  return {
-    provider: "openai",
-    model,
-    dimensions: embeddingModels[model].dimensions,
+  return { provider: profile.provider, model, dimensions: profile.dimensions };
+}
+export function collectionForEmbedding(strategy, profile) {
+  const name = collections[strategy];
+  return profile.provider === "ollama"
+    ? `${name}_ollama_${createHash("sha256").update(profile.model).digest("hex").slice(0, 32)}`
+    : name;
+}
+export async function configuredEmbedding(assignment, ollama) {
+  if (assignment?.providerId === "openai" && isEmbeddingModel(assignment.modelId))
+    return selectModel(assignment.modelId);
+  if (assignment?.providerId === "ollama" && ollama) {
+    const metadata = await ollamaEmbeddingRequest(() => ollama.describeEmbedding(assignment.modelId));
+    const dimensions = ollamaEmbeddingDimensions(metadata);
+    if (metadata.id === assignment.modelId && dimensions)
+      return selectModel(ollamaEmbeddingKey(metadata.id, dimensions));
+  }
+  throw new DocumentProblem("The assigned embedding model is unavailable. Update AI Configuration.", 409);
+}
+async function ollamaEmbeddingRequest(invoke) {
+  try { return await invoke(); }
+  catch (error) {
+    if (error instanceof OllamaValidationError)
+      throw new DocumentProblem(error.message, error.status ?? 409);
+    if (recognizedNetworkFailure(error))
+      throw new IndependentRetrievalFailure("The local Ollama embedding service is unavailable.", 503);
+    throw error;
+  }
+}
+
+export function createEmbeddingProvider(transport, ollama) {
+  const openai = new OpenAIEmbeddingProvider(transport);
+  const local = new OllamaEmbeddingProvider(ollama);
+  const adapter = id => {
+    if (id === "ollama") return local;
+    if (id === "openai") return openai;
+    throw new DocumentProblem("Unsupported embedding provider.", 400);
   };
+  return {
+    get revision() { return openai.revision; },
+    revisionFor: id => adapter(id).revision,
+    discover: (refresh, providerId = "openai") => adapter(providerId).discover(refresh),
+    verify: profile => adapter(profile.provider).verify(profile),
+    embedBatch: (profile, inputs) => adapter(profile.provider).embedBatch(profile, inputs),
+    embedOne: (profile, text) => adapter(profile.provider).embedOne(profile, text),
+  };
+}
+
+/** @implements {import("./knowledge-vector-contracts.ts").EmbeddingProvider} */
+class OllamaEmbeddingProvider {
+  id = "ollama";
+  revision = 0;
+  constructor(ollama) { this.ollama = ollama; }
+  async discover() {
+    const catalog = await ollamaEmbeddingRequest(() => this.ollama.discover());
+    return catalog.filter(ollamaEmbeddingDimensions).map(model => ollamaEmbeddingKey(model.id, model.embeddingDimensions));
+  }
+  async embedBatch(profile, inputs) {
+    validateInputs(inputs);
+    const selected = embeddingProfile(profile.model);
+    if (selected?.provider !== "ollama" || selected.dimensions !== profile.dimensions)
+      throw new DocumentProblem("Invalid Ollama embedding profile.", 409);
+    const started = performance.now();
+    const response = await ollamaEmbeddingRequest(() => this.ollama.embed(selected.modelId, selected.dimensions, inputs));
+    if (response?.model !== selected.modelId || !Array.isArray(response.embeddings) ||
+        response.embeddings.length !== inputs.length || !response.embeddings.every(vector => vectorValid(vector, selected.dimensions)))
+      throw new DocumentProblem("Ollama returned a mismatched embedding model, response count, or vector dimensions.", 502);
+    return {
+      model: profile.model,
+      vectors: response.embeddings,
+      tokens: ollamaUsage(response).input ?? null,
+      durationMs: Math.round(performance.now() - started),
+    };
+  }
+  embedOne(profile, text) { return this.embedBatch(profile, [text]); }
+  async verify(profile) {
+    const result = await this.embedOne(profile, embeddingVerificationText);
+    return { ...profile, actualTokens: result.tokens, cost: 0, durationMs: result.durationMs, verifiedAt: new Date().toISOString() };
+  }
+}
+
+function validateInputs(inputs) {
+  if (!inputs.length || inputs.length > 64 || inputs.some(text => typeof text !== "string" || !text.trim()))
+    throw new DocumentProblem("Invalid embedding inputs.");
 }
 /** EmbeddingProvider boundary. Only credential transport knows the saved-key implementation. */
 /** @implements {import("./knowledge-vector-contracts.ts").EmbeddingProvider} */
@@ -53,12 +128,7 @@ export class OpenAIEmbeddingProvider {
     return r.body.ids.filter(isEmbeddingModel);
   }
   async embedBatch(profile, inputs) {
-    if (
-      !inputs.length ||
-      inputs.length > 64 ||
-      inputs.some((t) => typeof t !== "string" || !t.trim())
-    )
-      throw new DocumentProblem("Invalid embedding inputs.");
+    validateInputs(inputs);
     const start = performance.now();
     let result;
     try {
@@ -130,7 +200,7 @@ export class OpenAIEmbeddingProvider {
       );
     const r = await this.embedOne(
       profile,
-      "Knowledge Base embedding connectivity test.",
+      embeddingVerificationText,
     );
     return {
       ...profile,

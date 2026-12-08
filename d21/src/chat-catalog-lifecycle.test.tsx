@@ -8,13 +8,12 @@ import {ollamaModel} from './ollama-protocol';
 
 // Run the component's registry-dependent effects with controlled restored state.
 // Other UI effects are excluded so no session data or real transport is touched.
-const harness=vi.hoisted(()=>({selection:{provider:'ollama',model:''},effects:[] as {run:()=>void|(()=>void),deps:unknown[]}[]}));
+const harness=vi.hoisted(()=>({effects:[] as {run:()=>void|(()=>void),deps:unknown[]}[]}));
 vi.mock('react',async importOriginal=>{
  const react=await importOriginal<typeof import('react')>();
- return {...react,useEffect:(run:()=>void|(()=>void),deps:unknown[]=[])=>{harness.effects.push({run,deps});},
-  useState:(initial:unknown)=>react.useState(initial&&typeof initial==='object'&&'provider' in initial&&'model' in initial?harness.selection:initial)};
+ return {...react,useEffect:(run:()=>void|(()=>void),deps:unknown[]=[])=>{harness.effects.push({run,deps});}};
 });
-for(const offline of [false,true])for(const selected of ['', 'missing:restored'])it(`Chat activation preserves ${selected||'empty'} selection without discovery; offline=${offline}`,async()=>{
+for(const offline of [false,true])for(const selected of ['', 'missing:assigned'])it(`Chat activation preserves ${selected||'empty'} assignment without discovery; offline=${offline}`,async()=>{
  const model=ollamaModel('fixture:chat',{capabilities:['completion'],model_info:{'general.architecture':'fixture','fixture.context_length':8192}});
  const data=new Map<string,string>();const cache={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};
  const discover=vi.fn(async()=>[model]);const options={catalogStorage:()=>cache,ollamaDiscover:discover};
@@ -23,10 +22,9 @@ for(const offline of [false,true])for(const selected of ['', 'missing:restored']
  if(offline)discover.mockRejectedValue(new Error('offline'));
  await registry.startDiscovery(['ollama']);
  const startupCalls=discover.mock.calls.length,status=registry.catalogStatus('ollama');
- harness.selection={provider:'ollama',model:selected};
  for(const active of [true,false,true]){
   harness.effects=[];
-  const html=renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()} active={active} title="Fixture" toolRegistry={createBuiltInToolRegistry()} registry={registry} openAIModel="" onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':''}}/>);
+  const html=renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()} active={active} title="Fixture" toolRegistry={createBuiltInToolRegistry()} registry={registry} openAIModel="" systemModel={{provider:'ollama',model:selected}} onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':''}}/>);
   if(selected)expect(html).toContain(selected);
   const cleanups=harness.effects.filter(effect=>effect.deps.includes(registry)).map(effect=>effect.run());
   await new Promise(resolve=>setTimeout(resolve,0));

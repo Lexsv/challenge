@@ -3,12 +3,15 @@ import {
   ollamaUsage,
   OllamaValidationError,
   ollamaModel,
+  ollamaEmbeddingDimensions,
   ollamaOptions,
   validOllamaModel,
   ollamaRoute,
 } from "../src/ollama-protocol.ts";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 import { executionSnapshot } from "./knowledge-execution-snapshot.mjs";
+import { recognizedNetworkFailure } from "./knowledge-retrieval-failure.mjs";
+import { embeddingVerificationText, vectorValid } from "./knowledge-vector-contracts.ts";
 
 export function ollamaBaseUrl(
   value = process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434",
@@ -82,18 +85,73 @@ export function createOllamaProvider({
       throw new OllamaValidationError("Select an installed Ollama model.");
     return ollamaModel(model, await call("/api/show", { model }, signal));
   }
-  async function discover() {
+  async function installedModels() {
     const data = await call("/api/tags");
     if (!Array.isArray(data?.models))
       throw new OllamaValidationError(
         "Ollama returned an invalid model catalog.",
       );
+    return data.models.filter(item => validOllamaModel(item?.name));
+  }
+  const embeddingProbes = new Map();
+  const requestEmbedding = (model, input) => call("/api/embed", { model, input, truncate: false });
+  async function probeEmbeddingDimensions(model) {
+    const response = await requestEmbedding(model, [embeddingVerificationText]);
+    const vector = response?.embeddings?.[0];
+    if (response?.model !== model || !Array.isArray(response.embeddings) ||
+        response.embeddings.length !== 1 || !vector?.length || !vectorValid(vector, vector.length)) {
+      const error = new OllamaValidationError("Ollama could not verify the embedding dimensions: the probe returned an invalid model or vector.");
+      error.status = 502;
+      throw error;
+    }
+    return vector.length;
+  }
+  async function withEmbeddingDimensions(metadata, digest) {
+    if (!metadata.local || !metadata.embedding) return metadata;
+    // A tag can be replaced. Cache only against an installed model digest, and
+    // clear failed probes so discovery can retry after the provider recovers.
+    const { id } = metadata;
+    let dimensions;
+    if (typeof digest !== "string" || !digest) {
+      dimensions = await probeEmbeddingDimensions(id);
+    } else {
+      let probe = embeddingProbes.get(id);
+      if (probe?.digest !== digest) {
+        probe = { digest, result: probeEmbeddingDimensions(id) };
+        embeddingProbes.set(id, probe);
+      }
+      try { dimensions = await probe.result; }
+      catch (error) {
+        if (embeddingProbes.get(id) === probe) embeddingProbes.delete(id);
+        throw error;
+      }
+    }
+    return { ...metadata, embeddingDimensions: dimensions, embeddingDimensionSource: "probe" };
+  }
+  async function describeEmbedding(model) {
+    const metadata = await describe(model);
+    if (!metadata.local || !metadata.embedding) return metadata;
+    const item = (await installedModels()).find(entry => entry.name === model);
+    if (!item) throw new OllamaValidationError("The selected Ollama embedding model is not installed. Refresh models.");
+    return withEmbeddingDimensions(metadata, item.digest);
+  }
+  async function discover() {
     const models = [];
-    for (const item of data.models) {
-      if (!validOllamaModel(item.name)) continue;
-      models.push(await describe(item.name));
+    for (const item of await installedModels()) {
+      const metadata = await describe(item.name);
+      try { models.push(await withEmbeddingDimensions(metadata, item.digest)); }
+      catch (error) {
+        // One unavailable embedding model must not hide the rest of the catalog.
+        if (!(error instanceof OllamaValidationError) && !recognizedNetworkFailure(error)) throw error;
+        models.push(metadata);
+      }
     }
     return models;
+  }
+  async function embed(model, dimensions, input) {
+    if (ollamaEmbeddingDimensions(await describeEmbedding(model)) !== dimensions)
+      throw new OllamaValidationError("The installed Ollama model does not match the recorded embedding dimensions.");
+    return requestEmbedding(model, input);
   }
   async function request(
     value,
@@ -246,5 +304,5 @@ export function createOllamaProvider({
     }
     return true;
   }
-  return { discover, describe, request, route, baseUrl: base };
+  return { discover, describe, describeEmbedding, embed, request, route, baseUrl: base };
 }

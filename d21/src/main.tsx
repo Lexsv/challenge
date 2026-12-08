@@ -1,4 +1,8 @@
 import type { PendingRetry } from "./result-progress";
+import { requestAiConfiguration } from "./ai-configuration-api";
+import type { AiConfiguration, AiModelAssignment } from "./ai-configuration-contract";
+import { AiConfigurationPage } from "./ai-configuration-page";
+import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import { OllamaParameters } from "./ollama-parameters";
 import { requiresProviderKey } from "./active-providers";
 import { appConfig, laboratoryWeek, laboratoryWeeks, type LabsWeek } from "./app-config";
@@ -116,9 +120,18 @@ const navigation = [
   { id: "worker", label: "Worker", icon: SettingsSuggestOutlined },
   { id: "scheduler", label: "Scheduler", icon: AccessTimeOutlined },
   { id: "settings", label: "Providers", icon: StorageOutlined },
+  { id: "ai-configuration", label: "AI Configuration", icon: AccountTreeOutlined },
 ] as const;
 
 type Page = (typeof navigation)[number]["id"];
+
+function systemSettings(registry: ProviderRegistry, assignment?: AiModelAssignment): Settings {
+  if (!assignment) return { model: "", maxTokens: 4096 };
+  const { providerId: provider, modelId: model } = assignment;
+  const defaults = provider === "openai" ? settings(model) : { model, maxTokens: 4096 };
+  const limit = registry.capabilitiesFor(provider, model)?.maxOutputTokens;
+  return { ...defaults, provider, maxTokens: Math.min(defaults.maxTokens, limit ?? defaults.maxTokens) };
+}
 
 export function LabsWeekTabs({ value, onChange }: { value: LabsWeek; onChange: (value: LabsWeek) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -231,6 +244,21 @@ export function App({
   const [registry] = useState(
     () => suppliedRegistry ?? createProviderRegistry(adapter),
   );
+  const [aiConfiguration, setAiConfiguration] = useState<AiConfiguration>();
+  const [aiConfigurationLoadError, setAiConfigurationLoadError] = useState(false);
+  const [aiConfigurationLoadAttempt, setAiConfigurationLoadAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    const refresh = () => {
+      setAiConfigurationLoadError(false);
+      void requestAiConfiguration().then(value => {
+        if (current) setAiConfiguration(previous => !previous || value.revision >= previous.revision ? value : previous);
+      }).catch(() => {if (current) setAiConfigurationLoadError(true);});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { current = false; window.removeEventListener("focus", refresh); };
+  }, [aiConfigurationLoadAttempt]);
   useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
   useEffect(() => {
     const configured=registry.executionOptions().filter(({id})=>{
@@ -264,11 +292,13 @@ export function App({
         : (getProviderKey?.(id) ?? ""), {
     saved: (id: string) => (id === 'openai' || id === 'opencode-console') && credentialStates[id]?.saved === true && credentialStates[id]?.verification === 'verified',
   });
-  const generationSettings: Settings = generationBase
-    ? { ...generationBase, model }
-    : { ...settings(model), provider: providerId };
+  const generationSettings = generationBase ?? systemSettings(registry, aiConfiguration?.assignments.architect);
+  const architectProvider = generationSettings.provider ?? "";
+  const evaluatorSettings = evaluatorBase ?? systemSettings(registry, aiConfiguration?.assignments.experimentEvaluator);
+  const chatAssignment = aiConfiguration?.assignments.managerChat;
+  const systemChat = chatAssignment ? { provider: chatAssignment.providerId, model: chatAssignment.modelId } : null;
   const [tab, navigate] = useState<Page>(() =>
-    initialLabTab(credential(providerId), generationSettings, registry),
+    initialLabTab(credential(providerId), generationBase ?? { ...settings(model), provider: providerId }, registry),
   );
   const [workers, setWorkers] = useState<WorkerTemplate[]>([]);
   const [workerLoadError,setWorkerLoadError] = useState('');
@@ -333,9 +363,10 @@ export function App({
       run => checkpoint.current(run),
     );
   const active = !!engine.current.active || batchRunning;
-  const savedGenerationConnection = credential.saved(providerId);
-  const useSavedGenerationKey = !credential(providerId).trim() && savedGenerationConnection;
-  const generationProblem = generationReadiness(registry, generationSettings, !!credential(providerId).trim() || savedGenerationConnection);
+  const savedGenerationConnection = credential.saved(architectProvider);
+  const useSavedGenerationKey = !credential(architectProvider).trim() && savedGenerationConnection;
+  const generationProblem = !generationBase && !aiConfiguration ? "AI Configuration is unavailable." :
+    generationReadiness(registry, generationSettings, !!credential(architectProvider).trim() || savedGenerationConnection);
   const activeExperts = experts.filter(
     (expert) => !inactiveIds.includes(expert.id),
   );
@@ -362,8 +393,8 @@ export function App({
   const taskReadiness = (candidateTasks: readonly BatchTask[]) => {
     if (sharedDisabledReason) return sharedDisabledReason;
     if (!candidateTasks.some(task => !!task.reference.trim())) return '';
-    if (!evaluatorBase && providerId !== 'openai') return 'Configure an evaluator for the selected provider before running a task with an expected answer.';
-    const evaluator = evaluatorBase ?? { ...settings(model), provider: providerId };
+    if (!evaluatorBase && !aiConfiguration) return 'AI Configuration is unavailable.';
+    const evaluator = evaluatorSettings;
     return configurationProblem(registry, evaluator, 'Evaluator', true) ||
       (!evaluator.provider || (requiresProviderKey(evaluator.provider) && !credential(evaluator.provider).trim() && !credential.saved(evaluator.provider)) ? `Connect or verify provider ${evaluator.provider || '(not selected)'} in Providers.` : '');
   };
@@ -438,10 +469,7 @@ export function App({
     const a = { id: crypto.randomUUID(), ...result };
     if (a.status === "succeeded") {
       try {
-        const generated = validateExperts(a.text, false, {
-          ...generationSettings,
-          provider: providerId,
-        });
+        const generated = validateExperts(a.text, false, generationSettings);
         setExperts((current) => [...current, ...generated]);
         editAgent(generated[0]);
         setAddOpen(false);
@@ -470,8 +498,8 @@ export function App({
     setBatchRunning(true);
     setRunError("");
     const capturedExperts = structuredClone(selectedExperts);
-    const capturedEvaluator = evaluatorBase
-      ? structuredClone(evaluatorBase)
+    const capturedEvaluator = evaluatorSettings.provider
+      ? structuredClone(evaluatorSettings)
       : undefined;
     try {
       await experiment.flush();
@@ -563,9 +591,9 @@ export function App({
                     <Box component="details">
                       <Typography component="summary" sx={{cursor:'pointer'}}>Evaluator settings</Typography>
                       <Stack spacing={2} sx={{mt:2}}>
-                        <ProviderField registry={registry} value={evaluatorBase?.provider??''} onChange={provider=>setEvaluatorBase({provider,model:'',maxTokens:4096})}/>
-                        <ModelField label="Evaluator model" registry={registry} providerId={evaluatorBase?.provider} value={evaluatorBase?.model??''} onChange={model=>setEvaluatorBase({...evaluatorBase!,model})}/>
-                        {evaluatorBase?.provider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(evaluatorBase.model)} settings={evaluatorBase} onChange={setEvaluatorBase}/>}
+                        <ProviderField registry={registry} value={evaluatorSettings.provider??''} onChange={provider=>setEvaluatorBase({provider,model:'',maxTokens:4096})}/>
+                        <ModelField label="Evaluator model" registry={registry} providerId={evaluatorSettings.provider} value={evaluatorSettings.model} onChange={model=>setEvaluatorBase({...evaluatorSettings,model})}/>
+                        {evaluatorSettings.provider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(evaluatorSettings.model)} settings={evaluatorSettings} onChange={setEvaluatorBase}/>}
                         <TextField label="Evaluation criteria (optional)" multiline minRows={2} value={evaluationCriteria} disabled={active} onChange={event=>experiment.field('evaluationCriteria')(event.target.value)}/>
                       </Stack>
                     </Box>
@@ -732,6 +760,7 @@ export function App({
                 toolRegistry={toolRegistry}
                 registry={registry}
                 openAIModel={openAIModel}
+                systemModel={systemChat}
                 onOpenAIModelChange={setOpenAIModel}
                 openAIKey={key}
                 openCodeKeys={openCodeKeys}
@@ -755,19 +784,29 @@ export function App({
                 toolRegistry={toolRegistry}
                 registry={registry}
                 openAIModel={openAIModel}
+                systemModel={systemChat}
                 onOpenAIModelChange={setOpenAIModel}
                 openAIKey={key}
                 openCodeKeys={openCodeKeys}
               />
             </Box>
             <Box role="tabpanel" id="labs-knowledge-panel" aria-labelledby="labs-week5-tab" hidden={labsTab !== "week5"}>
-              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} active={tab === "lab" && labsTab === "week5"} chat={<Week2AgentToolLab week3 week4 conversationalRag workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)} onProfilesChanged={()=>setProfileRevision(current=>current+1)} toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel} onOpenAIModelChange={setOpenAIModel} openAIKey={key} openCodeKeys={openCodeKeys}/>} />}
+              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} answerAssignment={aiConfiguration?.assignments.knowledgeAnswer ?? null} embeddingAssignment={aiConfiguration?.assignments.embeddings ?? null} active={tab === "lab" && labsTab === "week5"} chat={<Week2AgentToolLab week3 week4 conversationalRag workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)} onProfilesChanged={()=>setProfileRevision(current=>current+1)} toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel} systemModel={systemChat} onOpenAIModelChange={setOpenAIModel} openAIKey={key} openCodeKeys={openCodeKeys}/>} />}
             </Box>
             <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
               Named {laboratoryWeek("week1").label} experiments save agent configurations and run history to the local database. {laboratoryWeek("week2").label} conversation history is saved locally.
               Verification and retries may consume tokens.
             </Typography>
           </Stack>
+        </Box>
+
+        <Box role="tabpanel" id="panel-ai-configuration" aria-labelledby="tab-ai-configuration" hidden={tab !== "ai-configuration"}>
+          {tab === "ai-configuration" && (aiConfiguration
+            ? <AiConfigurationPage configuration={aiConfiguration} registry={registry} onChange={value =>
+                setAiConfiguration(previous => !previous || value.revision >= previous.revision ? value : previous)} />
+            : aiConfigurationLoadError
+              ? <Alert severity="error" action={<Button color="inherit" onClick={() => setAiConfigurationLoadAttempt(value => value + 1)}>Retry</Button>}>Could not load AI Configuration.</Alert>
+              : <Typography role="status">Loading AI Configuration…</Typography>)}
         </Box>
 
         <Box
@@ -1336,9 +1375,9 @@ export function App({
           <DialogContent>
             <Stack spacing={2} sx={{my:2}}>
               <Typography variant="subtitle2">Agent generation model</Typography>
-              <ProviderField registry={registry} value={providerId} onChange={provider=>setGenerationBase({provider,model:'',maxTokens:4096})}/>
-              <ModelField label="Generation model" registry={registry} providerId={providerId} value={model} onChange={model=>{setGenerationBase({...generationSettings,model});if(providerId==='openai')setOpenAIModel(model);}}/>
-              {providerId==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(model)} settings={generationSettings} onChange={setGenerationBase}/>}
+              <ProviderField registry={registry} value={architectProvider} onChange={provider=>setGenerationBase({provider,model:'',maxTokens:4096})}/>
+              <ModelField label="Generation model" registry={registry} providerId={architectProvider} value={generationSettings.model} onChange={model=>{setGenerationBase({...generationSettings,model});if(architectProvider==='openai')setOpenAIModel(model);}}/>
+              {architectProvider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(generationSettings.model)} settings={generationSettings} onChange={setGenerationBase}/>}
             </Stack>
             <Stack
               direction="row"

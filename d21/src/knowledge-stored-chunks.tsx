@@ -349,7 +349,7 @@ export function StoredChunks({
   busy: boolean;
   revision: string;
   ready: number;
-  embeddingModel?: EmbeddingModel;
+  embeddingModel?: EmbeddingModel | null;
   inspectedDocument?: string;
   onInspectDocument?: (id: string) => void;
   documents?: DocumentRecord[];
@@ -404,7 +404,7 @@ export function StoredChunks({
             ))}
           </TextField>
         )}
-        {pool.length > 0 && (
+        {pool.length > 0 && embeddingModel !== null && (
           <BatchInspector
             key={pool.map(b=>b.batch_id).join(",")}
             b={pool[0]}

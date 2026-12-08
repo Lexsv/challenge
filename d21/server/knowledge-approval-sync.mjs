@@ -1,5 +1,5 @@
 import { identity } from './knowledge-embedding-service.mjs';
-import { selectModel, vectorValid } from './knowledge-embeddings.mjs';
+import { collectionForEmbedding, selectModel, vectorValid } from './knowledge-embeddings.mjs';
 import { samePayload } from './knowledge-vector-store.mjs';
 import { sha } from './knowledge-chunk-integrity.mjs';
 import { collections } from '../src/embedding-config.ts';
@@ -134,8 +134,8 @@ export function createApprovalSync(db, getStore, pointPayload, options = {}) {
       }
     }
     for(const j of jobs) {
-      if(j.document_id!==c.document_id || j.strategy!==c.strategy || j.source_hash!==c.source_hash || j.collection!==collections[c.strategy])throw Error('Index manifest ownership is inconsistent.');
       const profile=selectModel(j.model), key=identity(profile,c.content_hash), store=getStore();
+      if(j.document_id!==c.document_id || j.strategy!==c.strategy || j.source_hash!==c.source_hash || j.collection!==collectionForEmbedding(c.strategy,profile))throw Error('Index manifest ownership is inconsistent.');
       if(j.dimensions!==profile.dimensions)throw Error('Index embedding dimensions are incompatible.');
       await store.collection(j.collection,profile);
       const existing=(await store.get(j.collection,[c.chunk_id],true))[0];

@@ -39,6 +39,7 @@ import {
   collections,
   defaultEmbeddingModel,
   embeddingModels,
+  embeddingProfile,
   type EmbeddingModel,
 } from "./embedding-config";
 import {
@@ -104,6 +105,8 @@ const providerConfiguration = {
   provider: "openai",
   endpoint: "https://api.openai.com/v1",
 };
+const localProviderConfiguration = { provider: "ollama", endpoint: "/api/providers/ollama" };
+const providerName = (model: EmbeddingModel) => embeddingProfile(model)?.provider === "ollama" ? "Ollama" : "OpenAI";
 const unverifiedConnection = {
   status: "unverified" as const,
   label: "Embedding connection not verified.",
@@ -113,6 +116,7 @@ const verifiedConnection = {
   label:
     "Connected: OpenAI model access verified without generating embeddings.",
 };
+const verifiedOllamaConnection = { status: "connected" as const, label: "Connected: local Ollama model discovered." };
 const unavailableModel =
   "The selected embedding model is unavailable for this OpenAI account.";
 export function IndexConfirmation({
@@ -126,6 +130,7 @@ export function IndexConfirmation({
   cancel: () => void;
   confirm: () => void;
 }) {
+  const profile = embeddingProfile(quote.model);
   return (
     <Dialog
       open
@@ -139,8 +144,8 @@ export function IndexConfirmation({
             {quote.documents.map((x) => x.title).join(", ")}
           </Typography>
           <Typography>
-            {quote.strategy} · OpenAI · {quote.model} ·{" "}
-            {embeddingModels[quote.model].dimensions} dimensions
+            {quote.strategy} · {providerName(quote.model)} · {profile?.modelId} ·{" "}
+            {profile?.dimensions} dimensions
           </Typography>
           <Typography>{quote.collection}</Typography>
           <Typography>
@@ -152,7 +157,7 @@ export function IndexConfirmation({
             estimated USD
           </Typography>
           <Typography variant="body2">
-            Confirmation sends uncached chunk text to OpenAI. After
+            Confirmation sends uncached chunk text to {providerName(quote.model)}. After
             verification, superseded points owned by these documents may be
             removed.
           </Typography>
@@ -206,6 +211,7 @@ export function IndexPanel({
   comparison,
   selectedModel,
   onModelChange,
+  systemAssigned = false,
 }: {
   batches: ChunkBatch[];
   docIds: string[];
@@ -213,7 +219,13 @@ export function IndexPanel({
   comparison: boolean;
   selectedModel?: EmbeddingModel;
   onModelChange?: (model: EmbeddingModel) => void;
+  systemAssigned?: boolean;
 }) {
+  const local = !!selectedModel && embeddingProfile(selectedModel)?.provider === "ollama";
+  const configuration = local ? localProviderConfiguration : providerConfiguration;
+  const checkingAccess = local ? "Verifying local Ollama model access…" : "Verifying OpenAI model access…";
+  const verifiedAccess = local ? verifiedOllamaConnection : verifiedConnection;
+  const unavailable = local ? "The assigned embedding model is unavailable in Ollama." : unavailableModel;
   const [localModel, setLocalModel] = useState<EmbeddingModel>(
       defaultEmbeddingModel,
     ),
@@ -223,20 +235,20 @@ export function IndexPanel({
     [quote, setQuote] = useState<Quote>(),
     [connectionCheck, setConnectionCheck] = useState(0),
     [credential, setCredential] = useState(
-      () => credentials.getSnapshot().openai,
+      () => local ? undefined : credentials.getSnapshot().openai,
     ),
     [connection, setConnection] = useState<{
       status: "unverified" | "loading" | "connected" | "failed";
       label: string;
     }>(() => {
-      const cached = embeddingConnection(providerConfiguration, credential);
+      const cached = embeddingConnection(configuration, credential);
       if (cached.pending)
-        return { status: "loading", label: "Verifying OpenAI model access…" };
+        return { status: "loading", label: checkingAccess };
       if (cached.error) return { status: "failed", label: cached.error };
       if (cached.models)
         return cached.models.includes(selectedModel ?? localModel)
-          ? verifiedConnection
-          : { status: "failed", label: unavailableModel };
+          ? verifiedAccess
+          : { status: "failed", label: unavailable };
       return unverifiedConnection;
     }),
     [indexConnection, setIndexConnection] = useState<{
@@ -256,8 +268,8 @@ export function IndexPanel({
     promise: Promise<unknown>;
   } | null>(null);
   const connectionScope =
-    providerConfiguration.provider + "/" + providerConfiguration.endpoint;
-  const providerState = embeddingConnection(providerConfiguration, credential);
+    configuration.provider + "/" + configuration.endpoint;
+  const providerState = embeddingConnection(configuration, credential);
   const indexScope = `${strategy}/${model}/${connectionCheck}`;
   const latestIndexScope = useRef(indexScope);
   latestIndexScope.current = indexScope;
@@ -327,10 +339,11 @@ export function IndexPanel({
     setState(snapshot);
   }, []);
   useEffect(() => {
+    if (local) return;
     const update = () => setCredential(credentials.getSnapshot().openai);
     update();
     return credentials.subscribe(update);
-  }, []);
+  }, [local]);
   useEffect(() => {
     if (priorCredential.current !== credential) {
       priorCredential.current = credential;
@@ -452,12 +465,12 @@ export function IndexPanel({
       providerState.models?.includes(model)
     ) {
       setModels(providerState.models);
-      setConnection(verifiedConnection);
+      setConnection(verifiedAccess);
       return;
     }
     setConnection({
       status: "loading",
-      label: "Verifying OpenAI model access…",
+      label: checkingAccess,
     });
     const refreshModel =
       !!providerState.models && !providerState.models.includes(model);
@@ -478,8 +491,8 @@ export function IndexPanel({
           setModels(models);
           setConnection(
             models.includes(model)
-              ? verifiedConnection
-              : { status: "failed", label: unavailableModel },
+              ? verifiedAccess
+              : { status: "failed", label: unavailable },
           );
         }
       },
@@ -497,6 +510,9 @@ export function IndexPanel({
     credential,
     connectionScope,
     providerState,
+    checkingAccess,
+    verifiedAccess,
+    unavailable,
   ]);
   const providerConnected =
     connection.status === "connected" &&
@@ -633,7 +649,7 @@ export function IndexPanel({
                       .reduce((n, j) => n + j.expected, 0),
                     [
                       ...new Set(
-                        current.map((j) => j.model + " · " + j.dimensions),
+                        current.map((j) => (embeddingProfile(j.model)?.modelId ?? j.model) + " · " + j.dimensions),
                       ),
                     ].join(", ") || "—",
                     js.some((j) => j.tokens === null)
@@ -645,7 +661,7 @@ export function IndexPanel({
                         : js.reduce((n, j) => n + (j.cost ?? 0), 0),
                     ),
                     js.reduce((n, j) => n + j.duration_ms, 0) + " ms",
-                    collections[s],
+                    [...new Set(js.map(j => j.collection))].join(", ") || collections[s],
                     [...new Set(js.map((j) => j.status))].join(", ") ||
                       "Not Indexed",
                   ];
@@ -779,26 +795,28 @@ export function IndexPanel({
         <Stack spacing={1.5}>
           <TextField
             select
-            value="openai"
+            value={configuration.provider}
             label="Embedding provider"
+            disabled={systemAssigned}
             sx={{ maxWidth: 350 }}
           >
-            <MenuItem value="openai">OpenAI</MenuItem>
+            <MenuItem value={configuration.provider}>{providerName(model)}</MenuItem>
           </TextField>
           <TextField
             select
             value={model}
             label="Embedding model"
+            disabled={systemAssigned}
             sx={{ maxWidth: 350 }}
             onChange={(e) => setModel(e.target.value as EmbeddingModel)}
           >
-            {Object.keys(embeddingModels).map((m) => (
+            {(systemAssigned ? [model] : Object.keys(embeddingModels)).map((m) => (
               <MenuItem
                 key={m}
                 value={m}
                 disabled={!!models && !models.includes(m)}
               >
-                {m}
+                {embeddingProfile(m)?.modelId ?? m}
               </MenuItem>
             ))}
           </TextField>

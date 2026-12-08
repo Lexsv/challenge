@@ -1,5 +1,5 @@
 import { ollamaAdapter } from "./ollama-adapter.ts";
-import { ollamaRoute, ollamaOptions, publicOllamaModels, type OllamaModel } from "./ollama-protocol.ts";
+import { ollamaRoute, ollamaOptions, ollamaEmbeddingDimensions, publicOllamaModels, type OllamaModel } from "./ollama-protocol.ts";
 import { activeProviders, isActiveProvider } from "./active-providers.ts";
 import {embeddingModels,isEmbeddingModel} from "./embedding-config.ts";
 import {browserCatalogStorage, loadModelCatalog, ModelCatalog, publicCatalogModels, type CatalogStatus, type CatalogStorage} from './model-catalog-storage.ts';
@@ -320,6 +320,7 @@ export function createProviderRegistry(
     catalog:()=>(localCatalog.models??[]).map(m=>m.id),ollamaModel:localModel,baseUrl:()=>localCatalog.status.endpoint===ollamaRoute?undefined:localCatalog.status.endpoint,
     onEndpointChanged:()=>localCatalog.setEndpoint(registry.endpointFor('ollama')!),
     discover:localCatalog.discover,
+    embeddingCatalog:()=>(localCatalog.models??[]).filter(ollamaEmbeddingDimensions).map(model=>model.id),
     modelKinds:model=>{const m=localModel(model);return [...(m?.completion?['conversational']:[]),...(m?.embedding?['embedding']:[])];},
     capabilities:model=>{const m=localModel(model);return m?.local && m.completion && m.maxOutputTokens > 0 ?{structuredOutput:true,maxOutputTokens:m.maxOutputTokens,contextWindow:m.contextWindow,supportedParameters:{temperature:true,top_p:true,top_k:true,num_ctx:true,seed:true,think:m.thinking.length>0}}:undefined;},
     limits:model=>{const m=localModel(model);return m?.contextWindow ? m : undefined;},

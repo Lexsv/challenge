@@ -8,12 +8,19 @@ import {
   selectModel,
   inputTokens,
   embeddingGroups,
+  createEmbeddingProvider,
+  configuredEmbedding,
+  collectionForEmbedding,
   OpenAIEmbeddingProvider,
   vectorValid,
 } from "./knowledge-embeddings.mjs";
 import { QdrantVectorStore } from "./knowledge-vector-store.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { sha } from "./knowledge-chunk-integrity.mjs";
+import { createOllamaProvider } from "./ollama-provider.mjs";
+import { RetrievalService } from "./knowledge-retrieval.mjs";
+import { ConversationalRag } from "./conversational-rag.mjs";
+import { ragConfig } from "../src/knowledge-rag-config.ts";
 import {
   defaultEmbeddingModel as model,
   collections,
@@ -105,7 +112,7 @@ test("official client adapter requires exact collection contract, never replaces
     (e) => e.message.includes("403") && !e.message.includes("private"),
   );
 });
-function setup(options = {}) {
+function setup(options = {}, embeddingProvider) {
   const db = new DatabaseSync(":memory:");
   db.exec(
     "PRAGMA foreign_keys=ON; CREATE TABLE knowledge_documents(document_id TEXT PRIMARY KEY,processing_status TEXT,file_name TEXT);CREATE TABLE knowledge_batches(batch_id TEXT PRIMARY KEY,document_id TEXT REFERENCES knowledge_documents ON DELETE CASCADE,active INTEGER,integrity TEXT,status TEXT,source_hash TEXT,strategy TEXT,error TEXT); CREATE TABLE knowledge_chunks(chunk_id TEXT PRIMARY KEY,batch_id TEXT REFERENCES knowledge_batches ON DELETE CASCADE,payload TEXT,content_hash TEXT,chunk_index INTEGER);",
@@ -203,7 +210,7 @@ function setup(options = {}) {
       return batches.get(id);
     },
   };
-  const open = () => createIndexService(db, approved, provider, () => store, options);
+  const open = () => createIndexService(db, approved, embeddingProvider ?? provider, () => store, options);
   let service = open();
   async function start(b) {
     const q = await service.quote(b.strategy, [b.batch_id], model);
@@ -227,6 +234,99 @@ function setup(options = {}) {
     },
   };
 }
+
+test("local Ollama indexing, vector search and conversational RAG share one embedding space and preserve cloud points", async t => {
+  const assignment = { providerId: "ollama", modelId: "nomic-embed-text:latest" };
+  const calls = [];
+  let digest = "initial", reported = assignment.modelId, vectorSize = 3;
+  const ollama = createOllamaProvider({ baseUrl: "http://127.0.0.1:11434", fetcher: async (url, options) => {
+    assert.equal(new URL(url).origin, "http://127.0.0.1:11434");
+    const body = options.body && JSON.parse(options.body);
+    const path = new URL(url).pathname;
+    calls.push({ path, body });
+    if (path === "/api/tags") return Response.json({ models: [{ name: assignment.modelId, digest }] });
+    assert.equal(body.model, assignment.modelId);
+    if (path === "/api/show") return Response.json({ capabilities: ["embedding"], model_info: {
+      "general.architecture": "fixture", "fixture.embedding_length": 2,
+    }});
+    assert.equal(path, "/api/embed");
+    assert.equal(body.truncate, false);
+    return Response.json({ model: reported, embeddings: body.input.map(() => Array(vectorSize).fill(0.2)), prompt_eval_count: 4 });
+  }});
+  const forbidden = () => assert.fail("Unexpected OpenAI discovery or inference");
+  const provider = createEmbeddingProvider({ discoverOpenAI: forbidden, embedOpenAI: forbidden }, ollama);
+  const f = setup({}, provider);
+  t.after(async () => { await f.service.close(); f.db.close(); });
+  const batch = f.add("northline-fixture", ["Northline fixture inspection requires a torque check."]);
+  const chunk = batch.chunks[0];
+  const resolveEmbedding = selection => configuredEmbedding(selection, ollama);
+  const local = await resolveEmbedding(assignment), collection = collectionForEmbedding(strategy, local);
+  assert.equal(local.dimensions, 3);
+  assert.deepEqual(await f.service.discover("ollama"), [local.model]);
+  assert.notEqual(collection, name);
+  let initialized = false;
+  f.store.collection = async (named, profile, create, allowMissing) => {
+    assert.equal(named, collection);
+    assert.deepEqual(profile, local);
+    if (create) initialized = true;
+    if (!initialized && allowMissing) return null;
+    assert(initialized);
+    return { name: collection };
+  };
+  f.store.search = async (named, vector, ids, _limit, _threshold, docs) => {
+    assert.equal(named, collection);
+    assert(vectorValid(vector, local.dimensions));
+    assert.deepEqual(ids, [batch.batch_id]);
+    assert.deepEqual(docs, [batch.document_id]);
+    return [{ id: chunk.chunk_id, score: 0.95 }];
+  };
+  const oldPoint = { id: chunk.chunk_id, payload: { embedding_provider: "openai" } };
+  f.points.set(name + chunk.chunk_id, oldPoint);
+  assert.equal((await f.service.inspectEmbeddings(batch.batch_id, [chunk.chunk_id], local.model))[chunk.chunk_id].status, "missing");
+  assert.equal((await f.service.verify(local.model)).cost, 0);
+  const quote = await f.service.quote(strategy, [batch.batch_id], local.model);
+  assert.equal(quote.cost, 0);
+  assert.equal(initialized, false);
+  const { jobs } = f.service.confirm(quote.ticket, local.model);
+  await f.service.idle();
+  assert.equal(f.service.status().jobs.find(job => job.id === jobs[0]).status, "Indexed");
+  assert.deepEqual(f.points.get(name + chunk.chunk_id), oldPoint);
+  assert(f.points.has(collection + chunk.chunk_id));
+  await f.reopen();
+
+  const retrieval = new RetrievalService(f.service, provider, () => f.store, { resolveEmbedding });
+  const { topK, vectorTopK, lexicalTopK, finalTopK, threshold } = ragConfig;
+  const rag = { enabled: true, queryAnalysis: false, strategy, retrievalMode: "vector", documentIds: [batch.document_id], topK, vectorTopK, lexicalTopK, finalTopK, threshold };
+  const query = { ...rag, question: "What inspection does Northline require?" };
+  const stats = {};
+  const sources = await retrieval.retrieve({ ...query, embeddingAssignment: assignment }, stats);
+  assert.equal(sources[0].ref, "S1");
+  assert.equal(sources[0].chunk_id, chunk.chunk_id);
+  assert.equal(stats.embeddingCost, 0);
+  const answerAdapter = { context: { assess: async () => ({ tokens: 20, limit: 1000 }) } };
+  const conversation = new ConversationalRag({ retrieval, adapter: async () => answerAdapter }, {
+    turnId: randomUUID(), rag, provider: "ollama", model: "fixture-chat:latest", question: query.question, embeddingAssignment: assignment,
+  });
+  const response = await conversation.complete({ messages: [{ role: "user", content: query.question }], tools: [] }, async request => {
+    assert(request.messages.at(-1).content.includes(chunk.text));
+    return { text: JSON.stringify({ outcome: "answer", answer: "The inspection requires a torque check [S1].", quotations: [{ ref: "S1", text: "a torque check" }] }) };
+  }, answerAdapter);
+  assert.match(response.text, /\[S1\]/);
+  assert.equal(calls.filter(({path}) => path === "/api/embed").length, 5);
+
+  digest = "replacement";
+  vectorSize = 4;
+  await assert.rejects(retrieval.retrieve({ ...query, embeddingAssignment: assignment }, {}), /incompatible embedding assignment/);
+  await assert.rejects(provider.embedOne(local, "test"), /recorded embedding dimensions/);
+  digest = "initial";
+  vectorSize = 3;
+  assert.deepEqual(await resolveEmbedding(assignment), local);
+  reported = "other-model:latest";
+  await assert.rejects(provider.embedOne(local, "test"), /mismatched embedding model/);
+  reported = assignment.modelId;
+  vectorSize = 2;
+  await assert.rejects(provider.embedOne(local, "test"), /vector dimensions/);
+});
 test('single chunk generation persists a compatible vector without approval or indexing, rejects unknown and stale results, and serializes duplicates', async () => {
   const f=setup(), b=f.add(randomUUID(),['one synthetic chunk','another synthetic chunk']);
   f.db.prepare("UPDATE knowledge_batches SET status='Pending Approval' WHERE batch_id=?").run(b.batch_id);

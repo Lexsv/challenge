@@ -6,11 +6,14 @@ import { createProviderRegistry } from "../src/provider-registry.ts";
 import { createServerManagerLlmAdapter } from "./manager-llm-adapter.ts";
 import {
   ollamaModel,
+  publicOllamaModels,
   ollamaOptions,
   ollamaUsage,
   ollamaTiming,
 } from "../src/ollama-protocol.ts";
 import { finishMeter } from "../src/token-meter.ts";
+import { aiAssignmentProblem } from "../src/ai-configuration-capabilities.ts";
+import { configuredEmbedding, createEmbeddingProvider } from "./knowledge-embeddings.mjs";
 const metadata = {
   capabilities: ["completion", "tools", "thinking"],
   thinking: { values: [true, false], default: false },
@@ -36,13 +39,13 @@ const request = {
   messages: [{ role: "user", content: "Synthetic question" }],
   options: { num_predict: 256 },
 };
-function fixture(chat = () => Response.json(result), show = metadata) {
+function fixture(chat = () => Response.json(result), show = metadata, digest = () => "fixture-digest") {
   const calls = [];
   const fetcher = async (url, options) => {
     const body = options.body ? JSON.parse(options.body) : undefined;
     calls.push({ url, body, options });
     if (url.endsWith("/api/tags"))
-      return Response.json({ models: [{ name: "fixture:small" }] });
+      return Response.json({ models: [{ name: "fixture:small", digest: digest() }] });
     if (url.endsWith("/api/show")) return Response.json(show);
     return chat(body, options);
   };
@@ -55,6 +58,62 @@ function fixture(chat = () => Response.json(result), show = metadata) {
     }),
   };
 }
+
+test("embedding assignment offers verified output dimensions and excludes remote and chat-only models", async () => {
+  const id = request.model;
+  const embeddingMetadata = { capabilities: ["embedding"], model_info: { ...metadata.model_info, "fixture.embedding_length": 512 } };
+  const modes = [[embeddingMetadata, true], [{ ...embeddingMetadata, model_info: metadata.model_info }, true], [{ ...embeddingMetadata, remote_model: "remote" }, false], [metadata, false]];
+  for (const [show, supported] of modes) {
+    const denied = () => assert.fail("Cloud access is forbidden");
+    const f = fixture(body => {
+      assert(supported, "Do not probe remote or chat-only models");
+      assert.equal(body.model, id);
+      assert.equal(body.truncate, false);
+      assert.equal(body.input.length, 1);
+      return Response.json({ model: id, embeddings: [Array(768).fill(0.1)] });
+    }, show);
+    const registry = createProviderRegistry(undefined, {}, { ollamaDiscover: f.service.discover });
+    await registry.get("ollama").discover();
+    const assignment = { providerId: "ollama", modelId: id };
+    assert.deepEqual(registry.get("ollama").embeddingCatalog(), supported ? [id] : []);
+    assert.equal(!aiAssignmentProblem(registry, "embeddings", assignment), supported);
+    const provider = createEmbeddingProvider({ discoverOpenAI: denied, embedOpenAI: denied }, f.service);
+    if (supported) assert.equal((await configuredEmbedding(assignment, f.service)).dimensions, 768);
+    else await assert.rejects(configuredEmbedding(assignment, f.service), /assigned embedding model is unavailable/);
+    assert.equal((await provider.discover(true, "ollama")).length, supported ? 1 : 0);
+    assert.equal(f.calls.filter(({ url }) => url.endsWith("/api/embed")).length, supported ? 1 : 0);
+    if (show === embeddingMetadata) {
+      const [model] = await f.service.discover();
+      assert.equal(model.declaredEmbeddingDimensions, 512);
+      assert.equal(model.embeddingDimensions, 768);
+      const { embeddingDimensionSource: _source, ...cached } = model;
+      assert.equal(publicOllamaModels([cached])[0].embeddingDimensions, undefined);
+    }
+  }
+});
+
+test("an invalid Ollama probe is rejected and retried, and a new digest invalidates the verified dimensions", async () => {
+  const id = request.model;
+  let revision = "old", model = "wrong:tag", vectors = [[1, 2, 3]];
+  const f = fixture(() => Response.json({ model, embeddings: vectors }), { ...metadata, capabilities: ["embedding"] }, () => revision);
+  const assignment = { providerId: "ollama", modelId: id };
+  assert.equal((await f.service.discover())[0].embeddingDimensions, undefined);
+  model = id;
+  vectors = [[0, 0, 0]];
+  await assert.rejects(configuredEmbedding(assignment, f.service), /probe returned an invalid model or vector/);
+  vectors = [[1, 2, 3]];
+  const profile = await configuredEmbedding(assignment, f.service);
+  assert.equal(profile.dimensions, 3);
+  const provider = createEmbeddingProvider({}, f.service);
+  assert.equal((await provider.verify(profile)).dimensions, 3);
+  vectors = [[1, 2]];
+  await assert.rejects(provider.embedOne(profile, "changed result"), /vector dimensions/);
+  revision = "new";
+  assert.equal((await configuredEmbedding(assignment, f.service)).dimensions, 2);
+  const before = f.calls.filter(({url}) => url.endsWith("/api/embed")).length;
+  await assert.rejects(provider.embedOne(profile, "old profile"), /recorded embedding dimensions/);
+  assert.equal(f.calls.filter(({url}) => url.endsWith("/api/embed")).length, before);
+});
 test("native discovery, model capabilities, selected options and timing; no credential access", async () => {
   const f = fixture();
   const models = await f.service.discover();

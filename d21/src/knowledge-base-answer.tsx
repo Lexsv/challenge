@@ -1,4 +1,5 @@
 import { useRetrievalSettings } from "./knowledge-retrieval-state";
+import { embeddingModelLabel } from "./embedding-config";
 import { renderRetrievalSettings } from "./knowledge-retrieval-settings";
 import { llmUsage } from "./knowledge-llm-usage";
 import { QueryAnalysisDetails } from "./knowledge-query-analysis-details";
@@ -44,6 +45,7 @@ import {
 } from "./knowledge-rag-config";
 import { answerRequest, watchExecution } from "./knowledge-api";
 import type { ProviderRegistry } from "./provider-registry";
+import type { AiModelAssignment } from "./ai-configuration-contract";
 
 const metric = (value: number | null | undefined) =>
   typeof value === "number" && Number.isFinite(value)
@@ -67,7 +69,7 @@ export function RequestStatistics({ s }: { s: RagStats }) {
       value: s.returnedModel ?? s.model ?? "Unavailable",
     },
     ...(embedding
-      ? [{ label: "Embedding model", value: s.embeddingModel ?? "Unavailable" }]
+      ? [{ label: "Embedding model", value: embeddingModelLabel(s.embeddingModel) ?? "Unavailable" }]
       : []),
     { label: "Retrieval mode", value: retrievalModeLabel(s) },
     ...(s.enabled
@@ -403,22 +405,26 @@ export function KnowledgeAnswer({
   batches = [],
   index = emptyIndex,
   defaultModel,
+  systemAssignment,
   registry,
 }: {
   docs?: DocumentRecord[];
   batches?: ChunkBatch[];
   index?: IndexState;
   defaultModel: string;
+  systemAssignment?: AiModelAssignment | null;
   registry: ProviderRegistry;
 }) {
   const [question, setQuestion] = useState(""),
     [enabled, setEnabled] = useState(ragConfig.enabled),
-    [provider, setProvider] = useState("openai"),
-    [model, setModel] = useState(defaultModel),
+    [selectedProvider, setProvider] = useState<string>(),
+    [selectedModel, setModel] = useState<string>(),
     [result, setResult] = useState<RagResult | null>(null),
     [busy, setBusy] = useState(false),
     [modelSettingsAnchor, setModelSettingsAnchor] =
       useState<HTMLElement | null>(null);
+  const provider = selectedProvider ?? (systemAssignment === undefined ? "openai" : systemAssignment?.providerId ?? "");
+  const model = selectedModel ?? (systemAssignment === undefined ? defaultModel : systemAssignment?.modelId ?? "");
   const { retrievalMode, setRetrievalMode, strategy, setStrategy, k, setK,
     lexicalK, setLexicalK, hybridVectorK, setHybridVectorK, hybridLexicalK,
     setHybridLexicalK, finalK, setFinalK, threshold, setThreshold,
@@ -476,8 +482,8 @@ export function KnowledgeAnswer({
           ...effective,
           documentIds: enabled && selection !== null ? selectedIds : null,
           threshold: enabled ? effective.threshold : null,
-          provider,
-          model,
+          ...(systemAssignment && selectedProvider === undefined
+            ? {} : { provider, model }),
         }),
       );
     } catch {
@@ -661,6 +667,7 @@ export function KnowledgeAnswer({
                 label="Conversational model"
                 value={model}
                 onChange={(e) => {
+                  setProvider(provider);
                   setModel(e.target.value);
                   setResult(null);
                 }}

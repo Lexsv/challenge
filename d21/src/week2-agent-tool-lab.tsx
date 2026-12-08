@@ -1,4 +1,5 @@
 import { requiresProviderKey, isCredentialProvider } from "./active-providers";
+import { aiAssignmentProblem } from "./ai-configuration-capabilities";
 import { initializeChatRagSettings, useChatRagSettings } from "./conversational-rag-settings";
 import { appConfig, laboratoryWeek } from "./app-config.ts";
 import {ProviderField,CatalogModelField} from "./model-field";
@@ -241,6 +242,7 @@ type LabProps = {
   toolRegistry: ToolRegistry;
   registry: ProviderRegistry;
   openAIModel: string;
+  systemModel?: SessionModelPair | null;
   onOpenAIModelChange: (model: string) => void;
   openAIKey: string;
   openCodeKeys: OpenCodeKeys;
@@ -499,8 +501,13 @@ export function SessionChat(props: SessionChatProps) {
   const [slidingState, setSlidingState] = useState<ManagerConversationState>();
   const [stickyState, setStickyState] = useState<ManagerConversationState>();
   const [memoryState, setMemoryState] = useState<ManagerConversationState>();
-  const [selection,setSelection] = useState<SessionModelPair>({provider:'openai',model:props.openAIModel});
-  const [modelChoices,setModelChoices] = useState<Record<string,string>>({openai:props.openAIModel});
+  const [explicitSelection,setSelection] = useState<SessionModelPair>();
+  const selection = explicitSelection ?? (props.systemModel === undefined
+    ? {provider:'openai',model:props.openAIModel}
+    : props.systemModel ?? {provider:'',model:''});
+  const [modelChoices,setModelChoices] = useState<Record<string,string>>(
+    props.systemModel === undefined ? {openai:props.openAIModel} : {},
+  );
   const restoredSelection = useRef(false);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState('');
@@ -547,7 +554,7 @@ export function SessionChat(props: SessionChatProps) {
   };
   const current = sliding ? slidingState : sticky ? stickyState : memory ? memoryState : root;
   if (!current) return <Alert severity={switchError ? 'error' : 'info'}>{switchError || 'Loading context history…'}</Alert>;
-  return <Box sx={{minHeight:650}}><Box key={`${current.conversation.id}-${sliding ? 'sliding' : sticky ? 'sticky' : memory ? 'memory' : 'full'}`} sx={{animation:'contextFade 180ms ease-out','@keyframes contextFade':{from:{opacity:.72},to:{opacity:1}},'@media (prefers-reduced-motion: reduce)':{animation:'none'}}}><SessionChatView {...props} policyRoot={root.conversation.id} initialConversation={current} sliding={sliding} sticky={sticky} memory={memory} selection={selection} setSelection={setSelection} modelChoices={modelChoices} setModelChoices={setModelChoices} restoredSelection={restoredSelection} switchTab={switchTab} switching={switching} /></Box>{switchError && <Alert severity="error">{switchError}</Alert>}</Box>;
+  return <Box sx={{minHeight:650}}><Box key={`${current.conversation.id}-${sliding ? 'sliding' : sticky ? 'sticky' : memory ? 'memory' : 'full'}`} sx={{animation:'contextFade 180ms ease-out','@keyframes contextFade':{from:{opacity:.72},to:{opacity:1}},'@media (prefers-reduced-motion: reduce)':{animation:'none'}}}><SessionChatView {...props} policyRoot={root.conversation.id} initialConversation={current} sliding={sliding} sticky={sticky} memory={memory} selection={selection} inheritedSelection={explicitSelection === undefined} setSelection={setSelection} modelChoices={modelChoices} setModelChoices={setModelChoices} restoredSelection={restoredSelection} switchTab={switchTab} switching={switching} /></Box>{switchError && <Alert severity="error">{switchError}</Alert>}</Box>;
 }
 
 function SessionChatView({
@@ -567,7 +574,7 @@ function SessionChatView({
   active = true,
   title,
   sliding,
-  sticky, memory, selection, setSelection, modelChoices, setModelChoices, restoredSelection,
+  sticky, memory, selection, inheritedSelection, setSelection, modelChoices, setModelChoices, restoredSelection,
   switchTab,
   switching,
 }: {
@@ -590,7 +597,8 @@ function SessionChatView({
   sticky: boolean;
   memory: boolean;
   selection: SessionModelPair;
-  setSelection: Dispatch<SetStateAction<SessionModelPair>>;
+  inheritedSelection: boolean;
+  setSelection: (pair: SessionModelPair) => void;
   modelChoices: Record<string,string>;
   setModelChoices: Dispatch<SetStateAction<Record<string,string>>>;
   restoredSelection: {current:boolean};
@@ -717,9 +725,12 @@ function SessionChatView({
       const restored = restoreHistory(initialConversation, page.events);
       const accounting = restoreHistory(initialConversation, page.accountingEvents ?? page.events);
       setDialogueCounts(page.dialogueTokens); setSavedDialogueCount(page.dialogueCount);
-      const pair = restoreSessionModelPair(accounting, registry, openAIModel);
+      const pair = restoreSessionModelPair(accounting, registry, "");
       if (!restoredSelection.current) {
-        setSelection(pair); setModelChoices(current => ({ ...current, [pair.provider]: pair.model })); restoredSelection.current=true;
+        if (pair.model || pair.notice) {
+          setSelection(pair); setModelChoices(current => ({ ...current, [pair.provider]: pair.model }));
+        }
+        restoredSelection.current=true;
       }
       setConversation(restored);
       setHistoryLoaded(true);
@@ -768,7 +779,10 @@ function SessionChatView({
   // Root startup and explicit Refresh own discovery; Chat only observes catalog changes.
   useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
   const providerModels = registry.modelOptionsFor(provider);
-  const selectionProblem = !isWeek2Provider(provider) ? unsupportedWeek2ProviderMessage : selectedModel && !providerModels.includes(selectedModel) ? 'The selected model is unavailable for this provider. Select an available model.' : '';
+  const selectionProblem = !provider && inheritedSelection ? "AI Configuration is unavailable." :
+    !isWeek2Provider(provider) ? unsupportedWeek2ProviderMessage :
+    selectedModel && !providerModels.includes(selectedModel) ? 'The selected model is unavailable for this provider. Select an available model.' :
+    inheritedSelection && selectedModel ? aiAssignmentProblem(registry, "managerChat", { providerId: provider, modelId: selectedModel }) ?? "" : "";
   const selectedKey = provider === "openai" ? openAIKey : (provider === "opencode-console" ? openCodeKeys[provider] : "");
   const providerLabel = registry.displayName(provider);
   const credentialStates = useSyncExternalStore(credentials.subscribe, credentials.getSnapshot, credentials.getSnapshot);
@@ -838,6 +852,8 @@ function SessionChatView({
       category: 'SYSTEM', status: 'failed', description,
     }]),
     onAccepted: () => {
+      setSelection({provider,model:selectedModel});
+      setModelChoices(current => ({...current,[provider]:selectedModel}));
       setRunning(true); setInput(""); setInstructionNotice(''); setInstructionSuccess(''); stickToBottomRef.current=true;
       const previous=uncertainTurn.current;
       const id=previous?.question===input.trim() && previous.provider===provider && previous.model===selectedModel ? previous.id : crypto.randomUUID();

@@ -67,3 +67,9 @@ work/
 *.mp4
 /local-config/
 /runtime-logs/
+
+# Local CodeGraph installation, configuration, instructions and index.
+/.codex/
+/.codegraph/
+/AGENTS.md
+/codegraph.json

@@ -2,8 +2,27 @@ import { appConfig } from "./app-config.ts";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App, LabsWeekTabs } from "./main";
+import { AiConfigurationPage } from "./ai-configuration-page";
+import { aiSystemDefaults } from "./ai-configuration-contract";
+import { createProviderRegistry } from "./provider-registry";
 
 describe("application shell", () => {
+  it("keeps the AI configuration sections with Apply and Restore Default in the inspector", () => {
+    const html = renderToStaticMarkup(<AiConfigurationPage
+      configuration={{ schemaVersion: 1, revision: 1, activeRevision: 1, updatedAt: 1, assignments: aiSystemDefaults, draft: null }}
+      registry={createProviderRegistry()} onChange={() => {}} />);
+    expect(html).toContain("AI Configuration actions");
+    expect(html).toContain("RAG &amp; knowledge");
+    expect(html).toContain("Worker");
+    expect(html).not.toContain("All groups");
+    expect(html).not.toContain("Save Draft");
+    expect(html).not.toContain("Export JSON");
+    const inspector = html.slice(html.indexOf('aria-label="Component configuration"'));
+    expect(inspector).toContain(">Apply</button>");
+    expect(inspector).toContain(">Restore Default</button>");
+    expect(html.slice(0, html.indexOf('aria-label="Component configuration"'))).not.toContain(">Apply</button>");
+  });
+
   it("exposes the navigation pages and keeps the batch action in Labs week 1", () => {
     const html = renderToStaticMarkup(<App />);
     const primaryTabs = html.slice(
@@ -17,7 +36,7 @@ describe("application shell", () => {
         primaryTabs.matchAll(/aria-controls="panel-([^"]+)"/g),
         (match) => match[1],
       ),
-    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings"]);
+    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings", "ai-configuration"]);
     expect(primaryTabs).toContain('aria-label="Labs"');
     expect(primaryTabs).toContain('aria-label="Plugins"');
     expect(primaryTabs).toContain('aria-orientation="vertical"');

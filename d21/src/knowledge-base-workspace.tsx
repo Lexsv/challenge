@@ -1,7 +1,8 @@
 import { StatisticsViewSelector } from './knowledge-statistics';
 import { SimpleQueryHistory } from './knowledge-history-simple';
 import { KnowledgeExplorer } from "./knowledge-explorer";
-import { defaultEmbeddingModel, type EmbeddingModel } from "./embedding-config";
+import { defaultEmbeddingModel, isEmbeddingModel, ollamaEmbeddingKey, type EmbeddingModel } from "./embedding-config";
+import { ollamaEmbeddingDimensions } from "./ollama-protocol";
 import ScatterPlotOutlined from "@mui/icons-material/ScatterPlotOutlined";
 import FolderOutlined from "@mui/icons-material/FolderOutlined";
 import AddOutlined from "@mui/icons-material/AddOutlined";
@@ -14,7 +15,7 @@ import {
 import { indexRequest } from "./knowledge-api";
 import { strategies } from "./knowledge-chunk-config";
 import { IndexPanel } from "./knowledge-index-panel";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from "@mui/material";
 import ChatBubbleOutline from "@mui/icons-material/ChatBubbleOutline";
 import LayersOutlined from "@mui/icons-material/LayersOutlined";
@@ -31,6 +32,7 @@ import type { ChunkBatch } from "./knowledge-chunk-config";
 import { chunkRequest, documentsRequest } from "./knowledge-api";
 import { isProcessing, type DocumentRecord } from "./knowledge-ingestion";
 import type { ProviderRegistry } from "./provider-registry";
+import type { AiModelAssignment } from "./ai-configuration-contract";
 const tabs = ["Answer", "Chunks", "Statistics", "3D Explorer"] as const;
 const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />, <ScatterPlotOutlined />];
 type Tab = (typeof tabs)[number] | "Chat";
@@ -101,11 +103,15 @@ export function DocumentHeaderControls({
 export function KnowledgeBaseWorkspace({
   registry,
   defaultModel,
+  answerAssignment,
+  embeddingAssignment,
   active = true,
   chat,
 }: {
   registry: ProviderRegistry;
   defaultModel: string;
+  answerAssignment?: AiModelAssignment | null;
+  embeddingAssignment?: AiModelAssignment | null;
   active?: boolean;
   chat?: import("react").ReactNode;
 }) {
@@ -123,7 +129,18 @@ export function KnowledgeBaseWorkspace({
     [busy, setBusy] = useState(false),
     [actionError, setActionError] = useState("");
   const [index, setIndex] = useState<IndexState>(emptyIndex);
-  const [embeddingModel, setEmbeddingModel] = useState<EmbeddingModel>(defaultEmbeddingModel);
+  const [localEmbeddingModel, setEmbeddingModel] = useState<EmbeddingModel>(defaultEmbeddingModel);
+  useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
+  const ollama = registry.get("ollama");
+  const localAssignedId = embeddingAssignment?.providerId === "ollama" ? embeddingAssignment.modelId : undefined;
+  const dimensions = localAssignedId ? ollamaEmbeddingDimensions(ollama?.ollamaModel?.(localAssignedId)) : undefined;
+  useEffect(() => {
+    if (active && tab === "Chunks" && localAssignedId)
+      void ollama?.discover?.(true).catch(() => {});
+  }, [active, tab, localAssignedId, ollama]);
+  const embeddingModel = embeddingAssignment === undefined ? localEmbeddingModel :
+    embeddingAssignment?.providerId === "openai" && isEmbeddingModel(embeddingAssignment.modelId)
+      ? embeddingAssignment.modelId : localAssignedId && dimensions ? ollamaEmbeddingKey(localAssignedId, dimensions) : null;
   const pendingDocs = pendingChunks(docs, batches);
   const workspace = useRef<HTMLDivElement>(null);
   const request = useRef(0);
@@ -310,6 +327,7 @@ export function KnowledgeBaseWorkspace({
             batches={batches}
             index={index}
             defaultModel={defaultModel}
+            systemAssignment={answerAssignment}
           />
         </Box>
         {tab === "3D Explorer" && <KnowledgeExplorer indexRevision={JSON.stringify(index.eligible)} />}
@@ -340,14 +358,18 @@ export function KnowledgeBaseWorkspace({
                     canGenerate={ready.length > 0 && !busy && !generating}
                     generate={() => void act()}
                   />
-                  <IndexPanel
+                  {embeddingModel ? <IndexPanel
+                    key={embeddingModel}
                     batches={scoped}
                     docIds={scope.map((d) => d.document_id)}
                     strategy={strategy}
                     comparison={false}
                     selectedModel={embeddingModel}
+                    systemAssigned={embeddingAssignment !== undefined}
                     onModelChange={setEmbeddingModel}
-                  />
+                  /> : registry.catalogStatus("ollama").state === "refreshing" && localAssignedId
+                    ? <Alert severity="info">Discovering the assigned Ollama embedding model…</Alert>
+                    : <Alert severity="error">The embedding assignment is unavailable. Check AI Configuration.</Alert>}
                 </Stack>
                 <StoredChunks
                   batches={batches.filter((b) => b.strategy === strategy)}

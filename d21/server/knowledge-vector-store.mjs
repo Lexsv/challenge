@@ -55,12 +55,13 @@ export class QdrantVectorStore {
       );
     }
   }
-  async collection(name, profile, create = false) {
+  async collection(name, profile, create = false, allowMissing = false) {
     return this.safe(async () => {
       const existence = await this.client.collectionExists(name);
       if (typeof existence?.exists !== 'boolean')
         throw new IndependentRetrievalFailure('Invalid Qdrant collection-existence response.',502);
       if (!existence.exists) {
+        if (allowMissing && !create) return null;
         if (!create)
           throw new IndependentRetrievalFailure(
             "Collection is missing. Initialize the local collections.",

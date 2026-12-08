@@ -19,6 +19,9 @@ export type OllamaModel = {
   name: string;
   completion: boolean;
   embedding: boolean;
+  declaredEmbeddingDimensions?: number;
+  embeddingDimensions?: number;
+  embeddingDimensionSource?: "probe";
   local: boolean;
   contextWindow: number;
   maxContextWindow: number;
@@ -83,6 +86,7 @@ export function ollamaModel(id: string, raw: unknown): OllamaModel {
       ? info?.[architecture + ".context_length"]
       : undefined;
   const max = count(context) ? context : 0;
+  const dimensions = typeof architecture === "string" ? info?.[architecture + ".embedding_length"] : undefined;
   const thinkingInfo = v.thinking as
     { values?: unknown; default?: unknown } | undefined;
   const thinking = thinkingInfo?.values;
@@ -97,6 +101,7 @@ export function ollamaModel(id: string, raw: unknown): OllamaModel {
     name: id,
     completion,
     embedding: caps.includes("embedding"),
+    ...(count(dimensions) && dimensions > 0 ? { declaredEmbeddingDimensions: dimensions } : {}),
     local,
     contextWindow: Math.min(max, 32768),
     maxContextWindow: max,
@@ -112,7 +117,7 @@ export function ollamaModel(id: string, raw: unknown): OllamaModel {
 export function ollamaOptions(config: Settings, metadata: OllamaModel) {
   if (!metadata.local || !metadata.completion || metadata.maxOutputTokens <= 0)
     throw new OllamaValidationError(
-      "Select an installed local conversational model with usable context metadata. Embedding execution is not available in Stage 2.",
+      "Select an installed local conversational model with usable context metadata.",
     );
   if (config.reasoning)
     throw new OllamaValidationError(
@@ -177,10 +182,19 @@ export function publicOllamaModels(value: unknown): OllamaModel[] {
     if (!m || !validOllamaModel(m.id) || typeof m.name !== 'string' ||
         !['completion','embedding','local','tools'].every(k => typeof m[k] === 'boolean') ||
         !['contextWindow','maxContextWindow','maxOutputTokens'].every(k => count(m[k])) ||
+        (m.embeddingDimensions !== undefined && (!count(m.embeddingDimensions) || m.embeddingDimensions === 0)) ||
         !Array.isArray(m.thinking) || !m.thinking.every((v:unknown) => typeof v === 'boolean') ||
         (m.thinkingDefault !== undefined && typeof m.thinkingDefault !== 'boolean')) throw new OllamaValidationError('Invalid Ollama catalog.');
+    const dimensions = ollamaEmbeddingDimensions(m);
     return { id:m.id,name:m.name,completion:m.completion,embedding:m.embedding,local:m.local,
       contextWindow:m.contextWindow,maxContextWindow:m.maxContextWindow,maxOutputTokens:m.maxOutputTokens,
-      tools:m.tools,thinking:[...m.thinking],...(m.thinkingDefault===undefined?{}:{thinkingDefault:m.thinkingDefault}) };
+      tools:m.tools,thinking:[...m.thinking],...(m.thinkingDefault===undefined?{}:{thinkingDefault:m.thinkingDefault}),
+      ...(count(m.declaredEmbeddingDimensions) && m.declaredEmbeddingDimensions > 0 ? { declaredEmbeddingDimensions: m.declaredEmbeddingDimensions } : {}),
+      ...(dimensions === undefined ? {} : { embeddingDimensions: dimensions, embeddingDimensionSource: 'probe' }) };
   });
+}
+
+export function ollamaEmbeddingDimensions(model: OllamaModel | undefined) {
+  const dimensions = model?.embeddingDimensions;
+  return model?.embedding && model.local && model.embeddingDimensionSource === "probe" && count(dimensions) && dimensions > 0 ? dimensions : undefined;
 }

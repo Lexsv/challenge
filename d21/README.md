@@ -1,8 +1,8 @@
-# LLM & RAG Laboratory — Days 21–26
+# LLM & RAG Laboratory — Days 21–27
 
 An educational application for comparing retrieval strategies and building cited,
 multi-turn conversations over a local document collection, with local-model evaluation
-and durable experiment reports. Days 21–26 share this
+and durable experiment reports. Days 21–27 share this
 `d21/` project; earlier chat, memory, MCP and scheduler labs remain available.
 The owner accepted the current functionality and UI as a **bounded educational
 MVP**. Strict frozen QA criteria were not fully met; this is not a production-ready
@@ -18,6 +18,7 @@ system or a guarantee of answer accuracy.
 | 24 | Structured citations with literal quotation validation, insufficient-evidence handling and optional Query Analysis; historical source inspection and comparative evaluation. |
 | 25 | Conversational RAG, contextual EN/RU reconstruction, topic references and clarification; Task Memory and durable sessions; message-level execution details and usage accounting. |
 | 26 | Native Ollama integration, explicit provider/model isolation, capability-based discovery, Thinking controls and native metrics; durable Week 1 experiments, comparison reports and execution diagnostics. |
+| 27 | Centralized AI Configuration for seven system components, per-component model controls, local Ollama embeddings, and runtime validation of embedding dimensions and Qdrant compatibility. |
 
 In **Labs → Week 5**, use **Q&A** to select the shared retrieval configuration.
 **Chat** uses that configuration with session-specific RAG, Query Analysis and
@@ -30,9 +31,9 @@ provider totals and the Session Summary without duplicate answer previews.
 
 In **Providers**, installed Ollama models are discovered through native `/api/tags`
 and `/api/show`. Conversational and Embedding classifications come from capabilities;
-embedding-only models cannot be used for chat. **Local embedding execution is not
-implemented**. Catalogs are cached per endpoint in the browser, refreshed once per
-application startup and manually on demand; cached availability is visibly unverified.
+embedding-only models cannot be used for chat. Catalogs are cached per endpoint
+in the browser, refreshed at startup and on demand. Cached availability is
+visibly unverified.
 
 Select provider and model explicitly. Native `/api/chat` receives conversation
 history and supported settings: Thinking on/off, temperature, Top P, Top K, context
@@ -55,6 +56,27 @@ Incomplete answers remain unevaluated.
 Native usage and durations supply generation/prompt-processing speed, model loading,
 generation and total duration. Missing telemetry and local inference cost display
 **N/A**. Generation speed uses generation duration, not wall-clock request duration.
+
+## Day 27 — AI Configuration and local embeddings
+
+Open **AI Configuration** to assign provider and model pairs for **Manager Chat**,
+**Profile Instruction Detector**, **Knowledge Base Q&A**, **Embeddings**,
+**Architect**, **Evaluator**, and the Worker's **AI Validator**. Each component's
+inspector has **Apply** and **Restore Default** controls for that assignment.
+**Restore All System Defaults** resets all seven assignments. The app validates
+provider capabilities for each component and preserves individual agent settings
+and historical execution records.
+
+Ollama can generate text and embeddings locally. The **Embeddings** assignment
+is shared by Knowledge Base indexing and vector retrieval. A native embedding
+probe verifies the effective output dimensions at runtime, and the backend caches
+the result by installed model digest for the lifetime of the process. Qdrant
+collections are checked against the recorded provider, model and vector dimensions.
+Existing indexes are preserved and any reindexing requires explicit confirmation.
+Provider failures do not trigger silent cloud fallback.
+
+Local end-to-end verification used the running application, Ollama and Qdrant
+with zero paid AI usage. The release passed owner acceptance.
 
 ## Architecture
 

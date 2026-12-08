@@ -8,7 +8,7 @@ import { HybridRetrievalService } from "./knowledge-hybrid.mjs";
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
 import { llmUsage } from "../src/knowledge-llm-usage.ts";
 import { estimateContextInput } from "../src/token-meter.ts";
-import { embeddingPricing } from "../src/embedding-config.ts";
+import { embeddingPricing, embeddingProfile } from "../src/embedding-config.ts";
 import { inputTokens } from "./knowledge-embeddings.mjs";
 import { strategies } from "../src/knowledge-chunk-config.ts";
 import {
@@ -437,8 +437,11 @@ export class RagService {
         try { stats.contextTokens=q.enabled ? sources.reduce((n,source)=>n+inputTokens(source.text),0) : null; stats.contextTokenMethod=q.enabled?'local cl100k_base estimate of chunk text only':null; }
         catch { stats.contextTokens=null; }
       }
-      const embeddingRate=stats.embeddingModel ? embeddingPricing('openai',stats.embeddingModel) : undefined;
-      stats.pricingSnapshot={llm:stats.llmPricing??null,embedding:embeddingRate?{...embeddingRate,provider:'openai',model:stats.embeddingModel,unit:'USD per 1M tokens',source:'openai-model-page'}:null,method:'Provider usage multiplied by captured rates; cached-token buckets use the existing token accounting service.'};
+      const embedding = stats.embeddingModel ? embeddingProfile(stats.embeddingModel) : undefined;
+      const embeddingRate = embedding?.provider === 'ollama'
+        ? { inputPerMillion: 0, currency: 'USD', source: 'local-runtime' }
+        : embedding && { ...embeddingPricing(embedding.provider,embedding.modelId), source: 'openai-model-page' };
+      stats.pricingSnapshot={llm:stats.llmPricing??null,embedding:embeddingRate?{...embeddingRate,provider:embedding.provider,model:embedding.modelId,unit:'USD per 1M tokens'}:null,method:'Provider usage multiplied by captured rates; cached-token buckets use the existing token accounting service.'};
       const included=new Set(dispatched ? sources.map(s=>s.chunk_id) : []);
       if(Array.isArray(stats.rawCandidates))stats.rawCandidates=stats.rawCandidates.map(candidate=>({...candidate,included_in_context:candidate.accepted===false ? false : dispatched ? included.has(candidate.chunk_id) : null}));
       if (stats.hybrid) {
@@ -468,7 +471,7 @@ export class RagService {
     }
   }
 }
-export function ragRoutes(service) {
+export function ragRoutes(service, options = {}) {
   return async (req, path, reply) => {
     if (path !== ragRoute) return false;
     if (req.method !== "POST" || !localUiRequest(req, "knowledge")) {
@@ -478,7 +481,22 @@ export function ragRoutes(service) {
       return true;
     }
     try {
-      const { status, body } = await service.ask(await readConfig(req));
+      const input = await readConfig(req);
+      const assignments = options.activeAssignments?.();
+      if (assignments && input && typeof input === "object") {
+        delete input.embeddingAssignment;
+        if (input.enabled && input.retrievalMode !== "lexical")
+          input.embeddingAssignment = assignments.embeddings;
+      }
+      if (assignments && input && typeof input === "object" &&
+          !Object.hasOwn(input, "provider") && !Object.hasOwn(input, "model")) {
+        const assignment = assignments.knowledgeAnswer;
+        const problem = await options.assignmentProblem("knowledgeAnswer", assignment);
+        if (problem) throw new DocumentProblem(problem, 422);
+        input.provider = assignment.providerId;
+        input.model = assignment.modelId;
+      }
+      const { status, body } = await service.ask(input);
       reply(status, body);
     } catch (e) {
       reply(e.status ?? 500, {

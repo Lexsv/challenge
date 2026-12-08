@@ -1,4 +1,5 @@
 import { llmUsage } from "./knowledge-llm-usage";
+import { embeddingModelLabel } from "./embedding-config";
 import { compareBatches } from "./knowledge-comparison-data";
 import { HybridCandidates } from "./knowledge-hybrid-candidates";
 import type { HybridDiagnostics, RagStats, QueryAnalysisSnapshot } from "./knowledge-rag-config";
@@ -785,7 +786,7 @@ export function QueryDetailBody({ row }: { row: RecordRow }) {
             row.request.documentIds ??
             "All eligible documents",
         )}
-        {line("Embedding model", s.embeddingModel)}
+        {line("Embedding model", embeddingModelLabel(s.embeddingModel))}
         {line("Top K", row.request.topK)}
         {hybrid && line("Vector / Lexical / Final Top K", `${row.request.vectorTopK} / ${row.request.lexicalTopK} / ${row.request.finalTopK}`)}
         {line(

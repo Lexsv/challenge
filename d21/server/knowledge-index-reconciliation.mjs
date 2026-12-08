@@ -1,9 +1,8 @@
 import { identity } from "./knowledge-embedding-service.mjs";
-import { selectModel, vectorValid } from "./knowledge-embeddings.mjs";
+import { collectionForEmbedding, selectModel, vectorValid } from "./knowledge-embeddings.mjs";
 import { samePayload, splitPages } from "./knowledge-vector-store.mjs";
 import { sha } from "./knowledge-chunk-integrity.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
-import { collections } from "../src/embedding-config.ts";
 import { rememberVectorPoints } from "./knowledge-vector-cleanup.mjs";
 
 const problem = (message) => new DocumentProblem(message, 409);
@@ -45,7 +44,7 @@ export async function reconcileIndexJob(
       b.strategy !== job.strategy ||
       b.source_hash !== job.source_hash ||
       job.dimensions !== profile.dimensions ||
-      job.collection !== collections[b.strategy] ||
+      job.collection !== collectionForEmbedding(b.strategy,profile) ||
       sql(
         "SELECT processing_status FROM knowledge_documents WHERE document_id=?",
       ).get(b.document_id)?.processing_status !== "Ready"

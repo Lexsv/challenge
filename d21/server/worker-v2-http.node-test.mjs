@@ -58,15 +58,15 @@ test('V2 HTTP sessions collect, evaluate, complete, and survive restart',async()
  }finally{if(server?.listening)await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });
 
-test('trusted adapter requires explicit worker selection, uses server criteria and rejects a stale evaluation',async t=>{
+test('trusted adapter uses the active system assignment and retains admitted evaluation against a stale Worker revision',async t=>{
  const priorProvider=process.env.DAY18_WORKER_VALIDATOR_PROVIDER,priorModel=process.env.DAY18_WORKER_VALIDATOR_MODEL;
  delete process.env.DAY18_WORKER_VALIDATOR_PROVIDER;delete process.env.DAY18_WORKER_VALIDATOR_MODEL;
  t.after(()=>{for(const [key,value] of [['DAY18_WORKER_VALIDATOR_PROVIDER',priorProvider],['DAY18_WORKER_VALIDATOR_MODEL',priorModel]]){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
- const dir=await mkdtemp(join(tmpdir(),'worker-v2-provider-'));let server,release,entered;const gate=new Promise(resolve=>{release=resolve;}), arrived=new Promise(resolve=>{entered=resolve;});let providerCalls=0;
+ const dir=await mkdtemp(join(tmpdir(),'worker-v2-provider-'));let server,release,entered;const gate=new Promise(resolve=>{release=resolve;}), arrived=new Promise(resolve=>{entered=resolve;});const models=[];
  try{
   server=createSessionServer(join(dir,'test.sqlite'),{instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},workerValidatorTransport:async(_provider,body)=>{
-   assert.equal(_provider,"openai");assert.equal(body.model,"gpt-5.6-luna");
-   providerCalls++;entered();await gate;
+   assert.equal(_provider,"openai");models.push(body.model);
+   entered();await gate;
    const message=body.input.find(item=>item.role==='user');const input=JSON.parse(message.content);
    const findings=input.results.map(item=>({stepId:item.stepId,passed:true,reason:'Reviewed',evidence:item.result}));
    return {status:200,body:{output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({evaluable:true,success:true,reason:'Reviewed all steps.',errorCount:0,findings})}]}]}};
@@ -77,13 +77,20 @@ test('trusted adapter requires explicit worker selection, uses server criteria a
   const command=(action,payload={})=>({requestId:`id-${++n}`,expectedRevision:revision++,action,payload});
   assert.equal((await post(url,command('start'))).status,200);
   for(let i=0;i<5;i++){assert.equal((await post(url,command('submit',{result:{type:'action',status:'completed'}}))).status,200);if(i<4)assert.equal((await post(url,command('next'))).status,200);}
-  const missing=await post(url,{requestId:'missing-worker-config',expectedRevision:revision,action:'validate',payload:{}});
-  assert.equal(missing.status,503);assert.equal(missing.body.code,'validation_unavailable');assert.equal(providerCalls,0);
-  process.env.DAY18_WORKER_VALIDATOR_PROVIDER='openai';process.env.DAY18_WORKER_VALIDATOR_MODEL='gpt-5.6-luna';
+  const headers={'Content-Type':'application/json','X-Day18-UI':'ai-configuration'};
+  const configUrl=base+'/api/ai-configuration';
+  const currentConfig=await (await fetch(configUrl,{headers})).json();
+  const applied=await fetch(configUrl+'/apply',{method:'PUT',headers,body:JSON.stringify({
+    expectedRevision:currentConfig.revision,assignments:{...currentConfig.assignments,workerValidator:{providerId:'openai',modelId:'gpt-5.6-luna'}},
+  })});
+  assert.equal(applied.status,200);
+  const active=await applied.json();
+  process.env.DAY18_WORKER_VALIDATOR_PROVIDER='openai';process.env.DAY18_WORKER_VALIDATOR_MODEL='unsupported';
   const evaluation=post(url,command('validate'));await arrived;
+  assert.equal((await fetch(configUrl+'/restore',{method:'POST',headers,body:JSON.stringify({expectedRevision:active.revision})})).status,200);
   // A concurrent valid navigation invalidates the exact captured revision.
   assert.equal((await post(url,{requestId:'concurrent-back',expectedRevision:revision-1,action:'back',payload:{}})).status,200);
-  release();const result=await evaluation;assert.equal(result.status,409);assert.equal(result.body.code,'revision_conflict');assert.equal(providerCalls,1);
+  release();const result=await evaluation;assert.equal(result.status,409);assert.equal(result.body.code,'revision_conflict');assert.deepEqual(models,['gpt-5.6-luna']);
   const current=await (await fetch(`${base}/api/worker-sessions/${id}/status`)).json();assert.equal(current.evaluation,null);assert.equal(current.session.state,'in_progress');
   const template=await post('/api/worker-templates',{name:'Single task',description:'',rules:'PRIVATE-RULE',document:{schemaVersion:2,steps:[{id:'task',type:'action',prompt:'Inspect',evaluation:{kind:'acceptance_criteria',criteria:'PRIVATE-CRITERION'}}]}});assert.equal(template.status,201);
   const fresh=await post('/api/worker-sessions',{name:'Fresh',profileId:'general',templateId:template.body.id}),freshId=fresh.body.id,freshUrl=`/api/worker-sessions/${freshId}/actions`;
@@ -91,7 +98,7 @@ test('trusted adapter requires explicit worker selection, uses server criteria a
   assert.equal((await post(freshUrl,{requestId:'start',expectedRevision:1,action:'start',payload:{}})).status,200);
   assert.equal((await post(freshUrl,{requestId:'submit',expectedRevision:2,action:'submit',payload:{result:{type:'action',status:'completed'}}})).status,200);
   assert.equal((await post(freshUrl,{requestId:'validate',expectedRevision:3,action:'validate',payload:{}})).status,200);
-  const freshStatus=await (await fetch(`${base}/api/worker-sessions/${freshId}/status`)).json();assert.equal(freshStatus.evaluation.success,true);assert.equal(providerCalls,2);
+  const freshStatus=await (await fetch(`${base}/api/worker-sessions/${freshId}/status`)).json();assert.equal(freshStatus.evaluation.success,true);assert.deepEqual(models,['gpt-5.6-luna','gpt-5.6-terra']);
  }finally{release?.();if(server?.listening)await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });
 

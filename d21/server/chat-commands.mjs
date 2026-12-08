@@ -33,6 +33,8 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
   async function submit(s, body, {week4 = false, interactive = false, issueLease, trace} = {}) {
     const input = validate(body, s, options.providerAvailable);
     if (input.rag && !week4) throw new InvariantError(400, "Conversational RAG requires the durable chat pipeline.");
+    if (input.rag?.enabled && input.rag.retrievalMode !== "lexical")
+      input.embeddingAssignment = options.embeddingAssignment?.();
     if (trace) Object.assign(trace, {turnId: input.turnId, stage: "session_initialization"});
     if (options.scheduledTasks?.reserved(input.turnId))
       throw new InvariantError(403, "Turn ID belongs to a scheduled occurrence.");

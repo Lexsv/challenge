@@ -3,6 +3,7 @@ import { createSessionServer } from '../server/sessions.mjs';
 import { createInstructionDetectorStartup } from '../server/instruction-detector-startup';
 import { restoreHistory } from './conversation-history';
 import { aggregateSessionStats } from './session-stats';
+import { aiConfigurationRoute, type AiModelAssignment } from './ai-configuration-contract';
 
 const servers:ReturnType<typeof createSessionServer>[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(server=>new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))));});
@@ -14,7 +15,13 @@ async function start(options:NonNullable<Parameters<typeof createSessionServer>[
   const address=server.address();if(!address || typeof address==='string')throw Error('address');
   const base=`http://127.0.0.1:${address.port}`;
   const request=(path:string,body?:unknown)=>fetch(base+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  return {request};
+  const assignDetector = async (assignment: AiModelAssignment) => {
+    const headers={'Content-Type':'application/json','X-Day18-UI':'ai-configuration'};
+    const current=await (await fetch(base+aiConfigurationRoute,{headers})).json();
+    return fetch(base+aiConfigurationRoute+'/apply',{method:'PUT',headers,
+      body:JSON.stringify({expectedRevision:current.revision,assignments:{...current.assignments,instructionDetector:assignment}})});
+  };
+  return {request,assignDetector};
 }
 async function fixture(options:NonNullable<Parameters<typeof createSessionServer>[1]>={},general=false){
   const app=await start(options);
@@ -202,10 +209,13 @@ it('fails detection without a provider call if extraction accounting cannot be r
   expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
 });
 
-it('isolation: profile extraction uses the completed turn selection, never the separately configured detector model',async()=>{
+it('profile extraction retains the system model captured at turn preparation on the answer provider',async()=>{
   const transport=successTransport();
   const f=await fixture({instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
-  const context=await (await f.prepare()).json();await f.archive('completed',{provider:'openai',model:'gpt-5.6-luna'});
+  expect((await f.assignDetector({providerId:'openai',modelId:'gpt-5.6-luna'})).status).toBe(200);
+  const context=await (await f.prepare()).json();
+  expect((await f.assignDetector({providerId:'openai',modelId:'gpt-5.6-terra'})).status).toBe(200);
+  await f.archive('completed',{provider:'openai',model:'gpt-5.6-terra'});
   const outcome=await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json();
   expect(outcome.status).toBe('confirmation_required');
   expect(transport.mock.calls[0]?.slice(0,2)).toMatchObject(['openai',{model:'gpt-5.6-luna'}]);
@@ -215,12 +225,23 @@ it.each([true,false])('isolation: Console profile extraction stays on Console, s
   const transport=vi.fn(async()=>({status:200,body:{choices:[{message:{content:responseBody}}]}}));
   const catalogFetch=vi.fn(async()=>Response.json({data:[{id:'kimi-k3',limit:{context:30000,output:4096},capabilities:{structured_output:structured,max_completion_tokens:true}}]}));
   const f=await fixture({catalogFetch,instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport,instructionDetectorMeter:async()=>{}});
+  const assignment=await f.assignDetector({providerId:'opencode-console',modelId:'kimi-k3'});
+  expect(assignment.status).toBe(structured?200:422);
   const context=await (await f.prepare()).json();await f.archive('completed',{provider:'opencode-console',model:'kimi-k3'});
   const outcome=await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json();
   expect(outcome.status).toBe(structured?'confirmation_required':'detector_failure');
   expect(transport).toHaveBeenCalledTimes(structured?1:0);
   if(structured)expect(transport.mock.calls[0]?.slice(0,2)).toMatchObject(['opencode-console',{model:'kimi-k3',response_format:{type:'json_schema'}}]);
   expect(await (await f.request(`/api/users/${f.profile.id}`)).json()).toMatchObject({habits:'',revision:1});
+});
+it('rejects an answer from another provider before discovering or invoking the detector',async()=>{
+  const transport=successTransport(), catalogFetch=vi.fn();
+  const f=await fixture({catalogFetch,instructionDetector:{providerId:'openai',model:'gpt-5.6-terra'},instructionDetectorTransport:transport});
+  const context=await (await f.prepare()).json();
+  await f.archive('completed',{provider:'opencode-console',model:'kimi-k3'});
+  expect(await (await f.request(`${f.root}/turn-completion`,{...f.refs,turnToken:context.token})).json()).toEqual({status:'detector_failure'});
+  expect(catalogFetch).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
 });
 it('isolation: conflicting archived answer selections cannot authorize profile extraction',async()=>{
   const transport=successTransport();

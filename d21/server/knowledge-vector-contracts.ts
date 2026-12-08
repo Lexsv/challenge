@@ -1,3 +1,15 @@
+export const embeddingVerificationText = "Knowledge Base embedding connectivity test.";
+
+export function vectorValid(vector: unknown, dimensions: number): vector is number[] {
+  if (!Array.isArray(vector) || vector.length !== dimensions) return false;
+  let nonzero = false;
+  for (let i = 0; i < dimensions; i++) {
+    if (!Object.hasOwn(vector, i) || !Number.isFinite(vector[i])) return false;
+    if (vector[i] !== 0) nonzero = true;
+  }
+  return nonzero;
+}
+
 export interface EmbeddingProfile {
   provider: string;
   model: string;
@@ -34,13 +46,14 @@ export interface VectorStore {
     name: string,
     profile: EmbeddingProfile,
     create?: boolean,
+    allowMissing?: boolean,
   ): Promise<{
     name: string;
     points: number;
     model: string;
     dimensions: number;
     distance: string;
-  }>;
+  } | null>;
   search(name: string, vector: number[], batches: string[], limit: number, threshold: number | null, documentIds: string[]): Promise<{id: string | number; score: number}[]>;
   get(name: string, ids: string[], vectors?: boolean): Promise<VectorPoint[]>;
   put(name: string, points: VectorPoint[]): Promise<unknown>;

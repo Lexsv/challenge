@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import {
   RagService,
   ragRoutes,
@@ -15,6 +16,9 @@ import {
 } from "../src/embedding-config.ts";
 import { ragConfig, ragRoute } from "../src/knowledge-rag-config.ts";
 import { insufficient } from "./knowledge-context.mjs";
+import { aiSystemDefaults } from "../src/ai-configuration-contract.ts";
+import { indexRoutes } from "./knowledge-index-routes.mjs";
+import { indexRoute } from "../src/embedding-config.ts";
 const q = {
   question: "Which store?",
   ...ragConfig,
@@ -297,4 +301,67 @@ test("empty and whitespace questions fail before retrieval, history or provider 
     await assert.rejects(f.service.ask({...q,enabled,question}),error=>error instanceof DocumentProblem&&error.status===400);
     assert.deepEqual(f.calls,[]);assert.equal(historyWrites,0);
   }
+});
+
+async function localPost(route, path, body) {
+  const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+  req.method = "POST";
+  req.headers = { host: "localhost", "content-type": "application/json", "x-day18-ui": "knowledge" };
+  req.socket = { remoteAddress: "127.0.0.1" };
+  let result;
+  assert.equal(await route(req, path, (status, data) => { result = { status, data }; }), true);
+  return result;
+}
+
+test("Q&A routes the active pair, retains explicit pairs, and pins the embedding assignment before discovery", async () => {
+  const initial = {
+    ...aiSystemDefaults,
+    knowledgeAnswer: { providerId: "ollama", modelId: "fixture:latest" },
+  };
+  let active = initial;
+  const queries = [];
+  const route = ragRoutes({ ask: async input => {
+    queries.push(input);
+    return { status: 200, body: {} };
+  }}, {
+    activeAssignments: () => active,
+    assignmentProblem: async (_, assignment) => {
+      if (assignment.modelId === "unavailable") return "Configured model unavailable.";
+      active = { ...aiSystemDefaults, embeddings: { providerId: "openai", modelId: "text-embedding-3-large" } };
+    },
+  });
+  const { provider, model: explicitModel, ...implicit } = q;
+  assert.equal((await localPost(route, ragRoute, { ...implicit, enabled: true, embeddingAssignment: active.embeddings })).status, 200);
+  assert.equal(queries[0].provider, "ollama");
+  assert.equal(queries[0].model, "fixture:latest");
+  assert.equal(queries[0].embeddingAssignment, initial.embeddings);
+  assert.equal((await localPost(route, ragRoute, { ...q, enabled: true, retrievalMode: "lexical", embeddingAssignment: active.embeddings })).status, 200);
+  assert.equal(queries[1].provider, provider);
+  assert.equal(queries[1].model, explicitModel);
+  assert(!Object.hasOwn(queries[1], "embeddingAssignment"));
+  active = { ...initial, knowledgeAnswer: { providerId: "ollama", modelId: "unavailable" } };
+  assert.equal((await localPost(route, ragRoute, implicit)).status, 422);
+  assert.equal(queries.length, 2);
+});
+
+test("retrieval rejects mismatched same-size embedding models before it touches Qdrant or sends a provider request", async () => {
+  const f = setup();
+  const response = await f.service.ask({ ...q, embeddingAssignment: { providerId: "openai", modelId: "text-embedding-ada-002" } });
+  assert.equal(response.status, 409);
+  assert.match(response.body.error, /incompatible embedding/);
+  assert.deepEqual(f.calls, []);
+});
+
+test("indexing blocks stale new work while retrying a recorded embedding batch with its original model", async () => {
+  const calls = [];
+  const active = { providerId: "openai", modelId: "text-embedding-3-large" };
+  const route = indexRoutes({
+    startEmbeddingBatch: (...args) => { calls.push(args); return {}; },
+  }, () => active);
+  const body = { batch: "fixture", model, confirm: true };
+  assert.equal((await localPost(route, indexRoute + "/batch-embedding-start", body)).status, 409);
+  assert.deepEqual(calls, []);
+  assert.equal((await localPost(route, indexRoute + "/batch-embedding-start", { ...body, retryJob: "original" })).status, 200);
+  assert.equal((await localPost(route, indexRoute + "/batch-embedding-start", { batch: "fixture", confirm: true })).status, 200);
+  assert.deepEqual(calls, [["fixture", model, "original"], ["fixture", active.modelId, undefined]]);
 });

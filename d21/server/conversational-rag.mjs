@@ -188,6 +188,7 @@ export class ConversationalRag {
         provider: input.provider,
         model: input.model,
         question: input.question,
+        embeddingAssignment: input.embeddingAssignment,
       };
     this.retrieval =
       q.retrievalMode === "hybrid"

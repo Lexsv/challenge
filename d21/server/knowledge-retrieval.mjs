@@ -1,9 +1,10 @@
 import {
   collections,
   estimatedEmbeddingCost,
+  embeddingProfile,
 } from "../src/embedding-config.ts";
 import { independentRequest } from "./knowledge-retrieval-failure.mjs";
-import { selectModel } from "./knowledge-embeddings.mjs";
+import { collectionForEmbedding, configuredEmbedding, selectModel } from "./knowledge-embeddings.mjs";
 import { embedQuestion } from "./knowledge-embedding-service.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
 import { searchApprovedCandidates } from './knowledge-approval-retrieval.mjs';
@@ -13,16 +14,25 @@ export class RetrievalService {
   constructor(index, embeddingProvider, getStore, options = {}) {
     Object.assign(this, { index, embeddingProvider, getStore });
     this.approvalEligibility = options.approvalEligibility ?? null;
+    this.resolveEmbedding = options.resolveEmbedding ?? configuredEmbedding;
   }
   scope(q,stats={},options={}) {
-    const name = collections[q.strategy];
-    const eligible = this.index
-      .activeBatches()
-      .filter((b) => b.collection === name);
-    stats.collection = name;
+    const localPreflight = !options.profile && q.embeddingAssignment?.providerId === "ollama";
+    const name = options.profile ? collectionForEmbedding(q.strategy, options.profile) : collections[q.strategy];
+    const active = this.index.activeBatches();
+    const eligible = active.filter(b => {
+      if (!localPreflight) return b.collection === name;
+      const recorded = embeddingProfile(b.model);
+      return b.strategy === q.strategy && recorded?.provider === "ollama" && recorded.modelId === q.embeddingAssignment.modelId;
+    });
+    stats.collection = localPreflight ? null : name;
     const documents = new Map(
       eligible.map((b) => [b.document_id, b.file_name]),
     );
+    const incompatible = active.some(b => b.strategy === q.strategy &&
+      !documents.has(b.document_id) && (Array.isArray(q.documentIds) ? q.documentIds.includes(b.document_id) : !eligible.length));
+    if ((options.profile || localPreflight) && incompatible)
+      throw new DocumentProblem("The selected documents are indexed with an incompatible embedding assignment. Index them explicitly with the assigned model or select a matching assignment.", 409);
     const ids = q.documentIds ?? [...documents.keys()];
     stats.eligibleDocuments = documents.size;
     stats.selectionMode = q.documentIds == null ? "all" : "selected";
@@ -51,9 +61,10 @@ export class RetrievalService {
   }
   async retrieve(q, stats, options = {}) {
     const remote = (invoke) => options.hybrid ? independentRequest("vector", invoke) : invoke();
-    const {name,ids,chosen,batches}=this.scope(q,stats,options);
+    const assigned = q.embeddingAssignment ? await remote(() => this.resolveEmbedding(q.embeddingAssignment)) : undefined;
+    const {name,ids,chosen,batches}=this.scope(q,stats,{...options,profile:assigned});
     if (!batches.length) return [];
-    const profile = selectModel(batches[0].model);
+    const profile = assigned ?? selectModel(batches[0].model);
     if (
       batches.some(
         (b) =>
@@ -63,7 +74,7 @@ export class RetrievalService {
       )
     )
       throw new DocumentProblem(
-        "Active batches have incompatible embedding configurations.",
+        "Active batches have incompatible embedding configurations. Select a matching embedding assignment or explicitly rebuild the index.",
         409,
       );
     stats.embeddingModel = profile.model;

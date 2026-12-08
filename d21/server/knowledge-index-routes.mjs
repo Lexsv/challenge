@@ -1,7 +1,14 @@
 import { indexRoute } from "../src/embedding-config.ts";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 import { DocumentProblem } from "./knowledge-extraction.mjs";
-export function indexRoutes(service) {
+import { configuredEmbedding } from "./knowledge-embeddings.mjs";
+
+const newEmbeddingActions = new Set([
+  "/connection", "/verify", "/estimate", "/generate-embedding",
+  "/repair-embedding", "/batch-embedding-plan", "/batch-embedding-start", "/quote",
+]);
+
+export function indexRoutes(service, embeddingAssignment, resolveEmbedding = configuredEmbedding) {
   return async (req, path, reply) => {
     if (path !== indexRoute && !path.startsWith(indexRoute + "/")) return false;
     try {
@@ -14,10 +21,18 @@ export function indexRoutes(service) {
       if (req.method === "GET" && !action) reply(200, service.status());
       else if (req.method === "POST") {
         const b = await readConfig(req);
+        const newWork = newEmbeddingActions.has(action)
+          && !(action === "/batch-embedding-start" && b.retryJob);
+        if (embeddingAssignment && newWork) {
+          const { model } = await resolveEmbedding(embeddingAssignment());
+          if (b.model !== undefined && b.model !== model)
+            throw new DocumentProblem("The embedding assignment changed. Refresh AI Configuration before starting new work.", 409);
+          b.model = model;
+        }
         let r;
         switch (action) {
           case "/discover":
-            r = { models: await service.discover() };
+            r = { models: await service.discover(embeddingAssignment?.()?.providerId) };
             break;
           case "/connection":
             r = await service.connection(b.strategy, b.model);
@@ -63,7 +78,7 @@ export function indexRoutes(service) {
           case "/confirm":
             if (b.confirm !== true)
               throw new DocumentProblem("Confirm the indexing estimate.", 400);
-            r = service.confirm(b.ticket);
+            r = service.confirm(b.ticket, embeddingAssignment && (await resolveEmbedding(embeddingAssignment())).model);
             break;
           case "/reconcile":
             if (b.confirm !== true) throw new DocumentProblem("Confirm cache-only index reconciliation and obsolete point cleanup.", 400);

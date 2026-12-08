@@ -3,10 +3,16 @@ import { localUiRequest } from './mcp-routes.mjs';
 import { DocumentProblem } from './knowledge-extraction.mjs';
 import { selectModel, vectorValid, inputTokens } from './knowledge-embeddings.mjs';
 import { splitPages, samePayload } from './knowledge-vector-store.mjs';
+import { embeddingProfile } from '../src/embedding-config.ts';
 
 // The manifest and the active-batch join remain the authority for visible points.
-export async function explorerData(index, chunks, getStore) {
-  const active = index.activeBatches();
+export async function explorerData(index, chunks, getStore, assignment) {
+  const batches = () => index.activeBatches().filter(batch => {
+    if (!assignment) return true;
+    const profile = embeddingProfile(batch.model);
+    return profile?.provider === assignment.providerId && profile.modelId === assignment.modelId;
+  });
+  const active = batches();
   if (active.length > 500) throw new DocumentProblem('Too many active batches to display.', 413);
   const contract = active[0];
   if (active.some(b => b.model !== contract.model || b.dimensions !== contract.dimensions))
@@ -33,17 +39,17 @@ export async function explorerData(index, chunks, getStore) {
     }
   }
   const revision=createHash('sha256').update(JSON.stringify({profile,points})).digest('hex');
-  const current=index.activeBatches();
+  const current=batches();
   if (JSON.stringify(active)!==JSON.stringify(current)) throw new DocumentProblem('Index changed during loading. Retry.',409);
   if(index.explorerBatch && approvalSnapshots.some(([batch,ids])=>JSON.stringify(ids)!==JSON.stringify(index.explorerBatch(batch).chunks.map(c=>c.chunk_id))))
     throw new DocumentProblem('Chunk approval changed during loading. Retry.',409);
   return { points, revision, profile };
 }
-export function explorerRoute(index,chunks,getStore) {
+export function explorerRoute(index,chunks,getStore,embeddingAssignment) {
   return async (req,path,reply) => {
     if(path!=='/api/knowledge/explorer')return false;
     if(req.method!=='GET'||!localUiRequest(req,'knowledge')) {reply(req.method==='GET'?403:405,{error:'Use the local Knowledge Base interface.'});return true;}
-    try {reply(200,await explorerData(index,chunks,getStore));}
+    try {reply(200,await explorerData(index,chunks,getStore,embeddingAssignment?.()));}
     catch(e) {reply(e instanceof DocumentProblem?e.status:503,{error:e instanceof DocumentProblem?e.message:'Unable to load vector data.'});}
     return true;
   };

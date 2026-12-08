@@ -6,10 +6,11 @@ import { randomUUID } from "node:crypto";
 import {
   collections,
   estimatedEmbeddingCost,
-  embeddingModels,
+  embeddingProfile,
 } from "../src/embedding-config.ts";
 import {
   selectModel,
+  collectionForEmbedding,
   inputTokens,
   embeddingGroups,
   vectorValid,
@@ -201,18 +202,19 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       );
     }
   }
+  const providerRevision = model => provider.revisionFor?.(selectModel(model).provider) ?? provider.revision;
   const currentChecks = () =>
     Object.fromEntries(
       [...verified]
-        .filter(([, v]) => v.revision === provider.revision)
+        .filter(([model, v]) => v.revision === providerRevision(model))
         .map(([key, v]) => [key, v.receipt]),
     );
   async function verify(model) {
-    const revision = provider.revision;
+    const revision = providerRevision(model);
     const receipt = await provider.verify(selectModel(model));
-    if (revision !== provider.revision)
+    if (revision !== providerRevision(model))
       throw issue(
-        "OpenAI connection changed. Verify the selected model again.",
+        "Embedding provider connection changed. Verify the selected model again.",
       );
     verified.set(model, { revision, receipt });
     return receipt;
@@ -265,7 +267,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       model,
       dimensions: p.dimensions,
       provider: p.provider,
-      collection: collections[strategy],
+      collection: collectionForEmbedding(strategy,p),
       documents: bs.map((b) => ({
         id: b.document_id,
         batch: b.batch_id,
@@ -279,16 +281,22 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       cost: estimatedEmbeddingCost(tokens, model),
     };
   }
+  function canInitializeCollection(name, profile) {
+    return profile.provider === "ollama" &&
+      !sql("SELECT 1 FROM kb_index_jobs WHERE collection=? AND (indexed_at IS NOT NULL OR uploaded>0) LIMIT 1").get(name) &&
+      !sql("SELECT 1 FROM kb_vector_cleanup WHERE collection=? LIMIT 1").get(name);
+  }
   async function quote(strategy, ids, model) {
     const details = plan(strategy, ids, model);
-    await getStore().collection(details.collection, selectModel(model));
+    const profile = selectModel(model);
+    await getStore().collection(details.collection, profile, false, canInitializeCollection(details.collection, profile));
     if (!currentChecks()[model])
       throw issue("Verify the selected embedding model before indexing.");
     for (const [k, v] of quotes) if (v.expires < Date.now()) quotes.delete(k);
     if (quotes.size > 128) quotes.delete(quotes.keys().next().value);
     const ticket = randomUUID();
     quotes.set(ticket, {
-      revision: provider.revision,
+      revision: providerRevision(model),
       ids: [...ids],
       details,
       expires: Date.now() + 300000,
@@ -311,7 +319,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     if(scope.strategy!==undefined&&!Object.hasOwn(collections,scope.strategy))throw issue('Unknown chunk strategy.',400);
     return scope;
   }
-  const inCleanupScope=(row,scope)=>(!scope.documents||scope.documents.includes(row.document_id))&&(!scope.strategy||scope.strategy===row.strategy)&&(!scope.batch||scope.batch===row.batch_id);
+  const inCleanupScope=(row,scope)=>(!scope.documents||scope.documents.includes(row.document_id))&&(!scope.strategy||scope.strategy===row.strategy)&&(!scope.batch||scope.batch===row.batch_id)&&(!scope.collection||scope.collection===row.collection);
   async function performCleanup(scope) {
     // Prepare ALL groups atomically. No vector-store operation can precede this commit.
     const prepared=tx(()=>{
@@ -333,7 +341,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         const batch=sql('SELECT active FROM knowledge_batches WHERE batch_id=?').get(row.batch_id);
         if(!options.enforceChunkApproval && batch?.active)continue;
         const profile=selectModel(row.model);
-        if(profile.dimensions!==row.dimensions || row.collection!==collections[row.strategy])throw issue('Cleanup embedding space is inconsistent. Review before deletion.');
+        if(profile.dimensions!==row.dimensions || row.collection!==collectionForEmbedding(row.strategy,profile))throw issue('Cleanup embedding space is inconsistent. Review before deletion.');
         const job=sql('SELECT * FROM kb_index_jobs WHERE batch_id=? AND model=?').get(row.batch_id,row.model);
         if(batch?.active && !job)throw issue('An active cleanup receipt has no index job. Review before cleanup.');
         if(job && ['document_id','batch_id','strategy','source_hash','collection','model','dimensions'].some(k=>job[k]!==row[k]))throw issue('Cleanup ownership is inconsistent. Review before deletion.');
@@ -404,11 +412,11 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       throw error instanceof DocumentProblem?error:issue(message,503);
     }
   }
-  async function cleanup(input,oldBatchId) {
+  async function cleanup(input,oldBatchId,collection) {
     if(closed)throw issue('Backend is shutting down.');
     if(activeCleanup || activeReconciliation)throw issue('Wait for the active vector operation before cleanup.');
     recoverFinalizations();
-    activeCleanup=performCleanup(cleanupScope(input,oldBatchId));
+    activeCleanup=performCleanup({...cleanupScope(input,oldBatchId),collection});
     try{return await activeCleanup;}finally{activeCleanup=null;}
   }
   chunks.onRetire?.(async oldBatchId => cleanup(undefined,oldBatchId));
@@ -424,7 +432,9 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     try {
       const b = chunks.approvedBatch(j.batch_id),
         adapter = getStore();
-      await adapter.collection(j.collection, p);
+      if (j.collection !== collectionForEmbedding(j.strategy,p) || j.dimensions !== p.dimensions)
+        throw issue("Index job embedding profile is incompatible.");
+      await adapter.collection(j.collection, p, canInitializeCollection(j.collection,p));
       setStage(id, "Generating Embeddings");
       await generateMissing(b, p, j, () => chunks.approvedBatch(j.batch_id));
       setStage(id, "Uploading Vectors");
@@ -484,11 +494,11 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
           "UPDATE kb_index_jobs SET status='Indexed',verified=expected,indexed_at=?,error=NULL,owner=NULL WHERE id=?",
         ).run(now(), id);
         sql(
-          "UPDATE kb_index_jobs SET cleanup=1 WHERE document_id=? AND strategy=? AND status='Outdated' AND id<>?",
-        ).run(b.document_id, b.strategy, id);
+          "UPDATE kb_index_jobs SET cleanup=1 WHERE document_id=? AND strategy=? AND collection=? AND status='Outdated' AND id<>?",
+        ).run(b.document_id, b.strategy, j.collection, id);
       });
       try {
-        await cleanup({documents:[j.document_id],strategy:j.strategy});
+        await cleanup({documents:[j.document_id],strategy:j.strategy},undefined,j.collection);
       } catch {
         sql("UPDATE kb_index_jobs SET error=? WHERE id=?").run(
           "Replacement verified. Superseded point cleanup is pending.",
@@ -522,15 +532,17 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       );
     }
   }
-  function confirm(ticket) {
+  function confirm(ticket, configuredModel) {
     if (closed) throw issue("Backend is shutting down.");
     const q = quotes.get(ticket);
     quotes.delete(ticket);
     if (!q || q.expires < Date.now())
       throw issue("Estimate expired. Review a fresh estimate.");
     const { strategy, model } = q.details;
-    if (!currentChecks()[model] || q.revision !== provider.revision)
-      throw issue("OpenAI verification has changed. Review a fresh estimate.");
+    if (configuredModel !== undefined && model !== configuredModel)
+      throw issue("The embedding assignment changed. Review a fresh estimate.", 409);
+    if (!currentChecks()[model] || q.revision !== providerRevision(model))
+      throw issue("Embedding provider verification has changed. Review a fresh estimate.");
     const ids = tx(() => {
       const fresh = plan(strategy, q.ids, model);
       if (sql('SELECT 1 FROM kb_single_embedding_lock LIMIT 1').get() || sql("SELECT 1 FROM kb_embedding_batch_job WHERE status='Running' LIMIT 1").get()) throw issue('Wait for embedding generation to finish.');
@@ -566,7 +578,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
               b.source_hash,
               "Ready for Indexing",
               b.chunks.length,
-              embeddingModels[model].inputPerMillion,
+              embeddingProfile(model).rate,
               now(),
               process.pid,
             );
@@ -750,9 +762,9 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         try {
           const strategy = pending[0].row.strategy;
           if (!Object.hasOwn(collections,strategy)) throw issue('Unknown chunk strategy.');
-          const adapter = getStore(), collection = collections[strategy];
-          await adapter.collection(collection,p);
-          const records = await adapter.get(collection,pending.map(x=>x.id),true);
+          const adapter = getStore(), collection = collectionForEmbedding(strategy,p);
+          const contract = await adapter.collection(collection,p,false,canInitializeCollection(collection,p));
+          const records = contract === null ? [] : await adapter.get(collection,pending.map(x=>x.id),true);
           const byId = new Map(records.map(record=>[record.id,record]));
           for (const {id,c,row} of pending) {
             const current=read.get(id,batchId);
@@ -796,7 +808,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
       if (!original) throw issue('Current chunk unavailable. Refresh the list.',404);
       const c=JSON.parse(original.payload);
       if (c.content_hash!==sha(c.text)||c.content_hash!==original.stored_hash||c.chunk_id!==chunkId||c.batch_id!==batchId||c.document_id!==original.document_id||c.chunking_strategy!==original.strategy) throw issue('Chunk identity or content hash mismatch.');
-      const key=identity(p,c.content_hash), revision=provider.revision;
+      const key=identity(p,c.content_hash), revision=providerRevision(model);
       const priorCache=sql('SELECT vector FROM kb_embedding_cache WHERE identity=?').get(key)?.vector;
       tx(()=>{
         if(sql('SELECT 1 FROM kb_index_jobs WHERE owner IS NOT NULL LIMIT 1').get()) throw issue('Wait for indexing to finish before generating an embedding.');
@@ -819,7 +831,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         embeddingGroups([{tokens:inputTokens(c.text)}]);
         if(batchJobId) checkBatchEmbeddingApproval(batchId,chunkId);
         const r=await provider.embedBatch(p,[c.text]);
-        if (revision!==provider.revision || r.model!==p.model || !Array.isArray(r.vectors) || r.vectors.length!==1 || !vectorValid(r.vectors[0],p.dimensions)) throw issue('Embedding response or provider configuration changed; no vector was saved.');
+        if (revision!==providerRevision(model) || r.model!==p.model || !Array.isArray(r.vectors) || r.vectors.length!==1 || !vectorValid(r.vectors[0],p.dimensions)) throw issue('Embedding response or provider configuration changed; no vector was saved.');
         const packed=Float32Array.from(r.vectors[0]);
         if (!vectorValid(Array.from(packed),p.dimensions)) throw issue('Embedding cannot be represented as a valid Float32 vector.');
         tx(()=>{
@@ -853,11 +865,12 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
     confirm,
     reconcile,
     cleanup,
-    discover: () => provider.discover(true),
+    discover: providerId => provider.discover(true,providerId),
     async connection(strategy, model) {
       if (!Object.hasOwn(collections, strategy))
         throw issue("Unknown chunk strategy.");
-      return getStore().collection(collections[strategy], selectModel(model));
+      const profile = selectModel(model), name = collectionForEmbedding(strategy,profile);
+      return await getStore().collection(name,profile,false,canInitializeCollection(name,profile)) ?? { name, status: "pending" };
     },
     status: () => ({
       checks: currentChecks(),
@@ -868,7 +881,7 @@ export function createIndexService(db, chunks, provider, getStore, options = {})
         ...j,
         busy: Boolean(owner),
         tokens: j.unknown_usage ? null : j.tokens,
-        cost: j.unknown_usage ? null : (j.tokens * j.rate) / 1e6,
+        cost: j.rate === 0 ? 0 : j.unknown_usage ? null : (j.tokens * j.rate) / 1e6,
         averageMs: j.requests ? j.request_ms / j.requests : null,
       })),
     }),

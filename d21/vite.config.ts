@@ -3,6 +3,7 @@ import {indexRoute} from "./src/embedding-config.ts";
 import { chunkRoute } from "./src/knowledge-chunk-config.ts";
 import { appConfig, localServer } from "./src/app-config.ts";
 import { ingestionConfig } from "./src/knowledge-ingestion.ts";
+import { aiConfigurationRoute } from "./src/ai-configuration-contract.ts";
 import { defineConfig } from "vite";
 
 // Provider routes use a fixed upstream; session metadata stays on the loopback backend.
@@ -28,6 +29,7 @@ export default defineConfig({
       },
       "/api/providers": { target: localServer.apiOrigin },
       "/api/experiments": { target: localServer.apiOrigin },
+      [aiConfigurationRoute]: { target: localServer.apiOrigin },
       "/api/credentials": { target: localServer.apiOrigin },
       [ragRoute]: { target: localServer.apiOrigin },
       "/api/knowledge/query-history": { target: localServer.apiOrigin },

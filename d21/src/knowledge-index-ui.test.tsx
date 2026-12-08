@@ -8,6 +8,7 @@ import {
   embeddingModels,
   embeddingPricing,
   isEmbeddingModel,
+  ollamaEmbeddingKey,
 } from "./embedding-config";
 describe("independent embedding configuration", () => {
   it("separates known capabilities and input tariffs from conversational selectors", () => {
@@ -58,6 +59,13 @@ describe("independent embedding configuration", () => {
     for (const name of Object.values(collections)) expect(html).toContain(name);
     expect(html).toContain("Reported input tokens");
     expect(html).toContain("Not Indexed");
+  });
+  it("displays the assigned local provider and native model name in Chunks", () => {
+    const model = ollamaEmbeddingKey("nomic-embed-text:latest", 768);
+    const html = renderToStaticMarkup(<IndexPanel strategy="Fixed Size" batches={[]} docIds={[]} comparison={false} selectedModel={model} systemAssigned />);
+    expect(html).toContain(">Ollama</div>");
+    expect(html).toContain(">nomic-embed-text:latest</div>");
+    expect(html).not.toContain(">OpenAI</div>");
   });
   it("distinguishes unverifiable usage and incomplete uploads from success", () => {
     const html = renderToStaticMarkup(

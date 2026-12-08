@@ -19,7 +19,7 @@ export type InstructionCoordinatorResult =
   | {status:'general_skipped'|'invalid_token'|'mismatch'|'missing_message'|'ambiguous_message'|'incomplete_run'|'detector_failure'|'conflict'|'clarification_required'|'persistence_failure'|'unknown_commit'|'archive_failure'};
 
 /** Local workflow consistency only: archived user roles are not authenticated authorship. */
-export function createInstructionCoordinator<D extends DB>(deps:{db:D;profiles:Profiles;resolve:(db:D,sessionId:string)=>Resolution;contexts:ReturnType<typeof createTurnContextStore>;proposals?:ReturnType<typeof createInstructionProposalStore>;detector:{detect(input:InstructionDetectorInput):Promise<InstructionDetectorResult>}}) {
+export function createInstructionCoordinator<D extends DB>(deps:{db:D;profiles:Profiles;resolve:(db:D,sessionId:string)=>Resolution;contexts:ReturnType<typeof createTurnContextStore>;proposals?:ReturnType<typeof createInstructionProposalStore>;detector:{detect(input:InstructionDetectorInput, assignment?: import('../src/ai-configuration-contract.ts').AiModelAssignment):Promise<InstructionDetectorResult>}}) {
   const persistence=createHabitsPersistence({db:deps.db,profiles:deps.profiles,resolve:deps.resolve});
   const proposals=deps.proposals ?? createInstructionProposalStore();
   return {async process(input:Request):Promise<InstructionCoordinatorResult> {
@@ -57,7 +57,7 @@ export function createInstructionCoordinator<D extends DB>(deps:{db:D;profiles:P
     } catch {return {status:'archive_failure'};}
     if(snapshot.profileId==='general')return {status:'general_skipped'};
     let detectorResult:InstructionDetectorResult;
-    try {detectorResult=await deps.detector.detect({userMessage,habits:snapshot.habits});} catch {return {status:'detector_failure'};}
+    try {detectorResult=await deps.detector.detect({userMessage,habits:snapshot.habits},token.context.instructionAssignment);} catch {return {status:'detector_failure'};}
     if (!detectorResult || detectorResult.ok!==true)return {status:'detector_failure'};
     if(!isValidatedInstructionResult(detectorResult,{userMessage,habits:snapshot.habits}))return {status:'detector_failure'};
     const verified=parseInstructionProposals({userMessage,habits:snapshot.habits},JSON.stringify({operations:detectorResult.operations}));

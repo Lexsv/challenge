@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, LinearProgress, Radio, RadioGroup, Stack, Tooltip, Typography } from '@mui/material';
 import { indexRequest } from './knowledge-api';
-import type { EmbeddingModel } from './embedding-config';
+import { embeddingProfile, type EmbeddingModel } from './embedding-config';
 import type { StoredChunk } from './knowledge-chunk-config';
 export type VectorStatus = {status:'available'|'missing'|'invalid'|'unknown'; message?:string; provider?:string; model?:string; dimensions?:number; source?:string; vector?:number[]; estimatedTokens?:number; estimatedCost?:number; tokens?:number|null; cost?:number|null; reused?:boolean};
 type BatchPlan={total:number;available:number;missing:number;unknown:number;invalid?:number;uniqueMissing:number;tokens:number;cost:number};
@@ -10,13 +10,16 @@ export function EmbeddingScope({scope,onChange}:{scope:'single'|'batch';onChange
 export const vectorColor = (status?:VectorStatus) => status?.status==='available'?'#15803D':status?.status==='missing'?'#FACC15':'#6B7280';
 export async function copyVector(vector:number[], clipboard:Pick<Clipboard,'writeText'>) { await clipboard.writeText(JSON.stringify(vector)); }
 export function VectorInspectorContent({chunk,detail,loading}:{chunk:StoredChunk;detail?:VectorStatus;loading:boolean}) {
+ const profile = detail?.model && embeddingProfile(detail.model);
+ const provider = profile && profile.provider === 'ollama' ? 'Ollama' : 'OpenAI';
+ const model = (profile && profile.modelId) || detail?.model;
  return <Stack spacing={1.5}>
   <Typography variant="body2">Chunk ID: {chunk.chunk_id}<br/>Document: {chunk.file_name}<br/>Strategy: {chunk.chunking_strategy}</Typography>
   {loading&&<Typography role="status">Checking embedding availability…</Typography>}
-  {!loading&&detail?.status==='missing'&&<><Alert severity="info">No compatible embedding was found for this chunk.</Alert><Typography>Size: {chunk.character_count} characters · Provider: OpenAI · Model: {detail.model ?? 'selected model'}<br/>Estimated tokens: {detail.estimatedTokens ?? 'Unavailable'} · Estimated cost: {detail.estimatedCost == null ? 'Unavailable' : `$${detail.estimatedCost.toFixed(8)} USD`}</Typography></>}
-  {!loading&&detail?.status==='invalid'&&<Alert severity="warning">Cached embedding is invalid. Explicit repair replaces this shared cache entry only after a valid response. Provider: OpenAI · Model: {detail.model}<br/>Estimated tokens: {detail.estimatedTokens ?? 'Unavailable'} · Estimated cost: {detail.estimatedCost == null ? 'Unavailable' : `$${detail.estimatedCost.toFixed(8)} USD`}</Alert>}
+  {!loading&&detail?.status==='missing'&&<><Alert severity="info">No compatible embedding was found for this chunk.</Alert><Typography>Size: {chunk.character_count} characters · Provider: {provider} · Model: {model ?? 'selected model'}<br/>Estimated tokens: {detail.estimatedTokens ?? 'Unavailable'} · Estimated cost: {detail.estimatedCost == null ? 'Unavailable' : `$${detail.estimatedCost.toFixed(8)} USD`}</Typography></>}
+  {!loading&&detail?.status==='invalid'&&<Alert severity="warning">Cached embedding is invalid. Explicit repair replaces this shared cache entry only after a valid response. Provider: {provider} · Model: {model}<br/>Estimated tokens: {detail.estimatedTokens ?? 'Unavailable'} · Estimated cost: {detail.estimatedCost == null ? 'Unavailable' : `$${detail.estimatedCost.toFixed(8)} USD`}</Alert>}
   {!loading&&detail?.status==='unknown'&&<Alert severity="warning">{detail.message || 'Embedding availability is unknown.'}</Alert>}
-  {!loading&&detail?.status==='available'&&detail.vector&&<><Typography>Provider: {detail.provider} · Model: {detail.model}<br/>Dimensions: {detail.dimensions} · Raw Float32 size: {(detail.dimensions??0)*4} bytes ({(((detail.dimensions??0)*4)/1024).toFixed(2)} KiB)</Typography><Box component="pre" tabIndex={0} aria-label="Complete embedding vector" sx={{maxHeight:350,overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere',p:1.5,bgcolor:'background.default',fontFamily:'monospace'}}>{JSON.stringify(detail.vector)}</Box></>}
+  {!loading&&detail?.status==='available'&&detail.vector&&<><Typography>Provider: {detail.provider} · Model: {model}<br/>Dimensions: {detail.dimensions} · Raw Float32 size: {(detail.dimensions??0)*4} bytes ({(((detail.dimensions??0)*4)/1024).toFixed(2)} KiB)</Typography><Box component="pre" tabIndex={0} aria-label="Complete embedding vector" sx={{maxHeight:350,overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere',p:1.5,bgcolor:'background.default',fontFamily:'monospace'}}>{JSON.stringify(detail.vector)}</Box></>}
  </Stack>;
 }
 export function VectorButton({chunk,model,status,onUpdate,onBatchProgress,embedded=false}:{chunk:StoredChunk;model:EmbeddingModel;status?:VectorStatus;onUpdate:(v:VectorStatus)=>void;onBatchProgress?:()=>void;embedded?:boolean}) {

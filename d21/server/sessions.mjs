@@ -1,6 +1,10 @@
 import { createOllamaProvider } from './ollama-provider.mjs';
 import { createExperimentRepository } from './experiment-repository.mjs';
 import { createExperimentRoutes } from './experiment-routes.mjs';
+import { createAiConfigurationRepository } from './ai-configuration-repository.mjs';
+import { createAiConfigurationRoutes } from './ai-configuration-routes.mjs';
+import { aiSystemDefaults, parseAiAssignments } from '../src/ai-configuration-contract.ts';
+import { aiAssignmentProblem } from '../src/ai-configuration-capabilities.ts';
 import { providerTimingFields } from '../src/ollama-protocol.ts';
 import { isActiveProvider } from "../src/active-providers.ts";
 import { ConversationalRag } from "./conversational-rag.mjs";
@@ -12,7 +16,7 @@ import { RetrievalService } from "./knowledge-retrieval.mjs";
 import {createIndexService} from "./knowledge-index.mjs";
 import {indexRoutes} from "./knowledge-index-routes.mjs";
 import {QdrantVectorStore} from "./knowledge-vector-store.mjs";
-import {OpenAIEmbeddingProvider} from "./knowledge-embeddings.mjs";
+import {configuredEmbedding, createEmbeddingProvider} from "./knowledge-embeddings.mjs";
 import {createChunkStore,chunkRoutes} from "./knowledge-chunk-store.mjs";
 import { migrateChunkApproval } from './knowledge-chunk-approval.mjs';
 import { createChunkApprovalService, chunkApprovalRoutes } from './knowledge-chunk-approval-service.mjs';
@@ -59,7 +63,6 @@ import { createServerInstructionDetector } from './instruction-detector-config.t
 import { createInstructionDetectorStartup } from './instruction-detector-startup.ts';
 import { createInstructionProposalStore } from './instruction-proposals.ts';
 import { resolveSessionPersonalization } from './session-personalization.mjs';
-import { createProviderRegistry } from '../src/provider-registry.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -140,6 +143,12 @@ export function createSessionServer(databasePath, options = {}) {
   mkdirSync(dirname(databasePath), { recursive: true });
   const db = new DatabaseSync(databasePath);
   const experimentRoutes = createExperimentRoutes(createExperimentRepository(db));
+  const legacyWorker = {
+    providerId: process.env.DAY18_WORKER_VALIDATOR_PROVIDER,
+    modelId: process.env.DAY18_WORKER_VALIDATOR_MODEL,
+  };
+  const initialAssignments = parseAiAssignments({ ...aiSystemDefaults, workerValidator: legacyWorker }) ?? aiSystemDefaults;
+  const aiConfiguration = createAiConfigurationRepository(db, { defaults: aiSystemDefaults, initialAssignments });
   const profiles = createContextProfileRepository(db);
   const profileRoutes = createContextProfileRoutes(profiles);
   db.exec(`PRAGMA journal_mode = WAL;
@@ -219,7 +228,12 @@ export function createSessionServer(databasePath, options = {}) {
   const update = db.prepare('UPDATE sessions SET title = ? WHERE id = ?');
   const history = db.prepare('SELECT id, sessionId, sequence, type, payload FROM history_events WHERE sessionId = ? ORDER BY sequence');
   const pager = createHistoryPager(db);
-  const turnContexts=createTurnContextStore({resolve:id=>resolveSessionPersonalization(db,id),now:options.turnContextOptions?.now,ttlMs:options.turnContextOptions?.ttlMs,maxEntries:options.turnContextOptions?.maxEntries});
+  const activeAssignments = () => aiConfiguration.get().assignments;
+  const embeddingAssignment = () => activeAssignments().embeddings;
+  const turnContexts=createTurnContextStore({resolve:id=>resolveSessionPersonalization(db,id),
+    instructionAssignment: () => options.instructionDetector && (options.instructionDetectorEnabled?.() ?? true)
+      ? activeAssignments().instructionDetector : undefined,
+    now:options.turnContextOptions?.now,ttlMs:options.turnContextOptions?.ttlMs,maxEntries:options.turnContextOptions?.maxEntries});
   const instructionProposals=createInstructionProposalStore(options.instructionProposalOptions);
   const recordDetectorMeter=async ({sessionId,runId,meter})=>{
     const payload=validateMeter({...meter,sessionId,runId},sessionId);
@@ -230,10 +244,8 @@ export function createSessionServer(databasePath, options = {}) {
   };
   const unavailableDetector={detect:async()=>({ok:false,error:{code:'EXECUTION_FAILED'}})};
   const processInstructionTurn=async input=>{
-    // The feature switch does not authorize a different provider/model. Resolve
-    // the completed turn's answer selection only after coordinator validation.
-    const detector={detect:async value=>{
-      if(!options.instructionDetector || !(options.instructionDetectorEnabled?.() ?? true))return unavailableDetector.detect();
+    const detector={detect:async (value, assignment)=>{
+      if(!assignment)return unavailableDetector.detect();
       try {
         const selections=db.prepare(`SELECT DISTINCT json_extract(payload,'$.provider') AS providerId,
           json_extract(payload,'$.model') AS model FROM week3_history_events
@@ -241,10 +253,11 @@ export function createSessionServer(databasePath, options = {}) {
           AND (json_extract(payload,'$.requestKind') IS NULL OR json_extract(payload,'$.requestKind')='answer')`).all(input.sessionId,input.runId);
         // Missing or conflicting historical selection cannot authorize an auxiliary call.
         if(selections.length!==1)return unavailableDetector.detect();
-        const {providerId,model}=selections[0];
-        if(!isActiveProvider(providerId))return unavailableDetector.detect();
-        if(providerId!=='openai')await policyProvider.discover(providerId);
-        return await createServerInstructionDetector({providerId,model},policyProvider.registry,
+        if(selections[0].providerId!==assignment.providerId ||
+          typeof selections[0].model!=='string' || !selections[0].model ||
+          await assignmentProblem('instructionDetector', assignment) ||
+          !policyProvider.registry.modelOptionsFor(assignment.providerId).includes(selections[0].model))return unavailableDetector.detect();
+        return await createServerInstructionDetector({providerId:assignment.providerId,model:assignment.modelId},policyProvider.registry,
           meter=>(options.instructionDetectorMeter ?? recordDetectorMeter)({sessionId:input.sessionId,runId:input.runId,meter}),
           options.instructionDetectorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama)).detect(value);
       } catch { return unavailableDetector.detect(); }
@@ -261,9 +274,9 @@ export function createSessionServer(databasePath, options = {}) {
   const workerRepository=createWorkerRepository(db),workerTransitions=createWorkerTransitionRepository(db, options.workerTransitionOptions);
   const evaluateWorker=async prepared=>{
     if(options.workerEvaluator)return options.workerEvaluator(prepared);
-    const providerId=process.env.DAY18_WORKER_VALIDATOR_PROVIDER;
-    const model=process.env.DAY18_WORKER_VALIDATOR_MODEL;
-    if(!providerId||!model)return {ok:false,error:'configuration_error'};
+    const assignment = activeAssignments().workerValidator;
+    const {providerId,modelId:model} = assignment;
+    if(await assignmentProblem('workerValidator', assignment))return {ok:false,error:'configuration_error'};
     const {snapshot,state,revision,binding}=prepared;
     const steps=snapshot.document.steps;
     const sanitizedSteps=steps.map(({evaluation,...step})=>step);
@@ -273,9 +286,7 @@ export function createSessionServer(databasePath, options = {}) {
       const criteria=step.evaluation.kind==='correct_option'?`${step.evaluation.criteria} Correct option ID: ${step.evaluation.optionId}.`:step.evaluation.criteria;
       return {stepId:step.id,result,criteria};
     })};
-    const validatorRegistry=createProviderRegistry(undefined,{}, {ollamaDiscover:ollama.discover,catalogFetch:options.catalogFetch});
-    if(providerId!=="openai") {try{await validatorRegistry.get(providerId)?.discover?.();}catch{return {ok:false,error:"configuration_error"};}}
-    const validator=createWorkerAiValidator({providerId,model},validatorRegistry,{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama),isCurrent:async()=>{
+    const validator=createWorkerAiValidator({providerId,model},policyProvider.registry,{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama),isCurrent:async()=>{
       const latest=workerTransitions.load(state.sessionId);
       return latest.ok && latest.data.revision===binding.sourceRevision;
     }});
@@ -318,10 +329,16 @@ export function createSessionServer(databasePath, options = {}) {
   const transport = createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama);
   const journalRoute=sessionToolJournal(db);
   const policyProvider = invariantProvider(db,week4Execution.transport(transport),options.catalogFetch,ollama.discover);
+  async function assignmentProblem(componentId, assignment) {
+    if (assignment.providerId !== 'openai' && !await policyProvider.discover(assignment.providerId))
+      return 'Model catalog is unavailable. Refresh the provider and retry.';
+    return aiAssignmentProblem(policyProvider.registry, componentId, assignment);
+  }
+  const aiConfigurationRoutes = createAiConfigurationRoutes(aiConfiguration, policyProvider);
   const compatibility = options.invariantAdapter ? async () => null : policyProvider.compatibility;
   const schedulerRoute = schedulerRoutes(db, scheduledTasks, journalRoute);
   const commands = createChatCommands(db, invariantStore, options.invariantAdapter ?? policyProvider.adapter, compatibility, {
-      turnContexts, processInstructionTurn, scheduledTasks, providerAvailable,
+      turnContexts, processInstructionTurn, scheduledTasks, providerAvailable, embeddingAssignment,
       createConversationalRag:(input,current,publish)=>new ConversationalRag(chatRagService,input,current,publish),
       week4Execution, instrumentAdapter: !!options.invariantAdapter,
       mockAdapter:options.mockModel ? model=>createDevManagerMock(model,async()=>!!options.mockSummaryFailure?.()) : undefined,
@@ -335,18 +352,19 @@ export function createSessionServer(databasePath, options = {}) {
   if(chunkApprovals) { try { migrateChunkApproval(db); } catch(error) { db.close(); throw error; } }
   const approvalRoute=chunkApprovals ? chunkApprovalRoutes(createChunkApprovalService(db)) : null;
   const chunkRoute = chunkRoutes(chunkStore);
-  const embeddingProvider=options.embeddingProvider??new OpenAIEmbeddingProvider(credentialRoutes);
+  const embeddingProvider=options.embeddingProvider??createEmbeddingProvider(credentialRoutes,ollama);
+  const resolveEmbedding=assignment=>configuredEmbedding(assignment,ollama);
   const vectorStore=options.vectorStore??QdrantVectorStore.configured;
   const indexService=createIndexService(db,chunkStore,embeddingProvider,vectorStore,{enforceChunkApproval:chunkApprovals,approvalSync:chunkApprovals && options.approvalSync===true,approvalSyncOptions:options.approvalSyncOptions});
   const eligibility=chunkApprovals ? createApprovalEligibility(db,indexService) : null;
   const queryHistory=createQueryHistory(db);
   const queryHistoryRoute=queryHistoryRoutes(queryHistory);
-  const ragService=new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility}),
+  const ragService=new RagService(new RetrievalService(indexService,embeddingProvider,vectorStore,{approvalEligibility:eligibility,resolveEmbedding}),
     conversationalAdapter(policyProvider.registry,transport,policyProvider.discover,{guardedTransport:chunkApprovals}), undefined, queryHistory, new LexicalRetrievalService(db));
   const chatRagService={...ragService,adapter:conversationalAdapter(policyProvider.registry,week4Execution.transport(transport),policyProvider.discover,{guardedTransport:chunkApprovals})};
-  const answerRoute=ragRoutes(ragService);
-  const indexRoute=indexRoutes(indexService);
-  const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore);
+  const answerRoute=ragRoutes(ragService, {activeAssignments, assignmentProblem});
+  const indexRoute=indexRoutes(indexService, embeddingAssignment, resolveEmbedding);
+  const vectorExplorerRoute=explorerRoute(indexService,chunkStore,vectorStore,embeddingAssignment);
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);
   const server = createServer(async (req, res) => {
     let protect;
@@ -370,6 +388,7 @@ export function createSessionServer(databasePath, options = {}) {
       }
       if (await ollama.route(req,path,reply)) return;
       if (await experimentRoutes(req,path,reply)) return;
+      if (await aiConfigurationRoutes(req,path,reply)) return;
       if (path === serverTimePath && req.method === 'GET') { reply(200, serverClock()); return; }
       if (await invariants.route(req,path,reply)) return;
       protect=invariants.guard(req,path);
