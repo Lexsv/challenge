@@ -27,7 +27,7 @@ export type ChatRagSettings = {
   documentIds: string[] | null;
 };
 export const defaultChatRag: ChatRagSettings = {
-  enabled: true,
+  enabled: false,
   queryAnalysis: false,
   retrievalMode: "vector",
   strategy: ragConfig.strategy,
@@ -38,8 +38,7 @@ export const defaultChatRag: ChatRagSettings = {
   threshold: null,
   documentIds: null,
 };
-// Apply the new default only at creation. Missing preferences on older sessions
-// retain their previous OFF behavior; saved ON/OFF values are never migrated.
+// Knowledge grounding is opt-in for new conversations. Preserve saved choices.
 export function initializeChatRagSettings(session: string) {
   try {
     const key = "d25-rag-" + session;

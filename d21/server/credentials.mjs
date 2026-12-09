@@ -1,3 +1,5 @@
+import {collectProviderStream,nativeStreamFields} from "../src/provider-stream.ts";
+import {plainCompletion,plainFailureReceipt,providerExecutionEvents,wantsExecutionStream} from "./execution-stream.mjs";
 import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
 import { httpFailure } from "../src/normalized-failure.ts";
 import { isProtectedModelParameter } from "../src/api-parameters.ts";
@@ -45,8 +47,8 @@ export class MacKeychainStore {
 
 // Internal transport; its result contains only sanitized response data or errors.
 export function createSavedProviderTransport(store = new MacKeychainStore(), fetcher = fetch, waitForPending = async () => {}, clock = serverClock, ollama = createOllamaProvider({fetcher})) {
-  return async (provider, value, isCurrent = () => true, signal, dispatchGuard, diagnostics) => {
-    if(provider==='ollama')return ollama.request(withServerTime(value,clock()),isCurrent,signal,dispatchGuard,diagnostics);
+  return async (provider, value, isCurrent = () => true, signal, dispatchGuard, diagnostics, stream) => {
+    if(provider==='ollama')return ollama.request(withServerTime(value,clock()),isCurrent,signal,dispatchGuard,diagnostics,stream);
     if (typeof provider !== 'string' || !Object.hasOwn(endpoints, provider)) return { status: 404, body: { error: 'Unsupported saved-key provider.' } };
     try {
       await waitForPending(provider);
@@ -61,13 +63,15 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
       const payload = provider === 'openai'
         ? { ...extra, model: value.model, store: false, input: value.input, ...(value.reasoning && typeof value.reasoning === 'object' ? {reasoning:value.reasoning} : {}), ...(typeof value.instructions === 'string' ? {instructions:value.instructions} : {}), ...(value.text && typeof value.text === 'object' ? {text:value.text} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_output_tokens) && value.max_output_tokens > 0 ? { max_output_tokens: value.max_output_tokens } : {}) }
         : { ...extra, model: value.model, messages: value.messages, ...(value.response_format && typeof value.response_format === 'object' ? {response_format:value.response_format} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_completion_tokens) && value.max_completion_tokens > 0 ? { max_completion_tokens: value.max_completion_tokens } : {}) };
-      const requestBody=JSON.stringify(withServerTime(payload, clock()));
+      const protocol = provider === "openai" ? "responses" : "chat";
+      const requestBody=JSON.stringify(withServerTime({...payload,...(stream && nativeStreamFields(protocol))}, clock()));
       const dispatch=()=>{
         signal?.throwIfAborted();
         diagnostics?.request(executionSnapshot({provider,model:value.model,method:"POST",endpoint:endpoints[provider],body:JSON.parse(requestBody)},key));
         return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ?? AbortSignal.timeout(defaultProviderRequestTimeoutMs), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
       };
-      const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
+      const upstream = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
+      const response = stream ? await collectProviderStream(upstream,protocol,stream,signal,key) : upstream;
       diagnostics?.response({provider,model:value.model,status:response.status,representation:"body-not-captured"});
       if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data),usage:providerUsageReceipt(data?.usage),retryAfter:httpFailure(response.status,undefined,response.headers?.get("retry-after")).retryAfter,...(data?.model===value.model && !value.model.includes(key) && {model:value.model}),...(["default","standard","auto"].includes(data?.service_tier) ? {service_tier:data.service_tier} : data?.service_tier != null ? {service_tier:"unknown"} : {})} }; }
       const serialized=JSON.stringify(await response.json());
@@ -151,7 +155,7 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
     }
     return {status:response.status,body};
   }
-  const route = async (req, path, reply, interactiveSignal) => {
+  const route = async (req, path, reply, interactiveSignal, openStream) => {
     const match = path.match(/^\/api\/credentials(?:\/([a-z-]+)(?:\/(verify|request|models|reveal))?)?$/);
     if (!match) return false;
     const [, provider, operation] = match;
@@ -216,6 +220,16 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
         generations.set(provider, generation(provider) + 1);
         revision = generation(provider);
         record({ verification: 'checking' });
+      }
+      if (operation === "request" && wantsExecutionStream(req) && openStream && !value?.tools && !value?.text && !value?.response_format) {
+        const stream = openStream();
+        stream.start();
+        const deadline = AbortSignal.any([stream.signal,AbortSignal.timeout(defaultProviderRequestTimeoutMs)]);
+        const result = await requestSavedProvider(provider,value,()=>generation(provider)===revision,deadline,undefined,undefined,providerExecutionEvents(stream,provider,true));
+        await stream.finish(result.body?.providerError?.status ?? result.status,
+          result.status < 400 ? plainCompletion(provider,result.body) : undefined,
+          result.status >= 400 ? plainFailureReceipt(provider,result) : undefined);
+        return true;
       }
       if (operation === 'request') { const capture = req.headers['x-experiment-capture'] === '1' ? executionCapture() : undefined; const result = await requestSavedProvider(provider, value, () => generation(provider) === revision, AbortSignal.any([AbortSignal.timeout(defaultProviderRequestTimeoutMs), ...(interactiveSignal ? [interactiveSignal()] : [])]), undefined, capture); reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body); return true; }
       await (queues.get(provider) ?? Promise.resolve()).catch(() => {});

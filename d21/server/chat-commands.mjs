@@ -33,7 +33,7 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
   const busy = new Map();
   const foundation = options.week4Execution;
 
-  async function submit(s, body, {interactive = false, requireExecution = false, trace} = {}) {
+  async function submit(s, body, {interactive = false, requireExecution = false, trace, stream} = {}) {
     const input = validate(body, s, options.providerAvailable);
     if (input.rag?.enabled && input.rag.retrievalMode !== "lexical")
       input.embeddingAssignment = options.embeddingAssignment?.();
@@ -64,10 +64,20 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
 
     busy.set(s.key, {holdsSettings: !rules.length});
     let durable;
+    const cancel = () => durable?.ctx.controller.abort();
+
     try {
       const configurationProblem = input.parameters?.length && await options.parameterProblem?.(input.provider, input.model, input.parameters);
       if (configurationProblem) throw new InvariantError(422, configurationProblem);
+      stream?.signal.throwIfAborted();
       durable = foundation.begin(s.id, input, interactive);
+      if (stream) {
+        durable.ctx.stream = stream;
+        stream.signal.addEventListener("abort",cancel,{once:true});
+        if (stream.signal.aborted) cancel();
+        stream.start(input.turnId,s.id);
+        void stream.publish({type:"stage",stage:"context"});
+      }
       durable.ctx.turnDiagnostics = {};
       durable.ctx.usageMeters = new Map();
       durable.ctx.discloseDiagnostics = value => discloseDiagnostics(value, rules);
@@ -82,6 +92,7 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
       }
       const perform = () => executeChatTurn(db, store, s, rules, input, makeAdapter, compatibility, options, trace, durable);
       const result = await durable.within(perform);
+      stream?.signal.removeEventListener("abort",cancel);
       // The answer is already committed. A detector failure must not invalidate
       // it or cause completed tool calls to be repeated.
       if (prepared?.ok) {
@@ -97,8 +108,8 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
     } catch (error) {
       if (durable && foundation.service.journal.run(input.turnId)?.owner === foundation.service.journal.owner) {
         const ctx = durable.ctx;
-        const answer = ctx.failure?.code === "refusal" ? "refused" : ctx.controller.signal.aborted ? "cancelled" : "failed";
-        const failure = trace?.stage === "commit" ? "persistence" : "execution_error";
+        const answer = ctx.controller.signal.aborted ? "cancelled" : ctx.failure?.code === "refusal" ? "refused" : "failed";
+        const failure = answer === "cancelled" ? "cancelled" : trace?.stage === "commit" ? "persistence" : "execution_error";
         foundation.service.journal.transaction(() => {
           persistFailedUsage(db, store, s, ctx.usageMeters, input.turnId, rules);
           foundation.service.finish(ctx, answer, failure);
@@ -107,6 +118,7 @@ export function createChatCommands(db, store, makeAdapter, compatibility, option
       }
       throw error;
     } finally {
+      stream?.signal.removeEventListener("abort",cancel);
       if (durable) foundation.service.release(durable.ctx);
       busy.delete(s.key);
     }

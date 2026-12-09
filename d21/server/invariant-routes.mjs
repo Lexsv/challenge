@@ -1,6 +1,8 @@
+import {wantsExecutionStream} from "./execution-stream.mjs";
 import { discloseDiagnostics } from "./invariant-disclosure.mjs";
 import { localUiRequest } from "./mcp-routes.mjs";
 import { InvariantError } from "./invariant-turn.mjs";
+import {memoryFailureDiagnostic} from "../src/memory-failure-diagnostic.ts";
 import {
   redactLiterals,
   contextualRules,
@@ -26,7 +28,7 @@ async function readBody(req) {
   throw new InvariantError(400, "Invalid JSON object.");
 }
 export function createInvariantRoutes(db, store, compatibility, commands) {
-  async function route(req, path, reply) {
+  async function route(req, path, reply, openStream) {
     const review = path.match(/^\/api\/week4\/sessions\/([\w-]+)\/mcp-review\/([a-f0-9-]{36})$/);
     if (review) {
       if (req.method !== "POST" || !localUiRequest(req,"review") || req.headers["x-day18-ui"] !== "review") {
@@ -127,11 +129,18 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
       trace = {};
       const interactive = ["execute", "review"].includes(req.headers["x-day18-ui"]) &&
         localUiRequest(req, req.headers["x-day18-ui"]);
-      const result = await commands.submit(s, input, { interactive, requireExecution: true, trace });
+      const stream = interactive && req.headers["x-day18-ui"] === "execute" && openStream && wantsExecutionStream(req) ? openStream() : undefined;
+      const result = await commands.submit(s, input, { interactive, requireExecution: true, trace, stream });
+      if (stream && !stream.started) stream.start(input.turnId,s.id);
       reply(200, result);
     } catch (e) {
       const status = e instanceof InvariantError ? e.status : 503;
       if (trace?.diagnostics) trace.diagnostics = discloseDiagnostics(trace.diagnostics, s ? store.active(s) : []);
+      const blocked = status === 422 && e.message === "Request blocked";
+      const usage = Object.fromEntries(Object.entries(trace?.diagnostics?.usage ?? {}).filter(
+        ([key,value]) => ["input","output","total"].includes(key) && Number.isSafeInteger(value) && value >= 0,
+      ));
+      const classification = memoryFailureDiagnostic(trace?.diagnostics?.validationReason);
       reply(status, {
         ...(trace && status === 503 ? trace : {}),
         ...(trace?.diagnostics && {diagnostics: trace.diagnostics}),
@@ -143,7 +152,10 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
               ? "The selected provider or model could not be prepared for this turn."
               : "Mandatory validation is unavailable. Check the configured provider and retry.",
         ...(e instanceof InvariantError && e.rule ? { rule: redactLiterals(e.rule, store.active(s)), invariantId: e.ruleId } : {}),
-      });
+      }, {streamFailure:{
+        ...(blocked && {message:"Request blocked"}),
+        receipt:{...(classification && {memoryOutcome:"rejected"}),diagnostics:{usage,classification}},
+      }});
     }
     return true;
   }

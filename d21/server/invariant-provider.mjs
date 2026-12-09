@@ -47,8 +47,8 @@ export function invariantProvider(transport, fetcher = fetch, ollamaDiscover) {
       message: "Summary memory requires a verified model input budget. This provider has no usable context limit for the selected model. Choose another model.",
     };
   }
-  const adapter = (providerId, model, limit, diagnostics, parameters) =>
-    createServerManagerLlmAdapter({ providerId, model, parameters }, registry, transport, limit, diagnostics);
+  const adapter = (providerId, model, limit, diagnostics, parameters, streaming) =>
+    createServerManagerLlmAdapter({ providerId, model, parameters, ...(streaming && {streaming}) }, registry, transport, limit, diagnostics);
   return {
     registry, compatibility, adapter, discover,
     async parameterProblem(providerId, model, parameters) {

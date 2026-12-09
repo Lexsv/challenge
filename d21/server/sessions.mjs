@@ -1,3 +1,4 @@
+import {createExecutionStream} from "./execution-stream.mjs";
 import { createOllamaProvider } from './ollama-provider.mjs';
 import { createExperimentRepository } from './experiment-repository.mjs';
 import { createExperimentRoutes } from './experiment-routes.mjs';
@@ -344,7 +345,10 @@ export function createSessionServer(databasePath, options = {}) {
       else res.once("close", () => { if (!res.writableEnded) controller.abort(); });
       return controller.signal;
     };
+    let executionStream;
+    const openStream = () => executionStream ??= createExecutionStream(res);
     const reply = (status, body, options) => {
+      if (executionStream?.started) { void executionStream.finish(status,body,options?.streamFailure?.receipt,options?.streamFailure?.message); return; }
       if (res.destroyed) return;
       if(protect && status>=200 && status<300)body=protect(body);
       res.writeHead(status, { 'Content-Type': options?.contentType ?? 'application/json', 'Cache-Control': 'no-store' });
@@ -362,11 +366,11 @@ export function createSessionServer(databasePath, options = {}) {
       if (path === '/api/health' && ['GET','HEAD'].includes(req.method)) {
         reply(200,{status:'ready',mode:'application',applicationReady:true,...runtimeDiagnostics(runtime)}); return;
       }
-      if (await ollama.route(req,path,reply,interactiveSignal)) return;
+      if (await ollama.route(req,path,reply,interactiveSignal,openStream)) return;
       if (await experimentRoutes(req,path,reply)) return;
       if (await aiConfigurationRoutes(req,path,reply)) return;
       if (path === serverTimePath && req.method === 'GET') { reply(200, serverClock()); return; }
-      if (await invariants.route(req,path,reply)) return;
+      if (await invariants.route(req,path,reply,openStream)) return;
       protect=invariants.guard(req,path);
       const usageRoute = path.match(/^\/api\/week3\/sessions\/([a-zA-Z0-9-]+)\/usage$/);
       if (usageRoute && req.method === 'GET') {
@@ -384,7 +388,7 @@ export function createSessionServer(databasePath, options = {}) {
         if (req.method === "DELETE") mcpManager.updateWatches();
         return;
       }
-      if (await answerRoute(req,path,reply,interactiveSignal)) return;
+      if (await answerRoute(req,path,reply,interactiveSignal,openStream)) return;
       if (await queryHistoryRoute(req,path,reply)) return;
       if (await vectorExplorerRoute(req,path,reply)) return;
       if (await indexRoute(req,path,reply)) return;
@@ -398,7 +402,7 @@ export function createSessionServer(databasePath, options = {}) {
       if (sessionMcpRoutes(req, path, reply)) return;
       if (notificationRoutes(req, path, reply)) return;
       if (await mcpRoutes(req, path, reply, res)) return;
-      if (await credentialRoutes(req, path, reply, interactiveSignal)) return;
+      if (await credentialRoutes(req, path, reply, interactiveSignal, openStream)) return;
       const functionRoute = path.match(/^\/api\/functions(?:\/([a-zA-Z0-9-]{1,100}))?$/);
       if (functionRoute) {
         const functionId = functionRoute[1];

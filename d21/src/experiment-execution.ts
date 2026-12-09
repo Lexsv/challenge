@@ -1,3 +1,4 @@
+import type {ExecutionListener} from "./execution-events";
 // OpenAI compatibility is isolated at the application composition boundary.
 import {
   createRun as createProviderRun,
@@ -66,11 +67,12 @@ export class Engine extends ProviderEngine {
     retryIndex?: number,
     evaluationOnly = false,
     signal?: AbortSignal,
+    onEvent?: ExecutionListener,
   ) {
     const resolve =
       typeof key === "string"
         ? (provider: string) => (provider === "openai" ? key : "")
         : key;
-    return super.execute(run, resolve, retryIndex, evaluationOnly, signal);
+    return super.execute(run, resolve, retryIndex, evaluationOnly, signal, onEvent);
   }
 }

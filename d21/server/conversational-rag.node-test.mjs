@@ -24,6 +24,7 @@ import { defaults } from "../src/knowledge-chunk-config.ts";
 import { RagService, conversationalAdapter } from "./knowledge-rag.mjs";
 import { createProviderRegistry } from "../src/provider-registry.ts";
 import { LexicalRetrievalService } from "./knowledge-lexical.mjs";
+import {streamFrames} from "../src/stream-frames.ts";
 
 const settings = {
   enabled: true,
@@ -411,12 +412,11 @@ async function httpFixture(t, control = {}) {
               semantic_query: "ERR-42 retention",
             })
           : body.input.some((m) =>
-                JSON.stringify(m).includes("Knowledge base evidence"),
+                /Knowledge base evidence|using only evidence in the supplied sources/.test(JSON.stringify(m)),
               )
             ? structured()
             : "Hello from ordinary chat";
-    return new Response(
-      JSON.stringify({
+    const result = {
         id: "mock-response",
         model: body.model,
         status: "completed",
@@ -429,9 +429,12 @@ async function httpFixture(t, control = {}) {
           },
         ],
         usage: { input_tokens: 40, output_tokens: 10, total_tokens: 50 },
-      }),
-      { status: 200, headers: { "content-type": "application/json" } },
-    );
+    };
+    if (body.stream) return new Response([
+      {type:"response.output_text.delta",delta:text},
+      {type:"response.completed",response:result},
+    ].map(event=>"data: "+JSON.stringify(event)+"\n\n").join(""),{headers:{"content-type":"text/event-stream"}});
+    return Response.json(result);
   };
   const options = {
     ...(control.protected && {
@@ -529,6 +532,8 @@ async function httpFixture(t, control = {}) {
   });
   return {
     api,
+    stream: (route, body, ui) => fetch(base+route,{method:"POST",body:JSON.stringify(body),signal:AbortSignal.timeout(5000),
+      headers:{"content-type":"application/json",accept:"text/event-stream","X-Day18-UI":ui}}),
     counts,
     seen,
     db,
@@ -539,6 +544,23 @@ async function httpFixture(t, control = {}) {
     },
   };
 }
+test("citation-backed Q&A validates the native answer before sending any text", async t => {
+  const f=await httpFixture(t);
+  const response=await f.stream("/api/knowledge/answer",{
+    ...settings,documentIds:[f.document],provider:"openai",model:"gpt-5.6-luna",question:"Describe ERR-42 retention",
+  },"knowledge");
+  assert.match(response.headers.get("content-type"),/text\/event-stream/);
+  const events=[];
+  for await(const raw of streamFrames(response.body,"sse")) events.push(JSON.parse(raw));
+  assert.ok(f.seen.some(body=>body.stream===true));
+  assert.ok(events.some(e=>e.type==="stage" && e.stage==="retrieval"));
+  assert.ok(events.some(e=>e.type==="stage" && e.stage==="validation"));
+  assert.ok(events.every(e=>e.type!=="text-delta"));
+  const terminal=events.at(-1);
+  assert.equal(terminal.type,"completed");
+  assert.match(terminal.result.answer,/\[S1\]/);
+  assert.equal(terminal.result.quotationValidation.confirmed.length,1);
+});
 test("production HTTP: RAG ON/OFF, citations, memory, per-response diagnostics and persistence across restart", async (t) => {
   const f = await httpFixture(t);
   const created = await f.api("/api/week3/sessions", "POST", {});

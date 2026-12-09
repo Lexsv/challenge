@@ -1,3 +1,4 @@
+import type {ProviderStreaming} from "./execution-events.ts";
 import { modelParameterDefinitions, modelParameterRowsProblem } from "./model-parameters.ts";
 import { cloudGenerationFields, generationParameterPayload, type ApiParameter } from "./api-parameters.ts";
 import { isActiveProvider } from "./active-providers.ts";
@@ -399,11 +400,12 @@ export function createManagerLlmAdapter(input: {
   model: string;
   apiKey: string;
   signal?: AbortSignal;
+  stream?: ProviderStreaming;
   useSavedKey?: boolean;
   proposalFormat?:(onMeter?: (meter: RequestMeter) => Promise<void>)=>Promise<object>;
   registry: ProviderRegistry;
   fetcher?: typeof fetch;
-  transport?: (providerId:ProviderId, body:Record<string,unknown>, guard?: <T>(dispatch:()=>T)=>T)=>Promise<{status:number;body:unknown}>;
+  transport?: (providerId:ProviderId, body:Record<string,unknown>, guard?: <T>(dispatch:()=>T)=>T, stream?:ProviderStreaming)=>Promise<{status:number;body:unknown}>;
   transportSupportsDispatchGuard?: boolean;
   maxOutputTokens?: number;
   parameters?: ApiParameter[];
@@ -417,11 +419,11 @@ export function createManagerLlmAdapter(input: {
     throw new Error(`Endpoint is not configured for provider: ${input.providerId}`);
   }
 
-  const providerFetch = async (body: Record<string, unknown>, meteredBody: Record<string, unknown>, target: string, guard?: <T>(dispatch:()=>T)=>T) => {
+  const providerFetch = async (body: Record<string, unknown>, meteredBody: Record<string, unknown>, target: string, guard?: <T>(dispatch:()=>T)=>T, stream?:ProviderStreaming) => {
     input.signal?.throwIfAborted();
     if (input.transport) {
       if (guard && !input.transportSupportsDispatchGuard) throw new Error('Guarded dispatch is unavailable.');
-      const result=await input.transport(input.providerId,body as Record<string,unknown>,guard);
+      const result=await input.transport(input.providerId,body as Record<string,unknown>,guard,stream);
       return new Response(JSON.stringify(result.body),{status:result.status,headers:{'Content-Type':'application/json'}});
     }
     if (input.providerId === 'ollama') {
@@ -449,7 +451,7 @@ export function createManagerLlmAdapter(input: {
     const estimate = await estimateManagerRequest({ ...input, messages, tools });
     return { tokens: estimate.estimatedInputTokens, modelInputBudget: estimate.inputBudget, limit: estimate.inputBudget, target: estimate.requestTokenLimit };
   };
-  const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false, guard?: <T>(dispatch:()=>T)=>T) => {
+  const request = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], onMeter?: (meter: RequestMeter) => Promise<void>, output = outputTokens, requestKind: 'answer' | 'summary' = 'answer', requireComplete = false, proposal = false, scopedNames = false, guard?: <T>(dispatch:()=>T)=>T, provisionalText = false) => {
     if (input.providerId !== 'ollama' && !input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
     if(input.providerId==='ollama' && tools.length && !input.registry.get('ollama')?.ollamaModel?.(input.model)?.tools) throw Error('The selected Ollama model does not support tools.');
     const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.(onMeter) : {})};
@@ -467,7 +469,11 @@ export function createManagerLlmAdapter(input: {
     };
     let data: unknown;
     try {
-      const response = await providerFetch(body, meteredBody, input.providerId === 'opencode-console' ? consoleTransportUrl(endpoint) : endpoint,guard);
+      const response = await providerFetch(body, meteredBody, input.providerId === 'opencode-console' ? consoleTransportUrl(endpoint) : endpoint,guard,
+        // Built-in declarations contain no user data. Tool results and external
+        // or user-defined declarations stay behind the final disclosure checks.
+        input.stream && {...input.stream,text:input.stream.text && provisionalText && !proposal &&
+          tools.every(tool=>tool.kind === "built-in") && !messages.some(message => message.role === "tool" || message.toolCalls?.length)});
       if (!response.ok) {
         data = await response.json().catch(() => null);
         throw new ManagerProviderError(providerError(response.status, data));
@@ -522,7 +528,7 @@ export function createManagerLlmAdapter(input: {
   };
   return {
     dispatchGuardSupported: input.transport ? input.transportSupportsDispatchGuard === true : !input.useSavedKey,
-    complete: ({ messages, tools, onMeter, memoryProposal, scopedToolNames, dispatchGuard }) => request(messages, tools, onMeter, outputTokens, "answer", false, memoryProposal, scopedToolNames, dispatchGuard),
+    complete: ({ messages, tools, onMeter, memoryProposal, scopedToolNames, dispatchGuard, provisionalText }) => request(messages, tools, onMeter, outputTokens, "answer", false, memoryProposal, scopedToolNames, dispatchGuard, provisionalText),
     context: {
       assess,
       summarize: async (text, onMeter, maxTokens = 1024, requireComplete = false, policyInstruction?: string) => {

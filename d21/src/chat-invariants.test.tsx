@@ -138,10 +138,17 @@ describe("session invariants UI", () => {
         sendDisabled
         onDraftChange={() => {}}
         onSend={() => {}}
+        onStop={() => {}}
       />,
     );
     expect(html).toMatch(/<button[^>]*disabled/);
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
+  });
+  it("reuses the composer button as an enabled Stop control during execution", () => {
+    const html=renderToStaticMarkup(<ChatComposer draft="" disabled running sendDisabled onDraftChange={()=>{}} onSend={()=>{}} onStop={()=>{}} />);
+    expect(html).toMatch(/<button(?:(?!disabled)[^>])*aria-label="Stop generation"/);
+    expect(html).toContain("StopRoundedIcon");
+    expect(html).not.toContain("Send message");
   });
 });
 

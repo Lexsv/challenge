@@ -3,11 +3,50 @@ import { createProviderRegistry } from "./provider-registry";
 import { ollamaModel } from "./ollama-protocol";
 import { Engine, createRun } from "./engine";
 import { ExperimentWriter } from "./experiment-api";
+import { Engine as StreamingEngine, createRun as createStreamingRun } from "./experiment-execution";
+import { tokenCost, tokenPricing } from "./token-billing";
+import { DEFAULT_ENDPOINTS } from "./provider-endpoints";
+import type { ExecutionEvent } from "./execution-events";
 import {
   emptyExperimentWorkspace,
   restoreExperimentRun,
 } from "./experiment-contract";
 import type { Run, Expert } from "./models";
+
+it.each(["delta", "checkpoint"] as const)("keeps the persisted receipt and terminal consistent when Stop occurs at %s", async (stopAt) => {
+  const model = "gpt-5.6-luna", controller = new AbortController();
+  const run = createStreamingRun("Fixture question", "", [{id:"e", name:"Expert", description:"", rolePrompt:"Fixture", provider:"openai", model, maxTokens:128}], model);
+  const frames = [
+    {usage:{input_tokens:100,output_tokens:10,input_tokens_details:{cached_tokens:80}}},
+    {usage:{input_tokens_details:{cache_write_tokens:0}}},
+    {type:"response.output_text.delta",delta:"Answer"},
+    {type:"response.completed",response:{status:"completed",model,output:[{type:"message",content:[{type:"output_text",text:"Answer"}]}]}},
+  ];
+  vi.stubGlobal("fetch",vi.fn(async (url:string)=>url===DEFAULT_ENDPOINTS.openai
+    ? new Response(frames.map(frame=>`data: ${JSON.stringify({model,...frame})}\n\n`).join(""),{headers:{"content-type":"text/event-stream"}})
+    : Response.json({})));
+  const events: ExecutionEvent[] = [], checkpoints: Run[] = [];
+  try {
+    await new StreamingEngine(()=>{},undefined,{},undefined,async snapshot=>{
+      checkpoints.push(snapshot);
+      if (stopAt === "checkpoint" && snapshot.results[0].attempts[0]?.status === "succeeded") controller.abort();
+    }).execute(run, "synthetic", undefined, false, controller.signal, event=>{
+      events.push(event);
+      if (stopAt === "delta" && event.type === "text-delta") controller.abort();
+    });
+    expect(controller.signal.aborted).toBe(true);
+    const persisted = checkpoints.at(-1)?.results[0].attempts[0];
+    const usage = {input:100,output:10,cachedInput:80,cacheWriteInput:0};
+    const expectedCost = tokenCost(usage,tokenPricing("openai",model,DEFAULT_ENDPOINTS.openai,usage.input));
+    expect(expectedCost).toBeGreaterThan(0);
+    expect(persisted?.cost?.usd).toBe(expectedCost);
+    expect(persisted?.usage).toMatchObject(usage);
+    expect(persisted?.status).toBe(stopAt === "delta" ? "failed" : "succeeded");
+    expect(persisted?.text).toBe(stopAt === "delta" ? "" : "Answer");
+    expect(events.at(-1)?.type).toBe(stopAt === "delta" ? "cancelled" : "completed");
+  } finally { vi.unstubAllGlobals(); }
+});
+
 async function fixture() {
   const metadata = ollamaModel("fixture:chat", {
     capabilities: ["completion", "tools"],

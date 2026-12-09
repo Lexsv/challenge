@@ -70,8 +70,8 @@ function nodes(n: ReactNode): ReactElement<any>[] {
       ? [n as ReactElement<any>, ...nodes((n.props as any).children)]
       : [];
 }
-it("new chat configurations default to RAG ON and Query Analysis OFF", () => {
-  expect(defaultChatRag.enabled).toBe(true);
+it("new chat configurations require opting into RAG and Query Analysis", () => {
+  expect(defaultChatRag.enabled).toBe(false);
   expect(defaultChatRag.queryAnalysis).toBe(false);
   expect(defaultChatRag.vectorTopK).toBe(3);
   expect(defaultChatRag.finalTopK).toBe(5);
@@ -82,14 +82,15 @@ it('initializes only new per-session preferences and preserves saved ON/OFF choi
  vi.stubGlobal('localStorage',{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value)});
  try{
   initializeChatRagSettings('new');
-  expect(JSON.parse(values.get('d25-rag-new')!).config).toEqual({enabled:true,queryAnalysis:false,documentIds:null});
+  expect(JSON.parse(values.get('d25-rag-new')!).config).toEqual({enabled:false,queryAnalysis:false,documentIds:null});
   for(const enabled of [false,true]){
    const saved=JSON.stringify({config:{enabled,queryAnalysis:true,documentIds:['kept']}});
    values.set('d25-rag-existing',saved);initializeChatRagSettings('existing');
    expect(values.get('d25-rag-existing')).toBe(saved);
   }
   function Settings({session}:{session:string}){const rag=useChatRagSettings(session,true);return <span>{JSON.stringify(rag.settings)}</span>;}
-  expect(renderToStaticMarkup(<Settings session="new"/>)).toContain('&quot;enabled&quot;:true');
+  expect(renderToStaticMarkup(<Settings session="new"/>)).toContain('&quot;enabled&quot;:false');
+  expect(renderToStaticMarkup(<Settings session="existing"/>)).toContain('&quot;enabled&quot;:true');
   expect(renderToStaticMarkup(<Settings session="old-without-preference"/>)).toContain('&quot;enabled&quot;:false');
   expect(values.has('d25-rag-old-without-preference')).toBe(false);
  }finally{vi.unstubAllGlobals();}

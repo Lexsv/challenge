@@ -1,3 +1,4 @@
+import {executionHeaders,readExecutionResponse,type ExecutionObserver} from "./execution-stream-client";
 import {ragRoute,type RagQuestion,type RagResult} from "./knowledge-rag-config";
 import {indexRoute} from "./embedding-config";
 import { chunkRoute } from "./knowledge-chunk-config";
@@ -69,8 +70,9 @@ export function uploadFile(
   });
 }
 
-export async function answerRequest(question: Omit<RagQuestion, "provider" | "model"> & Partial<Pick<RagQuestion, "provider" | "model">>, signal?: AbortSignal):Promise<RagResult> {
-  const res=await fetch(ragRoute,{method:"POST",headers:{"Content-Type":"application/json","X-Day18-UI":"knowledge"},body:JSON.stringify(question),cache:"no-store",signal});
+export async function answerRequest(question: Omit<RagQuestion, "provider" | "model"> & Partial<Pick<RagQuestion, "provider" | "model">>, signal?: AbortSignal, observer?:ExecutionObserver):Promise<RagResult> {
+  const upstream=await fetch(ragRoute,{method:"POST",headers:{"Content-Type":"application/json","X-Day18-UI":"knowledge",...executionHeaders(observer)},body:JSON.stringify(question),cache:"no-store",signal});
+  const res=await readExecutionResponse(upstream,observer);
   const data=await res.json();
   if(!res.ok && !data?.error) throw Error("Answer service unavailable.");
   return {...data,sources:data.sources??[]};

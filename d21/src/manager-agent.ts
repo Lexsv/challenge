@@ -76,6 +76,7 @@ export interface ManagerLlmAdapter {
   };
   complete(input: {
     memoryProposal?: boolean;
+    provisionalText?: boolean;
     scopedToolNames?: boolean;
     messages: readonly ManagerLlmMessage[];
     tools: readonly ToolCatalogItem[];
@@ -439,6 +440,7 @@ export class ManagerAgent {
           try {
             const complete = input.answerRequest ? (request: Parameters<ManagerLlmAdapter["complete"]>[0]) => input.answerRequest!(request, args => this.llm.complete(args)) : (args: Parameters<ManagerLlmAdapter["complete"]>[0]) => this.llm.complete(args);
             const reply=await complete({ messages: answerMessages(llmMessages), tools: executableTools, scopedToolNames:!!available,
+              provisionalText:true,
               ...(personalizationSnapshot ? {personalizationSnapshot} : {}),
               onMeter: meter => onMeter({ ...meter, ...comparison }) });
             if (connectedLookup === "edit" && reply.toolCalls?.length)

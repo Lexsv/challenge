@@ -21,6 +21,8 @@ export const chatStatusColor = (status: string) =>
           ? "warning.main"
           : "text.primary";
 
+const summaryPadding = 0.4;
+
 // Native details keeps each disclosure independent and keyboard accessible.
 // Leaving the children mounted preserves a step's expansion when Logs is closed.
 export function ChatDisclosure({
@@ -29,10 +31,11 @@ export function ChatDisclosure({
   failed = false,
 }: {
   label: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   failed?: boolean;
 }) {
   const id = useId();
+  if (children === undefined) return <Box sx={{ py: summaryPadding }}>{label}</Box>;
   return (
     <Box
       component="details"
@@ -48,7 +51,7 @@ export function ChatDisclosure({
           gap: 0.75,
           width: "fit-content",
           maxWidth: "100%",
-          py: 0.4,
+          py: summaryPadding,
           borderRadius: 0.5,
           "&::-webkit-details-marker": { display: "none" },
           "&:focus-visible": {

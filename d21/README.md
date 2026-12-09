@@ -1,9 +1,9 @@
-# LLM & RAG Laboratory — Days 21–27
+# LLM & RAG Laboratory — Days 21–28
 
 An educational application for comparing retrieval strategies and building cited,
 multi-turn conversations over a local document collection, with local-model evaluation
-and durable experiment reports. Days 21–27 share this
-`d21/` project; earlier chat, memory, MCP and scheduler labs remain available.
+and durable experiment reports. Days 21–28 share this `d21/` project, with
+conversation memory, MCP tools, and a scheduler.
 The owner accepted the current functionality and UI as a **bounded educational
 MVP**. Strict frozen QA criteria were not fully met; this is not a production-ready
 system or a guarantee of answer accuracy.
@@ -19,11 +19,12 @@ system or a guarantee of answer accuracy.
 | 25 | Conversational RAG, contextual EN/RU reconstruction, topic references and clarification; Task Memory and durable sessions; message-level execution details and usage accounting. |
 | 26 | Native Ollama integration, explicit provider/model isolation, capability-based discovery, Thinking controls and native metrics; durable Week 1 experiments, comparison reports and execution diagnostics. |
 | 27 | Centralized AI Configuration for seven system components, per-component model controls, local Ollama embeddings, and runtime validation of embedding dimensions and Qdrant compatibility. |
+| 28 | Unified SSE streaming, isolated conversation activity and cancellation, live Markdown, and comparative OpenAI and Ollama evaluation. |
 
-In **Labs → Week 5**, use **Q&A** to select the shared retrieval configuration.
-**Chat** uses that configuration with session-specific RAG, Query Analysis and
-document selection. New chat sessions enable RAG by default; existing preferences
-are preserved. Query Analysis remains off by default. Each answer's **Execution
+In **Labs → Chat**, use **Q&A** to select the shared retrieval configuration.
+**Conversations** uses that configuration with session-specific RAG, Query Analysis and
+document selection. RAG and Query Analysis are off by default in new conversations.
+Existing preferences are preserved. Each answer's **Execution
 details** button opens its saved diagnostics and cited chunks. Session Stats keeps
 provider totals and the Session Summary without duplicate answer previews.
 
@@ -40,7 +41,7 @@ history and supported settings: Thinking on/off, temperature, Top P, Top K, cont
 length, output limit and seed. Unsupported capabilities produce errors, not silent
 model substitutions. Auxiliary operations retain the authorized selection.
 
-**Labs → Week 1** automatically restores a durable SQLite workspace and saves
+**Labs → Playground** automatically restores a durable SQLite workspace and saves
 configuration, individual receipts and results incrementally. Historical execution
 snapshots preserve questions, expert settings and evaluation data after edits.
 Saved results support filters, pagination, confirmed deletion, comparison reports
@@ -77,6 +78,38 @@ Provider failures do not trigger silent cloud fallback.
 
 Local end-to-end verification used the running application, Ollama and Qdrant
 with zero paid AI usage. The release passed owner acceptance.
+
+## Day 28 — Unified streaming and LLM evaluation
+
+Open **Day 28** from the application navigation for shortcuts to Conversations,
+Q&A, Playground, and the benchmark. OpenAI Responses SSE and Ollama native
+NDJSON feed the same application event stream. OpenCode uses the shared stream
+contract through its existing adapter. Buffered clients continue to receive JSON.
+
+Conversations isolate previews, progress, and saved messages by session and turn.
+The Sessions list shows active conversations, and the composer stops only the
+selected turn. Eligible responses render Markdown as text arrives and retain
+the same layout on completion. Protected and citation-backed answers pass the
+existing checks before their text is published. Token accounting preserves
+reported cumulative usage, including partial receipts, and leaves unreported
+counts unknown.
+
+The comparative benchmark records task quality, time to first visible text,
+total duration, and usage for the tested local and cloud models. The independent
+SSE code review approved the corrections. Final regression recorded **3,010
+distinct tests passed**, including the two Qdrant cases verified separately.
+
+**Owner acceptance** is **ACCEPTED WITH KNOWN LIMITATIONS**. The independent
+final QA verdict remains **BLOCKED** because the requested live matrix was
+incomplete. In particular, the requested 16B local model and live MCP invocation
+were unavailable. Ollama may generate sequentially, private memory preparation
+can delay visible text, and provisional events have no durable replay after reload.
+
+- [Static benchmark dashboard (December 9, 2026)](docs/day28/day28-llm-benchmark.html)
+- [LLM benchmark report](docs/day28/llm-benchmark-report.md)
+- [Final QA report](docs/day28/final-qa-report.md)
+- [Demonstration guide](docs/day28/demo-scenario.md)
+- [Final independent Code Review](docs/day28/sse-independent-final-review.md)
 
 ## Architecture
 

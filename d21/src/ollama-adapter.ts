@@ -1,3 +1,4 @@
+import {executionHeaders,readExecutionResponse,rememberExecutionUsage} from "./execution-stream-client.ts";
 import { defaultProviderRequestTimeoutMs } from "./provider-contract.ts";
 import { outputLimitReason, outputLimitExplanation } from "./completion-diagnostic.ts";
 import { executionCapture, capturedEvidence, type ExecutionEvidence } from "./execution-evidence.ts";
@@ -22,6 +23,7 @@ export function ollamaAdapter(
     const started = performance.now();
     const capture = executionCapture();
     const timeoutMs = defaultProviderRequestTimeoutMs;
+    let receivedUsage: ReturnType<typeof ollamaUsage> | undefined;
     let executionParameters:
       ReturnType<typeof captureExecutionParameters> | undefined;
     try {
@@ -44,12 +46,17 @@ export function ollamaAdapter(
       };
       capture.request({boundary:"local proxy; provider dispatch not confirmed",method:"POST",endpoint:ollamaRoute+"/request",provider:"ollama",model:body.model,body});
       request.signal?.throwIfAborted();
-      const response = await fetcher(ollamaRoute + "/request", {
+      const observer = request.stream?.observer;
+      const stream = !request.schema && observer ? {...observer,
+        onEvent:rememberExecutionUsage(observer.onEvent,event=>{receivedUsage={input:event.input,output:event.output};}),
+      } : undefined;
+      const upstream = await fetcher(ollamaRoute + "/request", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Day18-UI": "ollama", "X-Experiment-Capture": "1" },
+        headers: { "Content-Type": "application/json", "X-Day18-UI": "ollama", "X-Experiment-Capture": "1", ...executionHeaders(stream) },
         body: JSON.stringify(body),
         signal: request.signal,
       });
+      const response = await readExecutionResponse(upstream,stream);
       capture.response({boundary:"local proxy",status:response.status,representation:"body-not-captured"});
       const data = await response.json();
       const {executionEvidence: _captured, ...proxyBody} = data ?? {};
@@ -124,6 +131,7 @@ export function ollamaAdapter(
       const timeout = error instanceof Error && error.name === "TimeoutError";
       return {
         evidence: capture.evidence,
+        usage:receivedUsage,
         status: timeout ? "timed-out" : "failed",
         text: "",
         executionParameters,

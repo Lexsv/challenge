@@ -1,3 +1,5 @@
+import {executionReporter,type ExecutionObserver} from "./execution-stream-client";
+import type {ExecutionListener,ProviderStreaming} from "./execution-events";
 import { requiresProviderKey } from "./active-providers";
 import { requestCost } from "./request-cost";
 import {
@@ -136,6 +138,12 @@ export function createRun(
   };
 }
 export type CredentialSource = ((provider: string) => string) & { saved?: (provider: string) => boolean };
+
+function cancelAttempt(attempt: Attempt): Attempt {
+  const {failure: _failure, incompleteReason: _incompleteReason, ...receipt} = attempt;
+  return {...receipt, status:"failed", text:"", error:"Request cancelled."};
+}
+
 export class Engine {
   active = false;
   constructor(
@@ -156,6 +164,7 @@ export class Engine {
     policy?: "current-v1" | "historical-openai-v0",
     recordedEndpoints?: Readonly<Record<string, string>>,
     signal?: AbortSignal,
+    stream?:ProviderStreaming & {observer?:ExecutionObserver},
   ): Promise<Attempt> {
     try {
       const provider = settings.provider;
@@ -230,8 +239,8 @@ export class Engine {
           error: "API key missing. Open connection settings before retrying.",
         };
       const outcome = !requiresProviderKey(provider) || currentKey.trim()
-        ? await selectedAdapter(currentKey, { settings, instructions, input, schema, signal })
-        : await executeWithSavedProvider(provider, settings, instructions, input, schema, signal);
+        ? await selectedAdapter(currentKey, { settings, instructions, input, schema, signal, ...(stream && {stream}) })
+        : await executeWithSavedProvider(provider, settings, instructions, input, schema, signal, stream?.observer);
       const attempt: Attempt = { id: crypto.randomUUID(), ...outcome };
       const cost = requestCost(attempt, provider, attempt.actualModel ? providerAdapter?.limits?.(attempt.actualModel)?.price : undefined);
       if (cost) attempt.cost = cost;
@@ -246,7 +255,7 @@ export class Engine {
       };
     }
   }
-  private async participant(run: Run, index: number, key: CredentialSource, signal?: AbortSignal) {
+  private async participant(run: Run, index: number, key: CredentialSource, signal?: AbortSignal, report?:ReturnType<typeof executionReporter>) {
     const r = run.results[index];
     const pending: Attempt = {
       id: crypto.randomUUID(),
@@ -257,6 +266,20 @@ export class Engine {
     };
     r.attempts.push(pending);
     await this.changed(run);
+    const ids = {operationId:pending.id,attemptId:pending.id};
+    if (report) {
+      report({type:"attempt-reset"},ids);
+      report({type:"stage",stage:"generation"},ids);
+    }
+    const stream = report && {text:true,
+      onEvent: (event:Parameters<NonNullable<ProviderStreaming["onEvent"]>>[0]) => {
+        if (event.type === "text-delta") report(event,ids);
+      },
+      observer:{signal,onEvent:(event:Parameters<ExecutionListener>[0])=>{
+        if (event.type === "text-delta" || event.type === "usage") report(event.type === "text-delta"
+          ? {type:"text-delta",text:event.text} : {type:"usage", input:event.input, output:event.output, costUsd:event.costUsd},ids);
+      }},
+    };
     const a = await this.attempt(
       key,
       r.expert,
@@ -266,9 +289,16 @@ export class Engine {
       run.snapshot.validationPolicy,
       run.snapshot.providerEndpoints,
       signal,
+      stream,
     );
-    Object.assign(pending, { ...a, id: pending.id });
+    // Decide once at the checkpoint boundary. A later Stop cannot invalidate
+    // a result already accepted here or disagree with its terminal event.
+    const cancelled = signal?.aborted;
+    const result = cancelled ? cancelAttempt(a) : a;
+    Object.assign(pending, { ...result, id: pending.id });
     await this.changed(run);
+    if (result.usage || result.cost) report?.({type:"usage",input:result.usage?.input,output:result.usage?.output,costUsd:result.cost?.usd},ids);
+    report?.(cancelled ? {type:"cancelled"} : result.status === "succeeded" ? {type:"completed",result:null} : {type:"failed",status:502,message:"Generation did not complete."},ids);
   }
   private async evaluate(run: Run, key: CredentialSource, signal?: AbortSignal) {
     if (signal?.aborted) return;
@@ -295,7 +325,7 @@ export class Engine {
     };
     run.evaluations.push(pending);
     await this.changed(run);
-    const a = await this.attempt(
+    const outcome = await this.attempt(
       key,
       run.snapshot.evaluator,
       evaluatorInstructions + (run.snapshot.evaluationCriteria ? "\nAdditional evaluation criteria:\n" + run.snapshot.evaluationCriteria : ""),
@@ -309,6 +339,7 @@ export class Engine {
       run.snapshot.providerEndpoints,
       signal,
     );
+    const a = signal?.aborted ? cancelAttempt(outcome) : outcome;
     Object.assign(pending, { ...a, id: pending.id });
     if (a.status === "succeeded") {
       try {
@@ -332,6 +363,7 @@ export class Engine {
     retryIndex?: number,
     evaluationOnly = false,
     signal?: AbortSignal,
+    onEvent?: ExecutionListener,
   ) {
     if (this.active || run.busy || signal?.aborted) return;
     if (
@@ -340,6 +372,8 @@ export class Engine {
         last(run.results[retryIndex].attempts)?.status === "succeeded")
     )
       return;
+    const report = onEvent && executionReporter(onEvent,run.id);
+    report?.({type:"started"});
     this.active = true;
     run.busy = true;
     delete run.interrupted;
@@ -351,7 +385,7 @@ export class Engine {
         const previousStatus = run.evaluationStatus;
         if (evaluationRequested(run)) run.evaluationStatus = "stale";
         await this.changed(run);
-        await this.participant(run, retryIndex, key, signal);
+        await this.participant(run, retryIndex, key, signal, report);
         if (last(run.results[retryIndex].attempts)?.status === "succeeded")
           await this.evaluate(run, key, signal);
         else {
@@ -364,7 +398,7 @@ export class Engine {
           Array.from({ length: Math.min(3, run.results.length) }, async () => {
             while (!stopped && !signal?.aborted && next < run.results.length) {
               const index = next++;
-              try { await this.participant(run, index, key, signal); } catch(error) { stopped = true; throw error; }
+              try { await this.participant(run, index, key, signal, report); } catch(error) { stopped = true; throw error; }
             }
           }),
         );

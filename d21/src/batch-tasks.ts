@@ -14,9 +14,11 @@ export async function executeBatch(
   create: (task: BatchTask) => Run,
   run: (run: Run) => Promise<void>,
   onStart: (run: Run) => void,
+  signal?:AbortSignal,
 ): Promise<void> {
   const snapshot = structuredClone(tasks);
   for (const task of snapshot) {
+    if (signal?.aborted) break;
     const current = create(task);
     onStart(current);
     await run(current);

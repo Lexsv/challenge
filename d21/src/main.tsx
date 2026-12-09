@@ -1,3 +1,4 @@
+import {useExecutionProgress} from "./execution-progress";
 import type { PendingRetry } from "./result-progress";
 import { requestAiConfiguration } from "./ai-configuration-api";
 import type { AiConfiguration, AiModelAssignment } from "./ai-configuration-contract";
@@ -66,6 +67,7 @@ import { duplicateExpert } from "./duplicate-expert";
 import DeleteOutline from "@mui/icons-material/DeleteOutline";
 import Close from "@mui/icons-material/Close";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
+import AssessmentOutlined from "@mui/icons-material/AssessmentOutlined";
 import PeopleOutline from "@mui/icons-material/PeopleOutline";
 import { theme } from "./theme";
 import {
@@ -112,9 +114,12 @@ const navigation = [
   { id: "scheduler", label: "Scheduler", icon: AccessTimeOutlined },
   { id: "settings", label: "Providers", icon: StorageOutlined },
   { id: "ai-configuration", label: "AI Configuration", icon: AccountTreeOutlined },
+  { id: "day28", label: "Day 28", icon: AssessmentOutlined },
 ] as const;
 
 type Page = (typeof navigation)[number]["id"];
+
+const benchmarkDashboardUrl = new URL("../docs/day28/day28-llm-benchmark.html", import.meta.url).href;
 
 function systemSettings(registry: ProviderRegistry, assignment?: AiModelAssignment): Settings {
   if (!assignment) return { model: "", maxTokens: 4096 };
@@ -283,6 +288,7 @@ export function App({
   const [generationAttempts, setGenerationAttempts] = useState<Attempt[]>([]);
   const [generationError, setGenerationError] = useState("");
   const [batchRunning, setBatchRunning] = useState(false);
+  const experimentExecution = useExecutionProgress(true);
   const batchLock = useRef(false);
   const {runs,setRuns}=experiment;
   const allRuns = [...runs, ...experiment.historicalRuns];
@@ -372,6 +378,16 @@ export function App({
     if (next === "agents" && tab !== "agents" && !editingDirty && first && first.id !== editing?.id)
       editAgent(first);
     setTab(next);
+  }
+  function openBenchmarkWorkspace(view: "playground" | "conversations" | "questions") {
+    if (view === "playground") {
+      setLabsView("playground");
+    } else {
+      setLabsView("chat");
+      setChatView(view);
+    }
+    navigate("lab");
+    document.getElementById("tab-lab")?.focus();
   }
   function applyAgentAction({
     id,
@@ -467,6 +483,7 @@ export function App({
     batchLock.current = true;
     setBatchRunning(true);
     setRunError("");
+    const observer = experimentExecution.start();
     const capturedExperts = structuredClone(selectedExperts);
     const capturedEvaluator = evaluatorSettings.provider
       ? structuredClone(evaluatorSettings)
@@ -487,10 +504,11 @@ export function App({
             { id: task.id, version: task.version },
             evaluationCriteria,
           ),
-        (run) => engine.current!.execute(run, credential),
+        (run) => engine.current!.execute(run, credential, undefined, false, observer.signal, observer.onEvent),
         (run) => {
           setRuns((current) => [run, ...current]);
         },
+        observer.signal,
       );
     } catch (error) {
       setRunError(
@@ -499,6 +517,7 @@ export function App({
           : "The batch could not be completed. Check the task and expert settings.",
       );
     } finally {
+      experimentExecution.finish(observer);
       batchLock.current = false;
       setBatchRunning(false);
     }
@@ -506,10 +525,11 @@ export function App({
   async function retrySavedRun(run: Run, index?: number, evaluationOnly=false) {
     if(batchLock.current || engine.current!.active)return;
     batchLock.current=true;setBatchRunning(true);setRunError('');
+    const observer=experimentExecution.start();
     if(index !== undefined && run.results[index])setPendingRetry({runId:run.id,resultId:run.results[index].id,attempt:run.results[index].attempts.length+1,startedAt:Date.now()});
-    try {await experiment.flush();await engine.current!.execute(run,credential,index,evaluationOnly);}
+    try {await experiment.flush();await engine.current!.execute(run,credential,index,evaluationOnly,observer.signal,observer.onEvent);}
     catch {setRunError('The run could not be saved or completed. Resolve the persistence error before retrying.');}
-    finally {batchLock.current=false;setBatchRunning(false);setPendingRetry(undefined);}
+    finally {experimentExecution.finish(observer);batchLock.current=false;setBatchRunning(false);setPendingRetry(undefined);}
   }
   const participantControls = (
     <Stack gap={1}>
@@ -555,6 +575,23 @@ export function App({
       <CssBaseline />
       <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate}
         providerProblem={Object.values(credentialStates).some(configuredProviderProblem)}>
+        <Box role="tabpanel" id="panel-day28" aria-labelledby="tab-day28" hidden={tab !== "day28"}>
+          <Section title="Unified SSE Streaming and LLM Evaluation">
+            <Stack spacing={2}>
+              <Typography color="text.secondary">
+                Explore live AI responses, independent conversation cancellation, and comparative model results.
+              </Typography>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                <Button onClick={() => openBenchmarkWorkspace("conversations")}>Conversations</Button>
+                <Button onClick={() => openBenchmarkWorkspace("questions")}>Q&amp;A</Button>
+                <Button onClick={() => openBenchmarkWorkspace("playground")}>Playground</Button>
+                <Button component="a" href={benchmarkDashboardUrl} target="_blank" rel="noopener noreferrer">
+                  Benchmark dashboard
+                </Button>
+              </Stack>
+            </Stack>
+          </Section>
+        </Box>
         <Box role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden={tab !== "lab"}>
           <Stack spacing={2} useFlexGap>
             <WorkspaceHeaderSlot module="lab" area="selector">
@@ -636,6 +673,7 @@ export function App({
                           </Button>
                         </Box>
                       </Tooltip>
+                      {batchRunning && <Button size="small" onClick={experimentExecution.stop}>Stop</Button>}
                       {batchRunning && (
                         <Typography variant="body2" role="status" mt={1}>
                           Running tasks in order…
@@ -655,7 +693,7 @@ export function App({
                   </Stack>
                   <Box sx={{ minWidth: 0 }}>
                     <Section>
-                      <ExperimentResults pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun}
+                      <ExperimentResults progress={experimentExecution.progress} pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun}
                         clearResults={{ disabled: active || !runs.length, onRequest: () => setClearOpen(true) }} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(
                           <RunView
                             key={run.id}

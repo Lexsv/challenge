@@ -1,3 +1,5 @@
+import {ExecutionProgressView} from "./execution-progress";
+import type {ExecutionProgress} from "./execution-events";
 import { ResultProgress, activeAttempt, type PendingRetry } from "./result-progress";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
@@ -54,10 +56,12 @@ export function ExperimentResults({
   onDelete,
   renderRun,
   pendingRetry,
+  progress,
   clearResults,
 }: {
   runs: Run[];
   pendingRetry?: PendingRetry;
+  progress?:Record<string,ExecutionProgress>;
   clearResults?: { disabled: boolean; onRequest: () => void };
   onDelete: (id: string) => Promise<void>;
   renderRun: (run: Run, resultIds: string[], onDelete: () => void, onDetailsOpen: (open: boolean) => void) => ReactNode;
@@ -281,6 +285,7 @@ export function ExperimentResults({
       {!!activeCount && <Stack spacing={0.5} aria-label="Active requests">
         {active.map(({run,result})=><Stack key={`${run.id}:${result.id}`} spacing={0.25}>
           <Typography variant="caption">Run {run.id.slice(0,8)} · {result.expert.name} · {result.expert.model}</Typography>
+          <ExecutionProgressView value={progress?.[result.attempts.at(-1)?.id ?? ""]} />
           <ResultProgress result={result} pending={pendingRetry?.runId === run.id ? pendingRetry : undefined} />
         </Stack>)}
         {evaluating.map(run=><Stack key={run.id} spacing={0.25}>

@@ -473,7 +473,7 @@ export function createWeek4Execution(db, options = {}) {
           };
         },
         within: (fn) => local.run(ctx, fn),
-        tool: (operation, ensureCurrent) => {
+        tool: async (operation, ensureCurrent) => {
           const target = operation.call.toolId;
           const internal = bindings?.registry.get(target);
           const external =
@@ -515,7 +515,8 @@ export function createWeek4Execution(db, options = {}) {
             validation: operation.preflightError?.code === "invalid_arguments" ? "failed" :
               operation.validation ?? (external && operation.allowed ? "passed" : "not established"),
           };
-          return service.tool(ctx, {
+          void ctx.stream?.publish({type:"tool-progress",state:"running"});
+          try {return await service.tool(ctx, {
             ...operation,
             display,
             check: () => {
@@ -526,7 +527,7 @@ export function createWeek4Execution(db, options = {}) {
                 return false;
               }
             },
-          });
+          });} finally {void ctx.stream?.publish({type:"tool-progress",state:"settled"});}
         },
         model: (provider, fn) => service.model(ctx, provider, fn),
         journalSummary: () => mcpRunSummary(service.journal.operations(ctx.id)),
@@ -534,13 +535,14 @@ export function createWeek4Execution(db, options = {}) {
       };
     },
     transport(base) {
-      return (provider, body, isCurrent, signal, guard, diagnostics) => {
+      return (provider, body, isCurrent, signal, guard, diagnostics, stream) => {
         const ctx = local.getStore();
         return ctx
-          ? service.transport(ctx, provider, body, (signal) =>
-              base(provider, body, () => !signal.aborted && (!isCurrent || isCurrent()), signal, guard, diagnostics),
+          ? service.transport(ctx, provider, body, (signal, events) =>
+              base(provider, body, () => !signal.aborted && (!isCurrent || isCurrent()), signal, guard, diagnostics, events),
+              stream,
             )
-          : base(provider, body, isCurrent, signal, guard, diagnostics);
+          : base(provider, body, isCurrent, signal, guard, diagnostics, stream);
       };
     },
   };

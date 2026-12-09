@@ -26,7 +26,7 @@ describe('Habits confirmation card',()=>{
     }finally{vi.useRealTimers();}
   });
   it('shows every operation compactly above the composer without a modal',()=>{
-    const html=renderToStaticMarkup(<><div aria-label="conversation history">History</div><HabitsConfirmationCard proposal={proposal} pending={false} onDecision={()=>{}} /><ChatComposer draft="" onDraftChange={()=>{}} onSend={()=>{}} disabled={false} running={false} /></>);
+    const html=renderToStaticMarkup(<><div aria-label="conversation history">History</div><HabitsConfirmationCard proposal={proposal} pending={false} onDecision={()=>{}} /><ChatComposer draft="" onDraftChange={()=>{}} onSend={()=>{}} onStop={()=>{}} disabled={false} running={false} /></>);
     expect(html).toContain('Add: Use examples.');
     expect(html).toContain('Replace: Be brief. → Explain in detail.');
     expect(html).toContain('Remove: Use greetings.');

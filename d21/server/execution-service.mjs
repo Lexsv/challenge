@@ -1,3 +1,4 @@
+import {providerExecutionEvents} from "./execution-stream.mjs";
 import { addReportedUsage } from "./chat-turn-diagnostics.mjs";
 import { billingUsage } from "../src/token-billing.ts";
 import { finishMeter } from "../src/token-meter.ts";
@@ -223,6 +224,7 @@ export class ExecutionService {
       else if (this.now() >= op.deadline || attemptCount >= op.max_attempts)
         code = "timeout";
       if (!code && op.next_retry > this.now()) {
+        void ctx.stream?.publish({type:"stage",stage:"queued"});
         try {
           await this.wait(op.next_retry - this.now(), ctx.controller.signal);
         } catch {
@@ -568,17 +570,17 @@ export class ExecutionService {
     ctx.failure = undefined;
     return result.data;
   }
-  async transport(ctx, provider, body, send) {
+  async transport(ctx, provider, body, send, stream) {
     const key = digest([provider, body]);
     // Re-entering the same provider request cannot reset an exhausted retry budget.
     const meterId = ctx.meterId;
     ctx.meterId = undefined;
     if (ctx.providerCalls.has(key)) return ctx.providerCalls.get(key);
-    const task = this.providerRequest(ctx, provider, key, send, meterId);
+    const task = this.providerRequest(ctx, provider, key, send, meterId, stream);
     ctx.providerCalls.set(key, task);
     return task;
   }
-  async providerRequest(ctx, provider, key, send, meterId) {
+  async providerRequest(ctx, provider, key, send, meterId, stream) {
     let lastResponse;
     const initialMeter = ctx.usageMeters?.get(meterId);
     let attemptMeter;
@@ -586,7 +588,7 @@ export class ExecutionService {
       return await this.model(
         ctx,
         provider,
-        async (signal) => {
+        async (signal, operationId, {attemptId} = {}) => {
           if (initialMeter && attemptMeter) {
             const prior = {...attemptMeter,id:randomUUID(),status:"failed"};
             ctx.usageMeters.set(prior.id,prior);
@@ -597,7 +599,15 @@ export class ExecutionService {
           // A retry that never returns a receipt must not reuse the previous
           // attempt's reported usage.
           attemptMeter = initialMeter;
-          const reply = await send(signal);
+          const events = stream && ctx.stream && providerExecutionEvents(ctx.stream,provider,stream.text,operationId,attemptId);
+          const reply = await send(signal,events && {...events,async onEvent(event) {
+            if (initialMeter && event.type === "usage") {
+              attemptMeter = finishMeter(initialMeter,event.receipt,activeProviderEndpoints[provider]);
+              ctx.usageMeters.set(meterId,attemptMeter);
+              ctx.onUsageMeter?.(attemptMeter);
+            }
+            await events.onEvent(event);
+          }});
           lastResponse = reply;
           if (initialMeter) {
             attemptMeter = finishMeter(initialMeter,reply.body,activeProviderEndpoints[provider]);

@@ -1,3 +1,4 @@
+import {useExecutionProgress} from "./execution-progress";
 import { readParameterRows } from "./api-parameters";
 import { managerParameterProblem } from "./manager-llm-adapter";
 import { ModelParametersEditor, ModelSettingsDialog } from "./model-parameters-editor";
@@ -30,7 +31,7 @@ import { SessionListRequests } from './session-list-requests';
 import type { ModelRequestMeter } from "./token-meter";
 import { isWeek2Provider as isConversationProvider, unsupportedWeek2ProviderMessage as unsupportedConversationProviderMessage } from "./week2-provider";
 import { SessionDeletion } from "./session-deletion";
-import { SessionRow } from "./session-row";
+import { SessionRow, type SessionActivity } from "./session-row";
 import { submitSession } from "./session-send";
 import { instructionOutcomeNotice } from './instruction-turn-flow';
 import { HabitsConfirmationCard, createHabitsDecision, decisionNotice, proposalIsActionable, scheduleProposalExpiry, type HabitsProposal } from './habits-confirmation-card';
@@ -40,7 +41,7 @@ import * as week3Api from "./week3-session-api";
 import { DEFAULT_SHORT_TERM_TOKEN_BUDGET, type MemorySnapshot } from './session-memory';
 import { SessionMemoryCard } from './session-memory-card';
 import { estimateMemoryTokenStats, type MemoryTokenCache, type MemoryTokenStats } from './memory-token-stats';
-import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import {
   Alert,
   Box,
@@ -248,6 +249,16 @@ export function KnowledgeChatWorkspace(props: ConversationWorkspaceProps) {
   const [localListRequests] = useState(() => new SessionListRequests());
   const listRequests = props.sessionListRequests ?? localListRequests;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sessionActivity,setSessionActivity] = useState<Record<string,SessionActivity>>({});
+  const updateActivity = useCallback((sessionId:string,activity?:SessionActivity) => {
+    setSessionActivity(current=>{
+      if (current[sessionId] === activity) return current;
+      const next = {...current};
+      if (activity) next[sessionId] = activity;
+      else delete next[sessionId];
+      return next;
+    });
+  },[]);
   const [workerSessions, setWorkerSessions] = useState<WorkerSession[]>([]);
   const [workerListError,setWorkerListError] = useState('');
   const [workerListLoading,setWorkerListLoading] = useState(true);
@@ -410,6 +421,7 @@ export function KnowledgeChatWorkspace(props: ConversationWorkspaceProps) {
         <List disablePadding aria-label="Session list">
           {sessions.map((session) => (
             <SessionRow key={session.conversation.id} id={session.conversation.id} title={session.conversation.title ?? 'New session'} owner={profileName(sessionProfiles[session.conversation.id],profiles)}
+              activity={sessionActivity[session.conversation.id]}
               selected={!selectedWorkerId && selectedId === session.conversation.id} menuOpen={!context?.worker && context?.id === session.conversation.id}
               disabled={saving || deleteState.pending} onSelect={() => { recordSelection({type:'chat',id:session.conversation.id}); setSelectedWorkerId(null); setSelectedId(session.conversation.id); }}
               onActions={(position) => setContext({ id: session.conversation.id, ...position })} />
@@ -436,8 +448,8 @@ export function KnowledgeChatWorkspace(props: ConversationWorkspaceProps) {
         )}
         {/* Keep each keyed chat mounted: its draft, timeline and pending run belong to that session. */}
         {sessions.map((session) => (
-          <Box key={session.conversation.id} hidden={!!selectedWorkerId || selectedId !== session.conversation.id}>
-            <SessionChat {...props} onProposalDismissed={setProposalSwitchNotice} active={!selectedWorkerId && selectedId === session.conversation.id} initialConversation={session} title={session.conversation.title ?? "New session"} />
+          <Box key={session.conversation.id} data-session-id={session.conversation.id} hidden={!!selectedWorkerId || selectedId !== session.conversation.id}>
+            <SessionChat {...props} onActivityChange={updateActivity} onProposalDismissed={setProposalSwitchNotice} active={!selectedWorkerId && selectedId === session.conversation.id} initialConversation={session} title={session.conversation.title ?? "New session"} />
           </Box>
         ))}
         {workerSessions.map(session => <Box key={session.id} hidden={selectedWorkerId!==session.id}><WorkerSessionPreview session={session} sidebar={selectedWorkerId===session.id ? sessionSidebar : undefined} active={selectedWorkerId===session.id} onAttempt={attempt=>{
@@ -483,7 +495,8 @@ export function KnowledgeChatWorkspace(props: ConversationWorkspaceProps) {
   );
 }
 
-type SessionChatProps = ConversationWorkspaceProps & {initialConversation: ManagerConversationState; active?: boolean; title: string;onProposalDismissed?:(message:string)=>void};
+type SessionActivityChange = (sessionId:string,activity?:SessionActivity)=>void;
+type SessionChatProps = ConversationWorkspaceProps & {initialConversation: ManagerConversationState; active?: boolean; title: string;onProposalDismissed?:(message:string)=>void;onActivityChange?:SessionActivityChange};
 
 export function SessionChat(props: SessionChatProps) {
   const [explicitSelection,setSelection] = useState<SessionModelPair>();
@@ -503,6 +516,7 @@ export function SessionChat(props: SessionChatProps) {
 function SessionChatView({
   onProfilesChanged,
   onProposalDismissed,
+  onActivityChange,
   toolRegistry,
   registry,
   initialConversation,
@@ -512,6 +526,7 @@ function SessionChatView({
 }: {
   onProfilesChanged?:()=>void;
   onProposalDismissed?:(message:string)=>void;
+  onActivityChange?:SessionActivityChange;
   toolRegistry: ToolRegistry;
   registry: ProviderRegistry;
   initialConversation: ManagerConversationState;
@@ -559,6 +574,15 @@ function SessionChatView({
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  const execution = useExecutionProgress();
+  const progress = execution.progress.current;
+  const activity = running && !progress?.terminal
+    ? progress?.stage === 'queued' ? 'queued'
+      : progress?.stage === 'generation' ? (progress.text ? 'generating' : 'waiting')
+        : 'working'
+    : undefined;
+  useEffect(()=>{onActivityChange?.(policyRoot,activity);},[onActivityChange,policyRoot,activity]);
+  useEffect(()=>()=>onActivityChange?.(policyRoot),[onActivityChange,policyRoot]);
   const [uiEvents, setUiEvents] = useState<TimelineEvent[]>([]);
   const [conversation, setConversation] = useState<ManagerConversationState | null>(() => structuredClone(initialConversation));
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -607,21 +631,24 @@ function SessionChatView({
   const [decideHabits]=useState(()=>createHabitsDecision(initialConversation.conversation.id));
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const sendLock = useRef(false);
-  const uncertainTurn = useRef<{question:string;provider:string;model:string;parameters:string;id:string} | null>(null);
+  const uncertainTurn = useRef<{question:string;provider:string;model:string;settings:string;id:string} | null>(null);
   const pendingQuestionId = useRef<string | null>(null);
+  function applyHistoryPage(page:week3Api.HistoryPage) {
+    pageEvents.current = page.events;
+    fullHistory.current = page.nextBefore === null;
+    setPageCursor({before:page.nextBefore,snapshot:page.snapshot});
+    setVisibleRuns(new Set(page.events.map(eventRunId)));
+    setDialogueCounts(page.dialogueTokens);
+    setConversation(restoreHistory(initialConversation, page.events));
+    setHistoryLoaded(true);
+  }
   useEffect(() => {
     if (!active || historyLoaded) return;
     let current = true;
     setHistoryError("");
     loadHistoryPage(initialConversation.conversation.id).then((page) => {
       if (!current) return;
-      pageEvents.current = page.events;
-      fullHistory.current = page.nextBefore === null;
-      setPageCursor({before:page.nextBefore,snapshot:page.snapshot});
-      setVisibleRuns(new Set(page.events.map(eventRunId)));
-      const restored = restoreHistory(initialConversation, page.events);
       const accounting = restoreHistory(initialConversation, page.accountingEvents ?? page.events);
-      setDialogueCounts(page.dialogueTokens);
       const pair = restoreSessionModelPair(accounting, registry, "");
       if (!restoredSelection.current) {
         if (pair.model || pair.notice) {
@@ -629,14 +656,24 @@ function SessionChatView({
         }
         restoredSelection.current=true;
       }
-      setConversation(restored);
-      setHistoryLoaded(true);
+      applyHistoryPage(page);
     }).catch(() => { if (current) setHistoryError("Could not load conversation history. Retry before sending."); });
     return () => { current = false; };
   }, [active, historyLoaded, historyAttempt, initialConversation]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const chatViewportRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const lastScrollTop = useRef(0);
   const positioningRef = useRef(false);
+  const followLatest = (container:HTMLDivElement) => {
+    const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (Math.ceil(container.scrollTop) < Math.min(lastScrollTop.current,bottom))
+      stickToBottomRef.current = false;
+    if (!stickToBottomRef.current) return;
+    container.scrollTop = container.scrollHeight;
+    lastScrollTop.current = container.scrollTop;
+  };
   const loadOlder = async () => {
     if (!active || !historyLoaded || running || olderLock.current || pageCursor?.before == null) return;
     const generation = pageGeneration.current;
@@ -675,18 +712,20 @@ function SessionChatView({
       ),
     [conversation, uiEvents, toolRegistry, visibleRuns],
   );
+  const pendingPrompt = running ? uiEvents.find(event=>event.kind === "message" && event.role === "user") : undefined;
 
   useLayoutEffect(() => {
     if (!active || !historyLoaded) return;
     positioningRef.current = true;
     stickToBottomRef.current = true;
+    lastScrollTop.current = 0;
     const container = scrollRef.current;
-    if(container)container.scrollTop = container.scrollHeight;
+    if(container)followLatest(container);
     // Ignore programmatic scroll events while the newest page settles. A second
     // frame catches layout changes from rendering the restored conversation.
     let second = 0;
     const first = requestAnimationFrame(() => {
-      if (container) container.scrollTop = container.scrollHeight;
+      if (container) followLatest(container);
       second = requestAnimationFrame(() => {positioningRef.current = false;});
     });
     return () => {cancelAnimationFrame(first);cancelAnimationFrame(second);positioningRef.current = false;};
@@ -697,17 +736,43 @@ function SessionChatView({
     if(!active){prependAnchor.current=null;return;}
     if(prependAnchor.current){
       container.scrollTop = prependedScrollTop(prependAnchor.current,container.scrollHeight);
+      lastScrollTop.current = container.scrollTop;
       prependAnchor.current = null;
-    } else if (active && stickToBottomRef.current)container.scrollTop = container.scrollHeight;
-  }, [timeline, running, active]);
+    } else followLatest(container);
+  }, [timeline, running, active, execution.progress]);
+  useLayoutEffect(() => {
+    const composer = composerRef.current, viewport = chatViewportRef.current;
+    if (!active || !composer || !viewport) return;
+    const measure = () => {
+      viewport.style.setProperty('--chat-composer-height', `${composer.getBoundingClientRect().height}px`);
+      const scroller = scrollRef.current;
+      if (scroller) followLatest(scroller);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(composer);
+    // Markdown layout can settle after a deferred React render.
+    const content = scrollRef.current?.firstElementChild;
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [active]);
 
   const chatBase='/api/week3/sessions/'+encodeURIComponent(initialConversation.conversation.id);
   const [invariantNotice,setInvariantNotice]=useState<string | InvariantRequestError>('');
-  const refreshProtectedHistory=()=>{
-    pageGeneration.current++;setVisibleRuns(null);setConversation(null);setUiEvents([]);
-    setSessionMemorySnapshot(undefined);
-    pageEvents.current=[];fullHistory.current=false;setHistoryLoaded(false);
-    setHistoryAttempt(n=>n+1);setFactsRevision(n=>n+1);
+  const refreshProtectedHistory=async()=>{
+    const generation = ++pageGeneration.current;
+    try {
+      const page = await loadHistoryPage(initialConversation.conversation.id);
+      if (generation !== pageGeneration.current) return;
+      applyHistoryPage(page);
+      setUiEvents([]);
+      setFactsRevision(n=>n+1);
+      return page;
+    } catch {
+      setUiEvents([]);
+      setHistoryError('Could not refresh conversation history. Retry before sending.');
+      setHistoryLoaded(false);
+    }
   };
   const turnBase = '/api/week4/sessions/' + encodeURIComponent(policyRoot);
   const policy=usePolicyStatus(chatBase,provider,selectedModel,active);
@@ -722,75 +787,91 @@ function SessionChatView({
     policyChannel.current=channel;channel.onmessage=()=>{policy.refresh();};
     return ()=>{channel.close();policyChannel.current=null;};
   },[policyRoot]);
-  const send = () => submitSession({
-    lock: sendLock, draft: input, ready: !running && historyLoaded && !limitSaving,
-    model: selectedModel, provider, hasCredential:true, modelProblem:modelProblem||chatRag.problem,
-    onBlocked: (description) => setUiEvents((events) => [...events, {
-      kind: 'manager', id: crypto.randomUUID(), createdAt: Date.now(), runId: 'ui',
-      category: 'SYSTEM', status: 'failed', description,
-    }]),
-    onAccepted: () => {
-      setSelection({provider,model:selectedModel});
-      setModelChoices(current => ({...current,[provider]:selectedModel}));
-      setRunning(true); setInput(""); setInstructionNotice(''); setInstructionSuccess(''); stickToBottomRef.current=true;
-      const previous=uncertainTurn.current;
-      const id=previous?.question===input.trim() && previous.provider===provider && previous.model===selectedModel && previous.parameters===JSON.stringify(parameters ?? null) ? previous.id : crypto.randomUUID();
-      uncertainTurn.current=null; pendingQuestionId.current=id;
-      setUiEvents(events=>[...events,{kind:'message',id,runId:'ui',role:'user',text:input.trim(),createdAt:Date.now()}]);
-    },
-    onSettled: () => setRunning(false),
-    run: async (question) => {
-      const turnGeneration=sessionGeneration.current;
-      try {
-        setInvariantNotice('');
+  const send = () => {
+    const rag = structuredClone(chatRag.settings);
+    const requestSettings = JSON.stringify([parameters ?? null,rag]);
+    return submitSession({
+      lock: sendLock, draft: input, ready: !running && historyLoaded && !limitSaving,
+      model: selectedModel, provider, hasCredential:true, modelProblem:modelProblem||chatRag.problem,
+      onBlocked: (description) => setUiEvents((events) => [...events, {
+        kind: 'manager', id: crypto.randomUUID(), createdAt: Date.now(), runId: 'ui',
+        category: 'SYSTEM', status: 'failed', description,
+      }]),
+      onAccepted: () => {
+        setSelection({provider,model:selectedModel});
+        setModelChoices(current => ({...current,[provider]:selectedModel}));
+        setRunning(true); setInput(""); setInstructionNotice(''); setInstructionSuccess(''); stickToBottomRef.current=true; lastScrollTop.current=0;
+        const previous=uncertainTurn.current;
+        const id=previous?.question===input.trim() && previous.provider===provider && previous.model===selectedModel && previous.settings===requestSettings ? previous.id : crypto.randomUUID();
+        uncertainTurn.current=null; pendingQuestionId.current=id;
+        setUiEvents(events=>[...events,{kind:'message',id,runId:id,role:'user',text:input.trim(),createdAt:Date.now()}]);
+      },
+      onSettled: () => setRunning(false),
+      run: async (question) => {
+        const turnGeneration=sessionGeneration.current;
         const id=pendingQuestionId.current!;
-        const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,execute:true,rag:structuredClone(chatRag.settings),...(parameters && {parameters})}).catch(error=>{
-          if(error instanceof InvariantRequestError && error.uncertain)uncertainTurn.current={question,provider,model:selectedModel,parameters:JSON.stringify(parameters ?? null),id};
-          throw error;
-        });
-        if (turn.status !== 'completed') throw new InvariantRequestError('Could not confirm the durable chat turn.');
-        pendingQuestionId.current = null;
-        refreshProtectedHistory();
-        refreshResourceNotifications();
-        const outcome: week3Api.InstructionTurnOutcome | undefined = turn.instructionOutcome;
-        if (outcome) {
-          const notice = instructionOutcomeNotice(outcome);
-          if (notice) setInstructionNotice(notice);
-          if (outcome.status === 'confirmation_required') {
-            if (activeRef.current && turnGeneration === sessionGeneration.current) {
-              setHabitsProposal({ proposal: outcome, deadline: performance.now() + outcome.expiresInMs });
-            } else {
-              onProposalDismissed?.('Pending profile confirmation dismissed after switching sessions.');
-            }
-          }
-          if (outcome.status === 'applied') onProfilesChanged?.();
-        }
-        if (turn.maintenanceFailed) setHistoryError('The turn was saved. Topic segment processing needs a retry.');
-      } catch (error) {
-        if (error instanceof InvariantRequestError && error.blocked) {
+        const observer = execution.start({sessionId:policyRoot,runId:id});
+        try {
+          setInvariantNotice('');
+          const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,execute:true,rag,...(parameters && {parameters})},observer).catch(error=>{
+            if(error instanceof InvariantRequestError && error.uncertain)uncertainTurn.current={question,provider,model:selectedModel,settings:requestSettings,id};
+            throw error;
+          });
+          if (turn.status !== 'completed') throw new InvariantRequestError('Could not confirm the durable chat turn.');
           pendingQuestionId.current = null;
-          setInvariantNotice(error);
-          refreshProtectedHistory();
-          return;
+          await refreshProtectedHistory();
+          refreshResourceNotifications();
+          const outcome: week3Api.InstructionTurnOutcome | undefined = turn.instructionOutcome;
+          if (outcome) {
+            const notice = instructionOutcomeNotice(outcome);
+            if (notice) setInstructionNotice(notice);
+            if (outcome.status === 'confirmation_required') {
+              if (activeRef.current && turnGeneration === sessionGeneration.current) {
+                setHabitsProposal({ proposal: outcome, deadline: performance.now() + outcome.expiresInMs });
+              } else {
+                onProposalDismissed?.('Pending profile confirmation dismissed after switching sessions.');
+              }
+            }
+            if (outcome.status === 'applied') onProfilesChanged?.();
+          }
+          if (turn.maintenanceFailed) setHistoryError('The turn was saved. Topic segment processing needs a retry.');
+        } catch (error) {
+          if (observer.signal?.aborted) {
+            const id = pendingQuestionId.current;
+            pendingQuestionId.current = null;
+            setUiEvents(events=>events.filter(event=>event.id!==id));
+            setInvariantNotice("Generation stopped.");
+            const page = await refreshProtectedHistory();
+            if (!page?.events.some(event=>event.type==='message' && event.payload.role==='user' && event.payload.runId===id))
+              setInput(current=>current || question);
+            return;
+          }
+          if (error instanceof InvariantRequestError && error.blocked) {
+            pendingQuestionId.current = null;
+            setInvariantNotice(error);
+            await refreshProtectedHistory();
+            return;
+          }
+          // A confirmed server turn is already in history even if a later profile update fails.
+          if(pendingQuestionId.current){
+            setInput(current=>current || question);
+            const id=pendingQuestionId.current; pendingQuestionId.current=null;
+            setUiEvents(events=>events.filter(event=>event.id!==id));
+          }
+          if(error instanceof InvariantRequestError){setInvariantNotice(error);return;}
+          setInvariantNotice('Could not complete the chat turn. Check the session history before retrying.');
+        } finally {
+          execution.finish(observer);
+          policy.refresh();
         }
-        // A confirmed server turn is already in history even if a later profile update fails.
-        if(pendingQuestionId.current){
-          setInput(current=>current || question);
-          const id=pendingQuestionId.current; pendingQuestionId.current=null;
-          setUiEvents(events=>events.filter(event=>event.id!==id));
-        }
-        if(error instanceof InvariantRequestError){setInvariantNotice(error);return;}
-        setInvariantNotice('Could not complete the chat turn. Check the session history before retrying.');
-      } finally {
-        policy.refresh();
-      }
-    },
-  });
+      },
+    });
+  };
 
   const composer = (
-    <Box sx={{
-      // Keep the input inset while messages scroll through the transparent space below it.
-      position: 'sticky', bottom: 0, zIndex: 1, flexShrink: 0, mt: 'auto', pb: 4.5,
+    <Box ref={composerRef} sx={{
+      // A sibling layer can paint above the native scrollbar as well as the message content.
+      gridArea: 'messages', alignSelf: 'end', position: 'relative', zIndex: 'fab', pb: 4.5,
       ml: 1, mr: 0.5, pointerEvents: 'none', '& > *': { pointerEvents: 'auto' },
     }}>
       {habitsProposal && <HabitsConfirmationCard proposal={habitsProposal.proposal} pending={decisionPending || running} onDecision={decision=>{
@@ -811,6 +892,7 @@ function SessionChatView({
         draft={input}
         onDraftChange={setInput}
         onSend={() => void send()}
+        onStop={execution.stop}
         disabled={running || !historyLoaded}
         sendDisabled={!!modelProblem||!!chatRag.problem}
         running={running}
@@ -884,42 +966,40 @@ function SessionChatView({
 
             </Stack>
           </ModelSettingsDialog>
+          <Box ref={chatViewportRef} sx={{display:'grid',gridTemplateAreas:'"messages"',isolation:'isolate',mx:-1}}>
           <Box
             ref={scrollRef}
             sx={{
               minHeight: 440,
               maxHeight: 560,
+              gridArea: 'messages',
               overflowY: "auto",
               overflowAnchor: "none",
               pr: 0.5,
-              pb: 0,
-              // Widen the scrollport while keeping the composer inset.
-              "&&": { mx: -1 }, scrollPaddingBottom: 104,
-              "& > *": { flexShrink: 0 },
-              display: "flex",
-              flexDirection: "column",
-              gap: 1,
+              paddingBottom: 'var(--chat-composer-height)',
+              scrollPaddingBottom: 'var(--chat-composer-height)',
             }}
             onScroll={(event) => {
               const element = event.currentTarget;
               if (positioningRef.current) return;
               const nearBottom =
                 element.scrollHeight - (element.scrollTop + element.clientHeight) < 80;
-              stickToBottomRef.current = nearBottom;
+              stickToBottomRef.current = nearBottom && Math.ceil(element.scrollTop) >= lastScrollTop.current;
+              lastScrollTop.current = element.scrollTop;
               if(element.scrollTop < 80)void loadOlder();
             }}
             aria-label="Conversation history"
           >
+            <Stack spacing={1}>
             {!historyLoaded && !historyError && <Typography role="status">Loading history…</Typography>}
             {pageCursor?.before != null && <Button size="small" disabled={olderLoading || running} onClick={()=>void loadOlder()}>{olderLoading?'Loading older messages…':'Load older messages'}</Button>}
             {olderError && <Alert severity="error">{olderError}</Alert>}
-            <ChatRunLog journal={journal?.data ?? []} week3 events={timeline} security={policy.status?.events.filter(event => event.sessionId === initialConversation.conversation.id)} />
-            {running && (
-              <Typography variant="caption" color="text.secondary">
-                Manager is processing…
-              </Typography>
-            )}
-            {composer}
+            <ChatRunLog journal={journal?.data ?? []} week3 events={timeline}
+              security={policy.status?.events.filter(event => event.sessionId === initialConversation.conversation.id)}
+              pendingAssistant={pendingPrompt && {runId:pendingPrompt.runId,createdAt:pendingPrompt.createdAt,progress}} />
+            </Stack>
+          </Box>
+          {composer}
           </Box>
         </Stack>
       </Paper>

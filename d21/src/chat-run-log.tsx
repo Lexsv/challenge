@@ -6,6 +6,8 @@ import type {SecurityEvent} from "./chat-invariants";
 import { Box, Stack, Typography } from "@mui/material";
 import type { TimelineEvent } from "./knowledge-chat-workspace";
 import { AnswerMarkdown } from "./answer-markdown";
+import { useExecutionPreview } from "./execution-progress";
+import type { ExecutionProgress } from "./execution-events";
 import { RequestMeterCard } from "./request-meter-card";
 import { toolExecutionTypeMeta } from "./tool-execution-type";
 
@@ -17,15 +19,40 @@ const marker = "████████";
 const localTime = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const localDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "medium" });
 
-function MessageTime({ at, align }: { at: number; align: "left" | "right" }) {
+function MessageTime({ at, align, provisional = false }: { at: number; align: "left" | "right"; provisional?: boolean }) {
   if (!Number.isFinite(at)) return null;
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return null;
   return <Typography component="time" variant="caption" color="text.secondary"
     dateTime={date.toISOString()} title={localDateTime.format(date)} align={align}
-    sx={{ display: "block", mt: 0.5, lineHeight: 1.25 }}>
+    sx={{ display: "block", mt: 0.5, lineHeight: 1.25, ...(provisional && {visibility:"hidden"}) }}>
     {localTime.format(date)}
   </Typography>;
+}
+
+type PendingAssistant = { runId: string; createdAt: number; progress?: ExecutionProgress };
+
+function AssistantMessage({ text, record, at, provisional = false }: {
+  text: string;
+  record?: Extract<TimelineEvent, { kind: "message" }>["rag"];
+  at: number;
+  provisional?: boolean;
+}) {
+  return <Box aria-label={provisional ? "Response in progress" : undefined} data-assistant-message
+    sx={{ width: "80%", minWidth: 0, alignSelf: "flex-start", textAlign: "left", color: "text.primary", overflowWrap: "anywhere" }}>
+    {record || provisional ? <ConversationExecution record={record} label={text} answer /> : <AnswerMarkdown text={text} />}
+    <MessageTime at={at} align="left" provisional={provisional} />
+  </Box>;
+}
+
+function PendingAssistantMessage({ pending, hasLogs }: { pending: PendingAssistant; hasLogs: boolean }) {
+  const preview = useExecutionPreview(pending.progress, true);
+  return <>
+    {(!hasLogs || !preview?.text) && <ChatDisclosure label={<Typography variant="body2" role="status" color="text.secondary">
+      {preview?.label ?? "Manager is processing…"}
+    </Typography>} />}
+    {preview?.text && <AssistantMessage text={preview.text} at={pending.createdAt} provisional />}
+  </>;
 }
 
 function redactionExplanation(event: TimelineEvent) {
@@ -254,11 +281,12 @@ export function logsFailed(events: readonly TimelineEvent[], journal?: ReadonlyM
   });
 }
 
-export function ChatRunLog({ events, security = [], week3 = false,journal }: {
+export function ChatRunLog({ events, security = [], week3 = false,journal,pendingAssistant }: {
   journal?:readonly JournalRow[];
   events: readonly TimelineEvent[];
   security?: readonly SecurityEvent[];
   week3?: boolean;
+  pendingAssistant?: PendingAssistant;
 }) {
   const calls=journal && new Map(journal.map(r=>[r.id,r]));
   const explanations = new Map<string, Set<string>>();
@@ -310,14 +338,16 @@ export function ChatRunLog({ events, security = [], week3 = false,journal }: {
             color: "text.primary",
           }}
         >
-          {row.kind === "message" ? (
+          {row.kind === "message" && week3 && row.event.role === "assistant" ? (
+            <AssistantMessage text={row.event.text} record={row.event.rag} at={row.event.createdAt} />
+          ) : row.kind === "message" ? (
             <Box
               sx={{
                 width: "fit-content",
                 maxWidth: week3 && row.event.role !== "system" ? "85%" : { xs: "100%", md: "80%" },
                 minWidth: 0,
                 overflowWrap: "anywhere",
-                ...(row.event.role === "user" || (week3 && row.event.role === "assistant")
+                ...(row.event.role === "user"
                   ? {
                       boxSizing: "border-box",
                       ml: week3 && row.event.role === "user" ? "auto" : 0,
@@ -387,6 +417,9 @@ export function ChatRunLog({ events, security = [], week3 = false,journal }: {
           )}
         </Box>
       ))}
+      {pendingAssistant && !events.some(event=>event.kind === "message" && event.role === "assistant" && event.runId === pendingAssistant.runId) && (
+        <PendingAssistantMessage pending={pendingAssistant} hasLogs={runs.has(pendingAssistant.runId)} />
+      )}
     </>
   );
 }

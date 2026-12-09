@@ -1,3 +1,5 @@
+import {collectProviderStream,nativeStreamFields} from "../src/provider-stream.ts";
+import {plainCompletion,plainFailureReceipt,providerExecutionEvents,wantsExecutionStream} from "./execution-stream.mjs";
 import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
 import { executionCapture } from "../src/execution-evidence.ts";
 import {
@@ -43,18 +45,19 @@ export function createOllamaProvider({
   } catch {
     /* Invalid native configuration must not disable other providers. */
   }
-  async function call(path, body, signal, diagnostics) {
+  async function call(path, body, signal, diagnostics, stream) {
     if (!base)
       throw new OllamaValidationError(
         "Invalid OLLAMA_BASE_URL. Configure a trusted local Ollama origin on the backend.",
       );
-    const response = await fetcher(base + path, {
+    const upstream = await fetcher(base + path, {
       method: body === undefined ? "GET" : "POST",
       headers: { "Content-Type": "application/json" },
       redirect: "error",
       signal: signal ?? AbortSignal.timeout(timeoutMs),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    const response = stream ? await collectProviderStream(upstream,"ollama",stream,signal) : upstream;
     diagnostics?.response(executionSnapshot({provider:"ollama",model:body?.model,status:response.status,representation:"body-not-captured"}));
     let data;
     try {
@@ -158,6 +161,7 @@ export function createOllamaProvider({
     signal,
     guard,
     diagnostics,
+    stream,
   ) {
     try {
       if (
@@ -187,9 +191,13 @@ export function createOllamaProvider({
       const options = value.options ?? {};
       if (Object.hasOwn(options, "max_output_tokens"))
         throw new OllamaValidationError("The native Ollama output option is num_predict.");
+      // Native answer streams and structured calls benefit from a direct answer
+      // when the model supports suppressing thinking. Explicit choices still win.
+      const defaultThink = (stream || value.format !== undefined) && model.thinking.includes(false) ? false : undefined;
+      const think = value.think === undefined ? defaultThink : value.think;
       const params = Object.entries({
         ...options,
-        ...(value.think === undefined ? {} : { think: value.think }),
+        ...(think === undefined ? {} : { think }),
       })
         .filter(([key]) => key !== "num_predict")
         .map(([key, v]) => ({
@@ -221,12 +229,12 @@ export function createOllamaProvider({
         throw new OllamaValidationError(
           "Invalid Ollama conversation messages.",
         );
-      const body = { ...value, ...selected, stream: false };
+      const body = { ...value, ...selected, stream: false, ...(stream && nativeStreamFields("ollama")) };
       const dispatch = () => {
         diagnostics?.request(
           executionSnapshot({ provider: "ollama", model: value.model, method:"POST", endpoint:base + "/api/chat", body }),
         );
-        return call("/api/chat", body, signal, diagnostics);
+        return call("/api/chat", body, signal, diagnostics,stream);
       };
       const data = await (guard ? guard(dispatch) : dispatch());
       if (data?.model !== value.model)
@@ -271,7 +279,7 @@ export function createOllamaProvider({
       };
     }
   }
-  async function route(req, path, reply, interactiveSignal) {
+  async function route(req, path, reply, interactiveSignal, openStream) {
     if (!path.startsWith(ollamaRoute + "/")) return false;
     if (!localUiRequest(req, "ollama")) {
       reply(403, { error: "Local UI access required." });
@@ -291,7 +299,17 @@ export function createOllamaProvider({
       }
       if (path === ollamaRoute + "/request" && req.method === "POST") {
         const capture = req.headers["x-experiment-capture"] === "1" ? executionCapture() : undefined;
-        const result = await request(await readConfig(req), undefined, AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(interactiveSignal ? [interactiveSignal()] : [])]), undefined, capture);
+        const body = await readConfig(req);
+        if (wantsExecutionStream(req) && openStream && !body?.format && !body?.tools) {
+          const stream = openStream();
+          stream.start();
+          const deadline = AbortSignal.any([stream.signal,AbortSignal.timeout(timeoutMs)]);
+          const result = await request(body,undefined,deadline,undefined,undefined,providerExecutionEvents(stream,"ollama",true));
+          await stream.finish(result.status,result.status < 400 ? plainCompletion("ollama",result.body) : undefined,
+            result.status >= 400 ? plainFailureReceipt("ollama",result) : undefined);
+          return true;
+        }
+        const result = await request(body, undefined, AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(interactiveSignal ? [interactiveSignal()] : [])]), undefined, capture);
         reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body);
         return true;
       }

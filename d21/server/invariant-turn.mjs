@@ -165,6 +165,7 @@ export async function executeChatTurn(
   const initialMemoryRevision = readMemoryRevision();
   const initialRules = ruleRevision();
   const ensureCurrent = () => {
+    if (durable?.ctx.controller.signal.aborted) throw new InvariantError(409, "Execution cancelled.");
     if (durable?.taskCurrent && !durable.taskCurrent()) throw new InvariantError(403, "Scheduled task authorization was revoked.");
     if (
       !store.scope(true, s.id) ||
@@ -185,6 +186,7 @@ export async function executeChatTurn(
   };
   const profile = resolveSessionPersonalization(db, s.id);
   if (!profile.ok) throw new InvariantError(503, "The chat profile could not be loaded.");
+  const stream = durable?.ctx.stream;
   if (trace) trace.stage = "provider_setup";
   const budget = await compatibility(s, input.provider, input.model);
   if (budget && (!budget.maintenanceOnly || !/[?？]/u.test(input.question)))
@@ -204,6 +206,7 @@ export async function executeChatTurn(
     metadata.requestTokenLimit,
     conversationalRag?.diagnostics,
     input.parameters,
+    stream ? {text: !rules.length && !input.rag?.enabled && profile.data.profileId === "general"} : undefined,
   );
   const instrument = durable && (week3Options.instrumentAdapter || (!rules.length && week3Options.mockAdapter));
   const instrumented = instrument ? {...baseAdapter,
@@ -310,6 +313,7 @@ export async function executeChatTurn(
   await durable?.refreshExpiredCatalogs();
   const staged = [];
   if (trace) trace.stage = "manager_turn";
+  if (input.rag?.enabled) void stream?.publish({type:"stage",stage:"retrieval"});
   const result = await new ManagerAgent(guarded, tools).run({
     state,
     userText: input.question,
@@ -355,6 +359,7 @@ export async function executeChatTurn(
   // Provider replies, internal tool observations and intermediate Manager output
   // stay on the server. Inspect the entire turn for non-localizable violations.
   if (trace) trace.stage = "output_validation";
+  void stream?.publish({type:"stage",stage:"validation"});
   const fields = [];
   for (const e of staged) {
     if (e.type === "message" && e.payload.role === "user") continue;
@@ -454,6 +459,7 @@ export async function executeChatTurn(
     const event = usageEvent(meter, s.id, input.turnId, rules);
     if (event) staged.push(event);
   }
+  void stream?.publish({type:"stage",stage:"commit"});
   db.exec("BEGIN IMMEDIATE");
   try {
     ensureCurrent();

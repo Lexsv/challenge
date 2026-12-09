@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Alert, Button, Card, Stack, Typography } from "@mui/material";
 import {
   HistoryExecutionDetails,
@@ -7,18 +7,19 @@ import {
   SnapshotJson,
 } from "./knowledge-history-details";
 import { AnswerMarkdown } from "./answer-markdown";
+const ConversationMarkdown = memo(AnswerMarkdown);
 type ConversationRecord = HistoryRecord;
 export function ConversationExecution({
   record,
   label,
   answer = false,
 }: {
-  record: ConversationRecord;
+  record?: ConversationRecord;
   label?: string;
   answer?: boolean;
 }) {
   const [navigation, setNavigation] = useState<HistoryNavigation | null>(null);
-  const result = record.result,
+  const result = record?.result,
     conversation = result?.conversation,
     validation = result?.quotationValidation;
   const open = (tab: number, ref?: string) =>
@@ -52,13 +53,13 @@ export function ConversationExecution({
       )}
       {answer && (
         <>
-          <AnswerMarkdown
+          <ConversationMarkdown
             text={result?.answer ?? label ?? ""}
             verifiedRefs={validation?.confirmed.map((q) => q.ref)}
             unverifiedRefs={validation?.unverifiedReferences?.map((q) => q.ref)}
-            citationTitles={titles}
+            citationTitles={validation ? titles : undefined}
             onCitation={
-              record.request.enabled ? (ref) => open(4, ref) : undefined
+              record?.request.enabled ? (ref) => open(4, ref) : undefined
             }
           />
           {result?.citationWarning && (
@@ -76,13 +77,13 @@ export function ConversationExecution({
       )}
       <Button
         size="small"
-        sx={{ alignSelf: "flex-start", maxWidth: "100%", textAlign: "left" }}
-        onClick={() => open(0)}
-        aria-label={"Execution details for " + record.id}
+        sx={{ alignSelf: "flex-start", maxWidth: "100%", textAlign: "left", ...(!record && {visibility:"hidden"}) }}
+        onClick={record ? () => open(0) : undefined}
+        aria-label={record ? "Execution details for " + record.id : undefined}
       >
         {answer ? "Execution details" : label || "Execution details"}
       </Button>
-      <HistoryExecutionDetails
+      {record && <HistoryExecutionDetails
         record={record}
         compactChunks={false}
         navigation={navigation}
@@ -142,7 +143,7 @@ export function ConversationExecution({
             </Stack>
           </Card>
         }
-      />
+      />}
     </Stack>
   );
 }

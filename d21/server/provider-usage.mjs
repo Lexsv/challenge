@@ -15,3 +15,17 @@ export function providerUsageReceipt(raw, depth = 0) {
   }
   return Object.keys(safe).length ? safe : undefined;
 }
+
+// Both arguments to the recursive merge have passed the receipt allowlist.
+function mergeKnownUsage(previous, update) {
+  const result = {...previous};
+  for (const [key, value] of Object.entries(update)) {
+    result[key] = objects.has(key) ? mergeKnownUsage(previous?.[key], value) : value;
+  }
+  return result;
+}
+
+export function mergeProviderUsageReceipt(previous, raw) {
+  const update = providerUsageReceipt(raw);
+  return update ? mergeKnownUsage(previous, update) : previous;
+}

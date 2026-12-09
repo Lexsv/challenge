@@ -1,3 +1,4 @@
+import {collectProviderStream,nativeStreamFields} from "./provider-stream.ts";
 import { executionCapture } from "./execution-evidence.ts";
 import { responseBilling } from './token-billing.ts';
 import { requestClock, withServerTime } from "./server-time-context.ts";
@@ -62,11 +63,13 @@ export function openCodeAdapter(
         configuration,
         key,
       );
-      const dispatched = withServerTime(body, await requestClock(deadline.signal));
+      const stream = !request.schema && request.stream;
+      const protocol = plan?.protocol ?? "chat";
+      const dispatched = withServerTime({...body,...(stream && nativeStreamFields(protocol))}, await requestClock(deadline.signal));
       const requestBody = JSON.stringify(dispatched);
       capture.request({provider:"opencode-console",model:request.settings.model,method:"POST",endpoint:plan?.endpoint ?? endpoint(),body:JSON.parse(requestBody)});
       deadline.signal.throwIfAborted();
-      const response = await fetcher(plan ? consoleTransportUrl(plan.endpoint) : endpoint(), {
+      const upstream = await fetcher(plan ? consoleTransportUrl(plan.endpoint) : endpoint(), {
         method: "POST",
         redirect: "error",
         credentials: "omit",
@@ -77,6 +80,7 @@ export function openCodeAdapter(
         },
         body: requestBody,
       });
+      const response = stream ? await collectProviderStream(upstream,protocol,stream,deadline.signal,key) : upstream;
       capture.response({status:response.status,representation:"body-not-captured"});
       if (!response.ok) {
         const payload = await Promise.resolve().then(() => response.json()).catch(() => null);

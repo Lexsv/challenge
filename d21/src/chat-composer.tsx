@@ -1,10 +1,12 @@
-import { Box, Button, CircularProgress, TextField } from "@mui/material";
+import { Box, Button, Paper, TextField } from "@mui/material";
 import SendRounded from "@mui/icons-material/SendRounded";
+import StopRounded from "@mui/icons-material/StopRounded";
 
 export function ChatComposer({
   draft,
   onDraftChange,
   onSend,
+  onStop,
   disabled,
   running,
   sendDisabled = false,
@@ -13,6 +15,7 @@ export function ChatComposer({
   draft: string;
   onDraftChange: (value: string) => void;
   onSend: () => void;
+  onStop: () => void;
   disabled: boolean;
   running: boolean;
   sendDisabled?: boolean;
@@ -27,16 +30,16 @@ export function ChatComposer({
         pt: 0.5,
       }}
     >
-      <Box sx={{ position: "relative", width: "100%" }}>
+      <Paper elevation={floating ? 2 : 0} sx={{ position: "relative", width: "100%", borderRadius: "8px", backgroundImage: "none" }}>
         <TextField
           fullWidth
           placeholder="Message"
           value={draft}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              if (!sendDisabled && draft.trim()) onSend();
+              if (!disabled && !running && !sendDisabled && draft.trim()) onSend();
             }
           }}
           multiline
@@ -45,7 +48,6 @@ export function ChatComposer({
           disabled={disabled}
           sx={{
             "& .MuiOutlinedInput-root": {
-              ...(floating && { bgcolor: "background.paper", boxShadow: 2 }),
               borderRadius: "8px",
               minHeight: 56,
               // The textarea's content and scrollbar end before the anchored button.
@@ -56,10 +58,9 @@ export function ChatComposer({
         />
         <Button
           variant="contained"
-          onClick={onSend}
-          disabled={disabled || sendDisabled || !draft.trim()}
-          aria-label="Send message"
-          aria-busy={running}
+          onClick={running ? onStop : onSend}
+          disabled={!running && (disabled || sendDisabled || !draft.trim())}
+          aria-label={running ? "Stop generation" : "Send message"}
           sx={{
             position: "absolute",
             right: 8,
@@ -72,17 +73,11 @@ export function ChatComposer({
             borderRadius: "50%",
           }}
         >
-          {running ? (
-            <CircularProgress
-              size={18}
-              color="inherit"
-              aria-label="Sending message"
-            />
-          ) : (
+          {running ? <StopRounded fontSize="small" /> : (
             <SendRounded fontSize="small" />
           )}
         </Button>
-      </Box>
+      </Paper>
     </Box>
   );
 }

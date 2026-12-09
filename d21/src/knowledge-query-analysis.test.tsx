@@ -148,7 +148,7 @@ it("analysis ON snapshots settings and displays real execution progress, then st
   expect(submitted.question).toBe(analysis.originalQuestion);
   expect(submitted.executionId).toMatch(/^[a-f0-9-]{36}$/);
   expect(field("Query Analysis").props.control.props.disabled).toBe(true);
-  expect(ask().props.disabled).toBe(true);
+  expect(render().some(n=>n.props.children==="Stop")).toBe(true);
   const stop = vi.mocked(watchExecution).mock.results[0].value;
   vi.mocked(watchExecution).mock.calls[0][1]("analysis");
   expect(render().find((n) => n.type === AnswerContent)!.props.stage).toBe(

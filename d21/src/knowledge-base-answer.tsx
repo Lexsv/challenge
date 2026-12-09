@@ -1,3 +1,4 @@
+import {ExecutionProgressView,useExecutionProgress} from "./execution-progress";
 import type { ApiParameter } from "./api-parameters";
 import { managerParameterProblem } from "./manager-llm-adapter";
 import { ModelParametersEditor, ModelSettingsDialog } from "./model-parameters-editor";
@@ -434,6 +435,7 @@ export function KnowledgeAnswer({
     setHybridLexicalK, finalK, setFinalK, threshold, setThreshold,
     thresholdEnabled, setThresholdEnabled, effective } = useRetrievalSettings();
   const lock = useRef(false);
+  const execution = useExecutionProgress();
   const [selection, setSelection] = useState<string[] | null>(null);
   const [queryAnalysis, setQueryAnalysis] = useState(false);
   const [stage, setStage] = useState("preflight");
@@ -472,6 +474,7 @@ export function KnowledgeAnswer({
     if (lock.current || !canAsk) return;
     lock.current = true;
     setBusy(true);
+    const observer = execution.start();
     setResult(null);
     setStage("preflight");
     const effectiveAnalysis = enabled && queryAnalysis;
@@ -489,15 +492,16 @@ export function KnowledgeAnswer({
           threshold: enabled ? effective.threshold : null,
           ...(systemAssignment && selectedProvider === undefined && parameterEdits === undefined
             ? {} : { provider, model, ...(parameters && {parameters}) }),
-        }),
+        },observer.signal,observer),
       );
     } catch {
       setResult({
         error:
-          "Could not reach the Knowledge Base backend. Check the connection before retrying.",
+          observer.signal?.aborted ? "Generation stopped." : "Could not reach the Knowledge Base backend. Check the connection before retrying.",
         sources: [],
       });
     } finally {
+      execution.finish(observer);
       stop();
       lock.current = false;
       setBusy(false);
@@ -604,14 +608,15 @@ export function KnowledgeAnswer({
                 }
                 label="Enable RAG"
               />
-              <Button
+              {busy ? <Button onClick={execution.stop}>Stop</Button> : <Button
                 disabled={!canAsk}
                 variant="contained"
                 onClick={() => void ask()}
               >
                 Ask
-              </Button>
+              </Button>}
             </Stack>
+            {busy && <ExecutionProgressView value={execution.progress.current} />}
             {!endpointSupported && (
               <Alert severity="warning">
                 The saved conversational connection requires the provider’s

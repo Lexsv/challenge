@@ -28,7 +28,7 @@ it("displays only valid Week 3 message timestamps, formatted in local time", () 
   }
 });
 
-it("right-aligns Week 3 user bubbles and keeps assistant Markdown in a left-aligned paper bubble", () => {
+it("preserves the user bubble and uses the same borderless assistant width while streaming and after saving", () => {
   const render = (role: "user" | "assistant") => renderToStaticMarkup(
     <ThemeProvider theme={theme}>
       <ChatRunLog week3 events={[{ kind: "message", id: "msg", runId: "turn", createdAt: 1,
@@ -37,17 +37,22 @@ it("right-aligns Week 3 user bubbles and keeps assistant Markdown in a left-alig
   );
   const user = render("user");
   const assistant = render("assistant");
-  for (const markup of [user, assistant]) {
-    expect(markup).toContain("max-width:85%");
-    expect(markup).toContain("width:fit-content");
-    expect(markup).toContain("border:1px solid");
-  }
+  const streamed = renderToStaticMarkup(<ThemeProvider theme={theme}>
+    <ChatRunLog week3 events={[]} pendingAssistant={{ runId: "turn", createdAt: 1,
+      progress: { runId: "turn", sequence: 3, stage: "generation", text: "**Plan**\n\n1. First step" } }} />
+  </ThemeProvider>);
+  expect(user).toContain("max-width:85%");
+  expect(user).toContain("width:fit-content");
+  expect(user).toContain("border:1px solid");
   expect(user).toContain("margin-left:auto");
   expect(user).toContain(`background-color:${theme.palette.action.selected}`);
-  expect(assistant).not.toContain("margin-left:auto");
-  expect(assistant).toContain(`background-color:${theme.palette.background.paper}`);
-  expect(assistant).toContain("<strong");
-  expect(assistant).toContain("<ol>");
+  for (const markup of [assistant, streamed]) {
+    expect(markup).toContain("data-assistant-message");
+    expect(markup).toMatch(/width:80%;min-width:0;[^}]*align-self:flex-start/);
+    expect(markup).not.toContain("border:1px solid");
+    expect(markup).toContain("<strong");
+    expect(markup).toContain("<ol>");
+  }
 });
 
 const meter = {

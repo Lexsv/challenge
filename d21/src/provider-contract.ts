@@ -1,3 +1,5 @@
+import type {ExecutionObserver} from "./execution-stream-client.ts";
+import type {ProviderStreaming} from "./execution-events.ts";
 import type { Settings, Attempt } from "./models";
 export type Request = {
   settings: Settings;
@@ -5,6 +7,7 @@ export type Request = {
   input: string;
   schema?: object;
   signal?: AbortSignal;
+  stream?: ProviderStreaming & {observer?:ExecutionObserver};
 };
 export type Adapter = (
   key: string,

@@ -1,3 +1,4 @@
+import {providerExecutionEvents,wantsExecutionStream} from "./execution-stream.mjs";
 import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
 import { readParameterRows } from "../src/api-parameters.ts";
 import { isActiveProvider } from "../src/active-providers.ts";
@@ -113,8 +114,9 @@ export function conversationalAdapter(
       ...config,
       apiKey: "",
       signal: purpose.signal,
+      stream:purpose.stream,
       transportSupportsDispatchGuard: options.guardedTransport === true,
-      transport: (id, body, guard) => {
+      transport: (id, body, guard, stream) => {
         const { tools, tool_choice, ...request } = body; // Single-turn text only.
         const bound = managerOutputFields(id, request, replyTokens);
         const format = purpose.analysis
@@ -138,6 +140,7 @@ export function conversationalAdapter(
           purpose.signal && AbortSignal.any([purpose.signal, AbortSignal.timeout(defaultProviderRequestTimeoutMs)]),
           guard,
           diagnostics,
+          stream,
         );
       },
     });
@@ -237,7 +240,7 @@ export class RagService {
     Object.assign(this, { retrieval, adapter, context, history, lexical });
     this.hybrid = lexical ? new HybridRetrievalService(retrieval, lexical) : null;
   }
-  async ask(input, signal) {
+  async ask(input, signal, stream) {
     validate(input);
     const q={...input,retrievalInputs:undefined,queryAnalysis:input.enabled && input.queryAnalysis===true,documentIds:Array.isArray(input.documentIds)?[...input.documentIds]:input.documentIds,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
     if (q.retrievalMode === "hybrid") Object.assign(q, { vectorTopK:q.vectorTopK??ragConfig.vectorTopK, lexicalTopK:q.lexicalTopK??ragConfig.lexicalTopK, finalTopK:q.finalTopK??ragConfig.finalTopK, topK:q.finalTopK??ragConfig.finalTopK });
@@ -279,10 +282,17 @@ export class RagService {
         "The same question and settings are already processing.",
         409,
       );
+    signal?.throwIfAborted();
     this.inFlight.add(requestKey);
+    const adapterPurpose = () => ({ parameters:q.parameters, ...(signal && {signal}),
+      ...(stream && {stream:providerExecutionEvents(stream,q.provider,!q.enabled)}) });
     const analysis={enabled:q.queryAnalysis,status:q.queryAnalysis?"pending":"disabled",originalQuestion:q.question,provider:null,model:null,returnedModel:null,analysis:null,retrievalInputs:null,request:null,response:null,usage:null,durationMs:null,error:null};
     let stage="preflight";
-    const progress=()=>{if(q.queryAnalysis && historyId)this.history?.progress?.(historyId,{stage,queryAnalysis:analysis,stats});};
+    const progress=()=>{
+      if(q.queryAnalysis && historyId)this.history?.progress?.(historyId,{stage,queryAnalysis:analysis,stats});
+      if (["preflight","retrieval","analysis","context","generation","validation","commit"].includes(stage))
+        void stream?.publish({type:"stage",stage});
+    };
     let sources = [], retrievedSnapshot = [], dispatched = false, result, historyId;
     let providerRequest = null, providerResponse = null, modelResponse = null;
     const diagnostics = {request: value => {providerRequest=value;},response: value => {providerResponse=value;}};
@@ -297,13 +307,16 @@ export class RagService {
         if(q.retrievalMode==="hybrid")this.lexical.scope(q,{});
         else retrieval.scope?.(q,{});
       }
-      if (q.enabled && (q.retrievalMode === "hybrid" || q.queryAnalysis)) {
+      if (stream || (q.enabled && (q.retrievalMode === "hybrid" || q.queryAnalysis))) {
         await this.adapter.prepare?.(q.provider,q.model,q.parameters);
         this.adapter.validate?.(q.provider,q.model,q.parameters);
       }
+      signal?.throwIfAborted();
+      stream?.start(q.executionId);
+      void stream?.publish({type:"stage",stage:"preflight"});
       let adapter;
       if (!q.enabled || q.retrievalMode !== "hybrid") {
-        adapter = await this.adapter(q.provider, q.model, diagnostics, { parameters: q.parameters, ...(signal && {signal}) });
+        adapter = await this.adapter(q.provider, q.model, diagnostics, adapterPurpose());
         stats.generationParameters=adapter.generationParameters??null;
       }
       let search=q;
@@ -337,9 +350,11 @@ export class RagService {
           };
       }
       if (!adapter) {
-        adapter = await this.adapter(q.provider, q.model, diagnostics, { parameters: q.parameters, ...(signal && {signal}) });
+        adapter = await this.adapter(q.provider, q.model, diagnostics, adapterPurpose());
         stats.generationParameters=adapter.generationParameters??null;
       }
+      stage="context"; progress();
+      signal?.throwIfAborted();
       let messages;
       for (let attempt=0; ; attempt++) {
         const contextStarted=performance.now();
@@ -362,6 +377,7 @@ export class RagService {
         }
       }
       stage="answer"; progress();
+      void stream?.publish({type:"stage",stage:"generation"});
       const start = performance.now();
       stats.llmCost = null;
       let output;
@@ -372,6 +388,7 @@ export class RagService {
         output = await adapter.complete({
           messages,
           tools: [],
+          provisionalText: !q.enabled,
           ...(eligibility ? {dispatchGuard:(invoke)=>{ const send=()=>{dispatched=true;return invoke();}; return retrieval.dispatch ? retrieval.dispatch(sources,stats,send) : eligibility.dispatch(sources,stats.collection,stats.embeddingModel,send); }} : {}),
           onMeter: async (m) => {
             stats.returnedModel = m.actualModel ?? null;
@@ -390,6 +407,7 @@ export class RagService {
       } finally {
         stats.llmMs = Math.round(performance.now() - start);
       }
+      signal?.throwIfAborted();
       if (!q.enabled || !retrieval.approvalEligibility) dispatched=true;
       const answer = output.text?.trim();
       if (!answer || output.toolCalls?.length)
@@ -397,6 +415,7 @@ export class RagService {
           "The model returned no usable text answer.",
           502,
         );
+      void stream?.publish({type:"stage",stage:"validation"});
       modelResponse = output.text;
       const evidence = q.enabled ? this.context.validate(answer, sources) : null;
       if (evidence) Object.assign(stats,evidence.quotationValidation.metrics);
@@ -465,6 +484,7 @@ export class RagService {
         const historicalSources= retrievedSnapshot.map(({ref:_localRef,...source},index)=>({...source,rank:index+1,
           included_in_context:included.has(source.chunk_id) ? true : dispatched ? false : null,
           ...(actual.has(source.chunk_id)?{ref:actual.get(source.chunk_id).ref}:{})}));
+        void stream?.publish({type:"stage",stage:"commit"});
         try { this.history.finish(historyId,{...result.body,modelResponse,providerRequest,providerResponse,candidates,sources:historicalSources}); }
         catch { result.body.historyWarning="The answer completed, but its history could not be saved."; }
       }
@@ -472,7 +492,7 @@ export class RagService {
   }
 }
 export function ragRoutes(service, options = {}) {
-  return async (req, path, reply, interactiveSignal) => {
+  return async (req, path, reply, interactiveSignal, openStream) => {
     if (path !== ragRoute) return false;
     if (req.method !== "POST" || !localUiRequest(req, "knowledge")) {
       reply(req.method === "POST" ? 403 : 405, {
@@ -502,9 +522,21 @@ export function ragRoutes(service, options = {}) {
         if (!parameters) throw new DocumentProblem("Invalid model parameter overrides.", 400);
         input.parameters = parameters;
       }
-      const signal = interactiveSignal?.();
-      const { status, body } = await service.ask(input, signal);
-      reply(status, body);
+      const stream = openStream && wantsExecutionStream(req) ? openStream() : undefined;
+      const signal = stream?.signal ?? interactiveSignal?.();
+      const { status, body } = await service.ask(input, signal, stream);
+      // The history retains its existing diagnostic view. The SSE subscriber
+      // receives only the validated analysis, without raw provider payloads.
+      const result = stream?.started && body.queryAnalysis
+        ? {...body, queryAnalysis:{...body.queryAnalysis,request:null,response:null}}
+        : body;
+      // The service maps domain and provider errors to approved public messages.
+      reply(status, result, status >= 400 && stream?.started ? {streamFailure:{
+        message:result.error,receipt:{historyId:result.historyId,stats:{
+          inputTokens:result.stats?.inputTokens,outputTokens:result.stats?.outputTokens,
+          totalCost:result.stats?.totalCost,providerCost:result.stats?.providerCost,
+        }},
+      }} : undefined);
     } catch (e) {
       reply(e.status ?? 500, {
         error:

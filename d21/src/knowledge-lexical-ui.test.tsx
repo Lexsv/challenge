@@ -110,7 +110,7 @@ it("lexical mode enables approved unembedded documents, hides similarity setting
   picker.props.change(["doc"]);
   ask().props.onClick();
   await flush();
-  expect(request).toHaveBeenCalledWith(
+  expect(request.mock.lastCall?.[0]).toEqual(
     expect.objectContaining({
       question: "get_user",
       retrievalMode: "lexical",
@@ -143,7 +143,7 @@ it("validates lexical Top K, blocks an empty scope and prevents duplicate submis
   button.props.onClick();
   await flush();
   expect(request).toHaveBeenCalledTimes(1);
-  expect(ask().props.disabled).toBe(true);
+  expect(render().some(n=>n.props.children==="Stop")).toBe(true);
   resolve({ sources: [] });
   await flush();
   expect(ask().props.disabled).toBe(false);
@@ -240,7 +240,7 @@ it("Hybrid exposes independent settings, preserves every mode's settings and kee
   render().find(n=>n.type===DocumentPicker)!.props.change(["doc"]);
   field("Your question").props.onChange({target:{value:"original_function ERR-42"}});
   ask().props.onClick();await flush();
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({retrievalMode:"hybrid",question:"original_function ERR-42",documentIds:["doc"],vectorTopK:2,lexicalTopK:4,finalTopK:6,threshold:.3}));
+  expect(request.mock.lastCall?.[0]).toEqual(expect.objectContaining({retrievalMode:"hybrid",question:"original_function ERR-42",documentIds:["doc"],vectorTopK:2,lexicalTopK:4,finalTopK:6,threshold:.3}));
   field("Retrieval mode").props.onChange({target:{value:"vector"}});expect(field("Vector Top K").props.value).toBe("8");
   field("Retrieval mode").props.onChange({target:{value:"lexical"}});expect(field("Lexical Top K").props.value).toBe("7");
   field("Retrieval mode").props.onChange({target:{value:"hybrid"}});
@@ -277,7 +277,7 @@ it("Hybrid validates each Top K, prevents duplicate requests, displays busy stat
   field("Your question").props.onChange({target:{value:"evidence"}});
   let resolve!: (value:any)=>void;request.mockImplementation(()=>new Promise(yes=>resolve=yes));
   const button=ask();button.props.onClick();button.props.onClick();await flush();
-  expect(request).toHaveBeenCalledTimes(1);expect(ask().props.disabled).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);expect(render().some(n=>n.props.children==="Stop")).toBe(true);
   expect(render().find(n=>n.type===AnswerContent)!.props.busy).toBe(true);
   const warning="Vector Search is unavailable. The answer uses Lexical Search results only.";
   resolve({answer:"mock [S1]",warning,sources:[]});await flush();
@@ -389,8 +389,8 @@ it("requires eligible selected documents only with RAG, and disables submission 
   let resolve!:(value:any)=>void;request.mockImplementation(()=>new Promise(done=>resolve=done));
   const button=ask();button.props.onClick();button.props.onClick();await flush();
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({question:"Direct question",enabled:false,documentIds:null}));
-  expect(ask().props.disabled).toBe(true);expect(field("Your question").props.disabled).toBe(true);
+  expect(request.mock.lastCall?.[0]).toEqual(expect.objectContaining({question:"Direct question",enabled:false,documentIds:null}));
+  expect(render().some(n=>n.props.children==="Stop")).toBe(true);expect(field("Your question").props.disabled).toBe(true);
   resolve({answer:"mock",sources:[]});await flush();expect(ask().props.disabled).toBe(false);
   field("Enable RAG").props.control.props.onChange(null,true);expect(ask().props.disabled).toBe(true);
   render().find(n=>n.type===DocumentPicker)!.props.change(["doc"]);expect(ask().props.disabled).toBe(false);
@@ -414,7 +414,7 @@ it("guards keyboard submission using the same validation and preserves multiline
   field("Retrieval mode").props.onChange({target:{value:"lexical"}});
   field("Your question").props.onKeyDown(enter(false,true));await flush();
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({question:"Valid question",enabled:true,retrievalMode:"lexical"}));
+  expect(request.mock.lastCall?.[0]).toEqual(expect.objectContaining({question:"Valid question",enabled:true,retrievalMode:"lexical"}));
 });
 
 it("recalculates document eligibility when switching strategy radios and disables them with RAG off",()=>{

@@ -1,3 +1,4 @@
+import {executionHeaders,readExecutionResponse,type ExecutionObserver} from "./execution-stream-client";
 import { useEffect, useRef, useState } from "react";
 import { isSuspectedHallucination, type MemoryFailureDiagnostic } from './memory-failure-diagnostic';
 import { MemoryFailureBadge } from './memory-failure-warning';
@@ -23,19 +24,23 @@ export async function invariantRequest(
   path: string,
   method = "GET",
   value?: unknown,
+  observer?:ExecutionObserver,
 ) {
   let response: Response;
   try {
-    response = await fetch(path, {
+    const upstream = await fetch(path, {
       method,
       headers:
         value === undefined
           ? undefined
-          : { "Content-Type": "application/json", ...(path.startsWith("/api/week4/sessions/") &&
+          : { "Content-Type": "application/json", ...executionHeaders(observer), ...(path.startsWith("/api/week4/sessions/") &&
               path.endsWith("/invariant-turn") && {"X-Day18-UI":"execute"}) },
       body: value === undefined ? undefined : JSON.stringify(value),
+      signal:observer?.signal,
     });
-  } catch {
+    response = await readExecutionResponse(upstream,observer);
+  } catch (error) {
+    if (observer?.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     throw new InvariantRequestError(
       "Session policy is unavailable. Reconnect and retry.",
       true,

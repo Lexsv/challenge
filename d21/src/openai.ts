@@ -1,3 +1,4 @@
+import {collectProviderStream,nativeStreamFields} from "./provider-stream.ts";
 import { responsesOutputText } from "./manager-llm-adapter.ts";
 import { outputLimitExplanation } from "./completion-diagnostic.ts";
 import { executionCapture } from "./execution-evidence.ts";
@@ -86,11 +87,12 @@ async function respondInternal(
         : {}),
     };
     onDispatch(body);
-    const dispatched = withServerTime(body, await requestClock(deadline.signal));
+    const stream = !request.schema && request.stream;
+    const dispatched = withServerTime({...body,...(stream && nativeStreamFields("responses"))}, await requestClock(deadline.signal));
     const requestBody = JSON.stringify(dispatched);
       capture.request({provider:"openai",model:request.settings.model,method:"POST",endpoint,body:JSON.parse(requestBody)});
     deadline.signal.throwIfAborted();
-    const res = await fetch(endpoint, {
+    const upstream = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
       credentials: "omit",
@@ -101,6 +103,7 @@ async function respondInternal(
       },
       body: requestBody,
     });
+    const res = stream ? await collectProviderStream(upstream,"responses",stream,deadline.signal,key) : upstream;
     capture.response({status:res.status,representation:"body-not-captured"});
     if (!res.ok) {
       const payload = await Promise.resolve().then(() => res.json()).catch(() => null);

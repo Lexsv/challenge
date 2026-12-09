@@ -39,6 +39,31 @@ const request = {
   messages: [{ role: "user", content: "Synthetic question" }],
   options: { num_predict: 256 },
 };
+
+test("native streaming and structured calls suppress supported thinking by default", async () => {
+  const f = fixture(body => body.stream
+    ? new Response([
+        {model:request.model, message:{role:"assistant",thinking:"Private reasoning"}, done:false},
+        {...result, message:{role:"assistant",content:"Hello"}},
+      ].map(frame=>JSON.stringify(frame)+"\n").join(""),{headers:{"content-type":"application/x-ndjson"}})
+    : Response.json(result), {...metadata,thinking:{values:[true,false],default:true}});
+  const text=[];
+  const response = await f.service.request(request,undefined,undefined,undefined,undefined,{
+    text:true,onEvent(event){if(event.type==="text-delta")text.push(event.text);},
+  });
+  assert.equal(response.status,200);
+  assert.equal(f.calls.at(-1).body.stream,true);
+  assert.equal(f.calls.at(-1).body.think,false);
+  assert.deepEqual(text,["Hello"]);
+  assert.deepEqual(ollamaUsage(response.body),{input:40,output:10});
+  await f.service.request({...request,format:{type:"object"}});
+  assert.equal(f.calls.at(-1).body.think,false);
+  await f.service.request({...request,think:true},undefined,undefined,undefined,undefined,{text:false});
+  assert.equal(f.calls.at(-1).body.think,true);
+  await f.service.request(request);
+  assert.equal(f.calls.at(-1).body.think,undefined);
+});
+
 function fixture(chat = () => Response.json(result), show = metadata, digest = () => "fixture-digest") {
   const calls = [];
   const fetcher = async (url, options) => {
