@@ -1,5 +1,7 @@
+import { modelParameterDefinitions, modelParameterRowsProblem } from "./model-parameters.ts";
+import { cloudGenerationFields, generationParameterPayload, type ApiParameter } from "./api-parameters.ts";
 import { isActiveProvider } from "./active-providers.ts";
-import { ollamaResponseFailure } from "./ollama-protocol.ts";
+import { ollamaOptions, ollamaResponseFailure } from "./ollama-protocol.ts";
 import { requestClock, withServerTime } from "./server-time-context.ts";
 import { providerError, type ProviderErrorMetadata } from "../server/provider-error.mjs";
 import { openAIContextLimits } from "./openai-model-catalog.ts";
@@ -177,6 +179,17 @@ export function toOpenAIResponsesInput(
   return input;
 }
 
+export function responsesOutputText(payload: unknown, separator = "\n", requireMessageType = false) {
+  const output = (payload as {output?: unknown} | null)?.output;
+  if (!Array.isArray(output)) return "";
+  return output
+    .filter(entry => entry && typeof entry === "object" && (!requireMessageType || entry.type === "message"))
+    .flatMap(entry => Array.isArray(entry.content) ? entry.content : [])
+    .filter(part => part?.type === "output_text" && typeof part.text === "string")
+    .map(part => part.text)
+    .join(separator);
+}
+
 export function parseOpenAIResponses(
   payload: unknown,
   map?: ProviderToolNameMap,
@@ -184,24 +197,7 @@ export function parseOpenAIResponses(
   if (!payload || typeof payload !== "object") return {};
   const data = payload as { output?: unknown };
   const output = Array.isArray(data.output) ? data.output : [];
-  const text = output
-    .filter(
-      (entry) =>
-        entry && typeof entry === "object" && (entry as { type?: unknown }).type === "message",
-    )
-    .flatMap((entry) => {
-      const content = (entry as { content?: unknown }).content;
-      return Array.isArray(content) ? content : [];
-    })
-    .filter(
-      (entry) =>
-        entry &&
-        typeof entry === "object" &&
-        (entry as { type?: unknown }).type === "output_text" &&
-        typeof (entry as { text?: unknown }).text === "string",
-    )
-    .map((entry) => (entry as { text: string }).text)
-    .join("\n");
+  const text = responsesOutputText(payload, "\n", true);
 
   const toolCalls = asToolCalls(
     output
@@ -294,6 +290,7 @@ export type ManagerRequestConfig = {
   model: string;
   registry: ProviderRegistry;
   maxOutputTokens?: number;
+  parameters?: ApiParameter[];
   requestTokenLimit?: number;
 };
 
@@ -301,11 +298,26 @@ export type ManagerRequestConfig = {
 export function managerContextBudget(input: ManagerRequestConfig) {
   const limits = input.providerId === 'openai' ? openAIContextLimits(input.model)
     : input.registry.get(input.providerId)?.limits?.(input.model);
-  const replyTokens = Math.min(input.maxOutputTokens ?? 4096, limits?.maxOutputTokens ?? 4096);
-  const uncertaintyTokens = limits?.contextWindow ? Math.max(1024, Math.ceil(limits.contextWindow * .1)) : undefined;
-  const inputBudget = limits?.contextWindow
-    ? Math.max(0, Math.min(limits.contextWindow - replyTokens, limits.maxInputTokens ?? Infinity) - uncertaintyTokens!) : undefined;
-  return { replyTokens, uncertaintyTokens, inputBudget, contextWindow: limits?.contextWindow, requestTokenLimit: input.requestTokenLimit ?? 0 };
+  const overrides = generationParameterPayload(input.parameters ?? []);
+  const outputOverride = overrides.maxOutputTokens;
+  const replyTokens = Math.min(typeof outputOverride === "number" ? outputOverride : input.maxOutputTokens ?? 4096, limits?.maxOutputTokens ?? 4096);
+  const contextWindow = input.providerId === "ollama" && typeof overrides.overrides.num_ctx === "number"
+    ? overrides.overrides.num_ctx : limits?.contextWindow;
+  const uncertaintyTokens = contextWindow ? Math.max(1024, Math.ceil(contextWindow * .1)) : undefined;
+  const inputBudget = contextWindow
+    ? Math.max(0, Math.min(contextWindow - replyTokens, limits?.maxInputTokens ?? Infinity) - uncertaintyTokens!) : undefined;
+  return { replyTokens, uncertaintyTokens, inputBudget, contextWindow, requestTokenLimit: input.requestTokenLimit ?? 0 };
+}
+
+export function managerOutputFields(provider: string, request: Record<string, unknown>, outputTokens: number) {
+  if (provider === "openai") return { max_output_tokens: outputTokens };
+  if (provider === "ollama") return { options: { ...request.options as object, num_predict: outputTokens } };
+  return { max_completion_tokens: outputTokens };
+}
+
+export function explicitManagerOutput(input: ManagerRequestConfig, fallback: number) {
+  return input.parameters?.some(row => row.enabled && row.key === "max_output_tokens")
+    ? managerContextBudget(input).replyTokens : fallback;
 }
 
 export function buildManagerRequestBody(input: { providerId: string; model: string; messages: readonly ManagerLlmMessage[]; tools: readonly ToolCatalogItem[]; outputTokens: number }) {
@@ -339,14 +351,54 @@ export function buildManagerRequestBody(input: { providerId: string; model: stri
 
 export async function estimateManagerRequest(input: ManagerRequestConfig & { messages: readonly ManagerLlmMessage[]; tools: readonly ToolCatalogItem[] }) {
   const budget = managerContextBudget(input);
-  const estimate = await estimateContextInput(input.model, withServerTime(buildManagerRequestBody({ ...input, outputTokens: budget.replyTokens }), await requestClock()));
+  const estimate = await estimateContextInput(input.model, withServerTime(configuredManagerBody(input, input.messages, input.tools, budget.replyTokens), await requestClock()));
   return { ...budget, ...estimate };
+}
+
+export function managerParameterProblem(input: ManagerRequestConfig): string | undefined {
+  if (!input.parameters?.some(row => row.enabled)) return;
+  try {
+    const budget = managerContextBudget(input);
+    const provider = input.registry.get(input.providerId);
+    const problem = modelParameterRowsProblem(modelParameterDefinitions(provider, input.model), input.parameters) ?? provider?.validate({
+      provider: input.providerId, model: input.model, maxTokens: budget.replyTokens, parameters: input.parameters,
+    });
+    return problem ?? (!(budget.inputBudget && budget.inputBudget > 0) ? "The selected parameters leave no usable input budget." : undefined);
+  } catch {
+    return "Invalid model parameter overrides.";
+  }
+}
+
+function configuredManagerBody(input: ManagerRequestConfig, messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], outputTokens: number) {
+  const body = buildManagerRequestBody({ ...input, messages, tools, outputTokens });
+  if (!input.parameters?.some(row => row.enabled)) return body;
+  const settings = { provider: input.providerId, model: input.model, maxTokens: outputTokens, parameters: input.parameters };
+  const problem = managerParameterProblem(input);
+  if (problem) throw Error(problem);
+  if (input.providerId === "ollama") {
+    const model = input.registry.get("ollama")?.ollamaModel?.(input.model);
+    if (!model) throw Error("Ollama model capabilities are unavailable.");
+    const options = ollamaOptions(settings, model);
+    return { ...body, ...options, options: { ...options.options, num_predict: outputTokens } };
+  }
+  const generation = generationParameterPayload(input.parameters);
+  return {
+    ...body,
+    ...cloudGenerationFields(input.providerId === "openai" ? "responses" : "chat",
+      { ...generation, maxOutputTokens: generation.maxOutputTokens === undefined ? undefined : outputTokens }, undefined, true),
+  };
+}
+
+function flattenManagerParameters(body: Record<string, unknown>) {
+  const { parameters, ...request } = body;
+  return parameters ? { ...parameters as Record<string, unknown>, ...request } : request;
 }
 
 export function createManagerLlmAdapter(input: {
   providerId: ProviderId;
   model: string;
   apiKey: string;
+  signal?: AbortSignal;
   useSavedKey?: boolean;
   proposalFormat?:(onMeter?: (meter: RequestMeter) => Promise<void>)=>Promise<object>;
   registry: ProviderRegistry;
@@ -354,10 +406,11 @@ export function createManagerLlmAdapter(input: {
   transport?: (providerId:ProviderId, body:Record<string,unknown>, guard?: <T>(dispatch:()=>T)=>T)=>Promise<{status:number;body:unknown}>;
   transportSupportsDispatchGuard?: boolean;
   maxOutputTokens?: number;
+  parameters?: ApiParameter[];
   requestTokenLimit?: number;
 }): ManagerLlmAdapter {
   // A turn owns its selection even if the caller changes settings while awaiting a stage.
-  input = { ...input };
+  input = { ...input, ...(input.parameters && { parameters: structuredClone(input.parameters) }) };
   const fetcher = input.fetcher ?? fetch;
   const endpoint = input.registry.endpointFor(input.providerId);
   if (!endpoint) {
@@ -365,23 +418,24 @@ export function createManagerLlmAdapter(input: {
   }
 
   const providerFetch = async (body: Record<string, unknown>, meteredBody: Record<string, unknown>, target: string, guard?: <T>(dispatch:()=>T)=>T) => {
+    input.signal?.throwIfAborted();
     if (input.transport) {
       if (guard && !input.transportSupportsDispatchGuard) throw new Error('Guarded dispatch is unavailable.');
       const result=await input.transport(input.providerId,body as Record<string,unknown>,guard);
       return new Response(JSON.stringify(result.body),{status:result.status,headers:{'Content-Type':'application/json'}});
     }
     if (input.providerId === 'ollama') {
-      const dispatch=()=>fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Day18-UI':'ollama'},body:JSON.stringify(meteredBody)});
+      const dispatch=()=>fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Day18-UI':'ollama'},signal: input.signal, body:JSON.stringify(flattenManagerParameters(meteredBody))});
       return guard?guard(dispatch):dispatch();
     }
     if (input.useSavedKey) {
       if (guard) throw new Error('Guarded saved-key dispatch is unavailable.');
       return fetcher(`/api/credentials/${input.providerId}/request`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: input.signal,
       });
     }
     const dispatch=()=>fetcher(target, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.apiKey}` }, body: JSON.stringify(meteredBody),
+      method: 'POST', signal: input.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.apiKey}` }, body: JSON.stringify(flattenManagerParameters(meteredBody)),
     });
     return guard ? guard(dispatch) : dispatch();
   };
@@ -390,7 +444,7 @@ export function createManagerLlmAdapter(input: {
   const prices = (model:string) => input.registry.get(input.providerId)?.limits?.(model)?.price;
   const pricingEndpoint = input.useSavedKey ? DEFAULT_ENDPOINTS[input.providerId] : endpoint;
   const makeBody = (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[], output = outputTokens) =>
-    buildManagerRequestBody({ providerId: input.providerId, model: input.model, messages, tools, outputTokens: output });
+    configuredManagerBody(input, messages, tools, output);
   const assess = async (messages: readonly ManagerLlmMessage[], tools: readonly ToolCatalogItem[]) => {
     const estimate = await estimateManagerRequest({ ...input, messages, tools });
     return { tokens: estimate.estimatedInputTokens, modelInputBudget: estimate.inputBudget, limit: estimate.inputBudget, target: estimate.requestTokenLimit };
@@ -399,7 +453,7 @@ export function createManagerLlmAdapter(input: {
     if (input.providerId !== 'ollama' && !input.transport && !input.useSavedKey && !input.apiKey.trim()) throw new Error('Provider API key is missing.');
     if(input.providerId==='ollama' && tools.length && !input.registry.get('ollama')?.ollamaModel?.(input.model)?.tools) throw Error('The selected Ollama model does not support tools.');
     const body = {...makeBody(messages, tools, output),...(proposal ? await input.proposalFormat?.(onMeter) : {})};
-    const meteredBody = withServerTime(body, await requestClock());
+    const meteredBody = withServerTime(body, await requestClock(input.signal));
     const estimate = await estimateContextInput(input.model, meteredBody);
     if (proposal && (estimate.estimatedInputTokens ?? Infinity) > (managerContextBudget(input).inputBudget ?? 0)) throw Error("Insufficient budget for the memory proposal schema.");
     const initial = { ...await beginMeter(input.providerId, input.model, meteredBody, pricingEndpoint, prices), requestKind, sentInputTokens: estimate.estimatedInputTokens };

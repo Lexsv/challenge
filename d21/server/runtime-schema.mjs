@@ -2,8 +2,6 @@ import { validateLexicalSchema } from "./knowledge-lexical-schema.mjs";
 // Structural D21/D22 contract from a fresh isolated baseline database.
 // Additive schema changes are accepted; missing required objects need explicit maintenance.
 const requiredColumns = {
-  "context_branches": "sessionId strategy id name revision state",
-  "context_checkpoints": "sessionId strategy id name sourceBranchId state",
   "context_profiles": "id name habits is_system revision",
   "custom_functions": "id name description pseudocode",
   "history_events": "id sessionId sequence type payload",

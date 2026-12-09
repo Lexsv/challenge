@@ -45,7 +45,7 @@ import {
   quotationMetricRows,
   type HistoryRecord,
 } from "./knowledge-history-details";
-import { HistoryTable } from "./knowledge-history-simple";
+import { HistoryTable } from "./knowledge-query-history-view";
 import type { QuotationValidation } from "./knowledge-rag-config";
 const source = {
   ref: "S1",

@@ -187,6 +187,7 @@ export class ConversationalRag {
         ...input.rag,
         provider: input.provider,
         model: input.model,
+        parameters: input.parameters,
         question: input.question,
         embeddingAssignment: input.embeddingAssignment,
       };
@@ -212,8 +213,8 @@ export class ConversationalRag {
       return;
     }
     const factory = Object.assign(
-      async (...args) => {
-        const a = await service.adapter(...args);
+      async (provider, model, diagnostics, purpose) => {
+        const a = await service.adapter(provider, model, diagnostics, { ...purpose, parameters: q.parameters });
         return {
           ...a,
           complete: (p) =>
@@ -267,7 +268,7 @@ export class ConversationalRag {
       const selected = await service.adapter.analysisSettings(
         q.provider,
         q.model,
-        q.question,
+        q.question, q.parameters,
       );
       const reconstruction = (c.reconstruction = {
         status: "running",

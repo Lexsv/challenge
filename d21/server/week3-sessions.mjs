@@ -5,7 +5,7 @@ import { createTopicRepository } from './topic-repository.mjs';
 import { initializeWeek3ProfileReference } from './week3-profile-migration.mjs';
 import { resolveSessionPersonalization } from './session-personalization.mjs';
 
-// Week 3 owns its session and event rows. Shared provider and tool data stay separate.
+// Profile conversations own their session and event rows. Shared provider and tool data stay separate.
 export function createWeek3Routes(db, validateEvent, options = {}) {
   db.exec(`CREATE TABLE IF NOT EXISTS week3_sessions (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, createdAt INTEGER NOT NULL,
@@ -27,8 +27,10 @@ export function createWeek3Routes(db, validateEvent, options = {}) {
   const get=db.prepare('SELECT id,title,createdAt,updatedAt,requestTokenLimit,profile_id AS profileId, 1 AS fullContext FROM week3_sessions WHERE id=?');
   const list=db.prepare('SELECT id,title,createdAt,updatedAt,requestTokenLimit,profile_id AS profileId, 1 AS fullContext FROM week3_sessions ORDER BY createdAt, rowid');
   const events=db.prepare('SELECT id,sessionId,sequence,type,payload FROM week3_history_events WHERE sessionId=? ORDER BY sequence');
+  const eventById=db.prepare('SELECT * FROM week3_history_events WHERE id=?');
+  const latestRun=db.prepare("SELECT sequence,json_extract(payload,'$.status') AS status FROM week3_history_events WHERE sessionId=? AND type='run' AND json_extract(payload,'$.id')=? ORDER BY sequence DESC LIMIT 1");
   return async (req,path,reply) => {
-    const match=path.match(/^\/api\/week3\/sessions(?:\/([a-zA-Z0-9-]+))?(?:\/(events|memory|finish-task|topic-mode|segments|profile|turn-context|turn-completion|instruction-decision))?$/);
+    const match=path.match(/^\/api\/week3\/sessions(?:\/([a-zA-Z0-9-]+))?(?:\/(events|memory|finish-task|topic-mode|segments|profile|instruction-decision))?$/);
     if (!match) return false;
     const [,id,resource]=match;
     if (!id && req.method==='GET') {reply(200,list.all());return true;}
@@ -53,22 +55,6 @@ export function createWeek3Routes(db, validateEvent, options = {}) {
       let value;try{value=JSON.parse(body);}catch{reply(400,{error:'Invalid proposal decision.'});return true;}
       if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==2 || Object.keys(value).some(key=>!['proposalId','decision'].includes(key)) || typeof value.proposalId!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(value.proposalId) || !['accept','reject'].includes(value.decision)){reply(400,{error:'Invalid proposal decision.'});return true;}
       reply(200,options.decideInstructionProposal({sessionId:id,proposalId:value.proposalId,decision:value.decision}));return true;
-    }
-    if (resource==='turn-context' || resource==='turn-completion') {
-      if(req.method!=='POST'){reply(405,{error:'Method not allowed.'});return true;}
-      let body='';for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>4096){reply(413,{error:'Request too large.'});return true;}}
-      let value;try{value=JSON.parse(body);}catch{reply(400,{error:'Invalid turn request.'});return true;}
-      const allowed=resource==='turn-context'?['runId','messageId']:['runId','messageId','turnToken'];
-      if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==allowed.length || Object.keys(value).some(key=>!allowed.includes(key)) || !['runId','messageId'].every(key=>typeof value[key]==='string' && /^[a-zA-Z0-9-]{1,100}$/.test(value[key])) || value.runId===value.messageId || (resource==='turn-completion' && (typeof value.turnToken!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(value.turnToken)))) {reply(400,{error:'Invalid turn request.'});return true;}
-      if(resource==='turn-context') {
-        const existing=db.prepare("SELECT 1 FROM week3_history_events WHERE sessionId=? AND ((type='run' AND json_extract(payload,'$.id')=?) OR (type='message' AND (json_extract(payload,'$.runId')=? OR json_extract(payload,'$.id')=?))) LIMIT 1").get(id,value.runId,value.runId,value.messageId);
-        if(existing){reply(409,{error:'Turn identifiers already exist.'});return true;}
-        const result=options.turnContexts.create({sessionId:id,runId:value.runId,messageId:value.messageId});
-        if(!result.ok){reply(result.error==='invalid_reference'?400:result.error==='duplicate'?409:503,{error:result.error});return true;}
-        reply(201,{token:result.token,snapshot:result.snapshot});return true;
-      }
-      const result=await options.processInstructionTurn({sessionId:id,runId:value.runId,messageId:value.messageId,turnToken:value.turnToken});
-      reply(200,result);return true;
     }
     if (!resource && req.method==='GET') {reply(200,get.get(id));return true;}
     if(resource==='topic-mode' && req.method==='GET'){reply(200,{enabled:typeof options.topicProcess==='function',...(options.mockModel?{mockModel:true,failSummary:!!options.mockSummaryFailure?.()}:{})});return true;}
@@ -144,10 +130,29 @@ export function createWeek3Routes(db, validateEvent, options = {}) {
       if (resource==='events') {
         options.checkChatWrite?.(req,path);
         const payload=validateEvent(value,id);if(!payload){reply(400,{error:'Invalid history event.'});return true;}
-        const prior=db.prepare('SELECT * FROM week3_history_events WHERE id=?').get(value.id), serialized=JSON.stringify(payload);
+        const prior=eventById.get(value.id), serialized=JSON.stringify(payload);
         if(prior){if(prior.sessionId!==id || prior.type!==value.type || prior.payload!==serialized){reply(409,{error:'Event ID conflict.'});return true;}reply(200,{...prior,payload});return true;}
         const entity=(type,entityId)=>db.prepare("SELECT payload FROM week3_history_events WHERE sessionId=? AND type=? AND json_extract(payload,'$.id')=? ORDER BY sequence LIMIT 1").get(id,type,entityId);
         if (['metering','context','tool-call','tool-result'].includes(value.type) && !entity('run',payload.runId)) {reply(400,{error:'Unknown run.'});return true;}
+        if (value.type==='context' && payload.phase==='completed') {
+          const boundary=eventById.get(payload.coveredEventId);
+          if (!boundary || boundary.sessionId!==id || payload.coveredRunIds.some(runId=>{
+            const run=latestRun.get(id,runId);
+            return !run || run.sequence>boundary.sequence || run.status!=='completed' || runId===payload.runId;
+          })) {reply(400,{error:'Invalid context history boundary.'});return true;}
+        }
+        if (value.type==='metering') {
+          const first=entity('metering',payload.id);
+          const identity=['requestKind','sentInputTokens','beforeInputTokens','afterInputTokens','compacted',
+            'sessionId','runId','toolExecutionOffset','provider','model','library','startedAt','encoding',
+            'estimatedInputTokens','pricing','estimatedInputCost'];
+          if (first) {
+            const original=JSON.parse(first.payload);
+            if (identity.some(key=>!isDeepStrictEqual(original[key],payload[key]))) {
+              reply(409,{error:'Request meter identity or estimate changed.'});return true;
+            }
+          }
+        }
         if (value.type==='tool-call' && entity('tool-call',payload.id)) {reply(409,{error:'Call already recorded.'});return true;}
         if (value.type==='tool-result') {
           const saved=entity('tool-call',payload.id), call=saved && JSON.parse(saved.payload);
@@ -158,7 +163,7 @@ export function createWeek3Routes(db, validateEvent, options = {}) {
           db.prepare('INSERT INTO week3_history_events(id,sessionId,sequence,type,payload) VALUES(?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM week3_history_events WHERE sessionId=?),?,?)').run(value.id,id,id,value.type,serialized);
           db.prepare('UPDATE week3_sessions SET updatedAt=? WHERE id=?').run(Date.now(),id);db.exec('COMMIT');
         } catch(error) {db.exec('ROLLBACK');throw error;}
-        reply(201,{...db.prepare('SELECT * FROM week3_history_events WHERE id=?').get(value.id),payload});return true;
+        reply(201,{...eventById.get(value.id),payload});return true;
       }
       if (typeof value.title==='string' && value.title.trim() && value.title.length<=200 && Object.keys(value).length===1) db.prepare('UPDATE week3_sessions SET title=?,updatedAt=? WHERE id=?').run(value.title.trim(),Date.now(),id);
       else if (Number.isSafeInteger(value.requestTokenLimit) && value.requestTokenLimit>=0 && Object.keys(value).length===1) db.prepare('UPDATE week3_sessions SET requestTokenLimit=? WHERE id=?').run(value.requestTokenLimit,id);

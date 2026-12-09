@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BatchTaskList } from "./batch-task-list";
 import { executeBatch, saveTask, type BatchTask } from "./batch-tasks";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { settings } from "./openai-model-compat";
 import type { Adapter } from "./provider-contract";
 
@@ -83,7 +83,19 @@ describe("batch tasks", () => {
     expect(html).toContain('aria-label="Delete task 1"');
     expect(html).toContain('-webkit-line-clamp:5');
     expect(html).toContain('-webkit-line-clamp:2');
-    expect(html).toContain('Add Task');
+    expect(html).toContain('aria-label="Add Task"');
+    expect(html).not.toContain('>Add Task</button>');
+  });
+
+  it("keeps a blocking reason reachable by keyboard while task execution is disabled", () => {
+    const reason = "Selected expert uses an unverified provider.";
+    const html = renderToStaticMarkup(<BatchTaskList tasks={[{ id: "x", version: 1, question: "Task", reference: "" }]}
+      onChange={() => {}} active={false} onRunTask={() => {}} disabledReason={reason} />);
+    const wrapper = html.match(/<span[^>]*aria-label="Run task 1 unavailable"[^>]*>/)?.[0] ?? "";
+    const description = wrapper.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(wrapper).toContain('tabindex="0"');
+    expect(description).toBeTruthy();
+    expect(html).toContain(`id="${description}" hidden="">${reason}`);
   });
 
   it("disables task editing and deletion while a run is active", () => {

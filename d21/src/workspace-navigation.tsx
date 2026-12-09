@@ -1,4 +1,3 @@
-import { appConfig } from "./app-config.ts";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import {
   Badge,
@@ -108,14 +107,12 @@ export function WorkspaceHeaderSlot({
 
 function WorkspaceHeader({
   name,
-  dayLabel,
   selectorRef,
   navigationRef,
   actionsRef,
   children,
 }: {
   name: string;
-  dayLabel: string;
   selectorRef: (node: HTMLDivElement | null) => void;
   navigationRef: (node: HTMLDivElement | null) => void;
   actionsRef: (node: HTMLDivElement | null) => void;
@@ -135,28 +132,31 @@ function WorkspaceHeader({
         px: { xs: 1.5, sm: 3 },
         py: 0.5,
         gridTemplateColumns: {
-          xs: "1fr auto",
-          md: "auto auto minmax(0,1fr) auto",
+          xs: name === "Labs" ? "minmax(0,1fr) auto minmax(0,1fr)" : "1fr auto",
+          md: name === "Labs" ? "minmax(0,1fr) auto minmax(0,1fr)" : "auto auto minmax(0,1fr) auto",
         },
         gridTemplateAreas: {
-          xs: '"identity actions" "selector selector" "navigation navigation"',
-          md: '"identity selector navigation actions"',
+          xs: name === "Labs" ? '"identity selector actions" "navigation navigation navigation"' : '"identity actions" "selector selector" "navigation navigation"',
+          md: name === "Labs" ? '"identity selector actions" "navigation navigation navigation"' : '"identity selector navigation actions"',
         },
         columnGap: 1,
+        ...(name === "Labs" && {
+          "@container (max-width: 275px)": {
+            gridTemplateColumns: "minmax(0,1fr) auto",
+            gridTemplateAreas: '"identity actions" "selector selector" "navigation navigation"',
+          },
+        }),
       }}
     >
-      <Box sx={{ gridArea: "identity", display: "flex", alignItems: "center", gap: 1.5 }}>
-        {name === "Labs" && <Box sx={{ display: "flex", p: 1, borderRadius: 1.5, color: "primary.main", bgcolor: "action.selected" }}><ScienceOutlined /></Box>}
+      <Box sx={{ gridArea: "identity", display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
+        {name === "Labs" && <Box sx={{ display: { xs: "none", sm: "flex" }, p: 1, borderRadius: 1.5, color: "primary.main", bgcolor: "action.selected" }}><ScienceOutlined /></Box>}
         <Box>
         <Typography component="h1" variant="h5" sx={{ lineHeight: 1.2 }}>
           {name}
         </Typography>
-        <Typography component="div" variant="caption" color="text.secondary">
-          {dayLabel}
-        </Typography>
         </Box>
       </Box>
-      <Box ref={selectorRef} sx={{ gridArea: "selector", ml: {md:name === "Labs" ? 1 : 0}, minWidth: 0, py: { xs: 0.5, md: 0 }, "&:empty": { display: "none" } }} />
+      <Box ref={selectorRef} sx={{ gridArea: "selector", justifySelf: name === "Labs" ? "center" : "stretch", minWidth: 0, py: { xs: 0.5, md: 0 }, "&:empty": { display: "none" } }} />
       <Box
         ref={navigationRef}
         sx={{
@@ -195,9 +195,7 @@ export function WorkspaceShell<Page extends string>({
   onSelect,
   providerProblem,
   children,
-  dayLabel = appConfig.dayLabel,
 }: {
-  dayLabel?: string;
   pages: readonly { id: Page; label: string; icon: SvgIconComponent }[];
   selected: Page;
   onSelect: (page: Page) => void;
@@ -291,10 +289,9 @@ export function WorkspaceShell<Page extends string>({
         </Tabs>
         <SidebarToggle expanded={expanded} onToggle={()=>setExpanded(value=>{const next=!value;persistSidebarPreference(next);return next;})}/>
       </Box>
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ minWidth: 0, containerType: "inline-size" }}>
         <WorkspaceHeader
           name={moduleName}
-          dayLabel={dayLabel}
           selectorRef={setSelector}
           navigationRef={setNavigation}
           actionsRef={setActions}

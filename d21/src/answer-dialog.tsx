@@ -4,14 +4,8 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
   Typography,
 } from "@mui/material";
-import Close from "@mui/icons-material/Close";
 import ContentCopy from "@mui/icons-material/ContentCopy";
 import { AnswerMarkdown } from "./answer-markdown";
 
@@ -148,59 +142,5 @@ export function CopyAnswerButton({
         </Alert>
       )}
     </Box>
-  );
-}
-export function AnswerDialog({
-  text,
-  open,
-  onClose,
-}: {
-  text: string;
-  open: boolean;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullWidth
-      maxWidth="md"
-      scroll="paper"
-      aria-labelledby="answer-preview-title"
-      slotProps={{
-        paper: {
-          sx: {
-            m: { xs: 1, sm: 4 },
-            width: { xs: "calc(100% - 16px)", sm: "calc(100% - 64px)" },
-            maxHeight: "calc(100% - 16px)",
-          },
-        },
-      }}
-    >
-      <DialogTitle
-        id="answer-preview-title"
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 1,
-        }}
-      >
-        Answer Preview
-        <IconButton
-          aria-label="Close answer preview"
-          onClick={onClose}
-          autoFocus
-        >
-          <Close />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent dividers sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
-        <FormattedAnswer text={text} />
-      </DialogContent>
-      <DialogActions>
-        <CopyAnswerButton text={text} />
-      </DialogActions>
-    </Dialog>
   );
 }

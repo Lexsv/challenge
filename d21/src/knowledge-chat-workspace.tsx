@@ -1,19 +1,21 @@
+import { readParameterRows } from "./api-parameters";
+import { managerParameterProblem } from "./manager-llm-adapter";
+import { ModelParametersEditor, ModelSettingsDialog } from "./model-parameters-editor";
 import { requiresProviderKey, isCredentialProvider } from "./active-providers";
 import { aiAssignmentProblem } from "./ai-configuration-capabilities";
 import { initializeChatRagSettings, useChatRagSettings } from "./conversational-rag-settings";
-import { appConfig, laboratoryWeek } from "./app-config.ts";
+import { appConfig } from "./app-config.ts";
 import {ProviderField,CatalogModelField} from "./model-field";
 import { refreshResourceNotifications } from "./notification-center";
 import {SessionTools,useSessionToolJournal} from "./session-tool-journal";
 import { SessionMcpTools } from "./session-mcp-tools";
 import { usePolicyStatus, ChatInvariants, invariantRequest, InvariantRequestError, InvariantNotice } from './chat-invariants';
 import { readSessionSelection, resolveWorkerSelection, writeSessionSelection, type SessionSelection } from './session-selection';
-import { eventRunId, mergeHistoryPages, prependedScrollTop, retrySavedHistory } from './history-pagination';
+import { eventRunId, mergeHistoryPages, prependedScrollTop } from './history-pagination';
 import { sessionLimitOnClose } from "./session-limit";
 import { SessionStatsPanel, SessionStatsContent, SessionStatsFrame, sessionChatColumns } from "./session-stats-panel";
 import { restoreSessionModelPair, type SessionModelPair } from "./session-model-selection";
 import { ChatComposer } from "./chat-composer";
-import { KeyValueDetails } from "./key-value-details";
 import { TopicCardsPanel } from "./topic-cards-panel";
 import { ChatRunLog } from "./chat-run-log";
 import { contextPhaseLabel } from "./context-compaction";
@@ -22,25 +24,23 @@ import { EmptySessionChat, SessionCreateButton } from "./session-empty-state";
 import { NewSessionDialog } from "./new-session-dialog";
 import { WorkerSessionPreview, workerStateLabels, type WorkerTemplate } from './worker-ui';
 import { createWorkerSession, deleteWorkerSession, renameWorkerSession, listWorkerSessions, type WorkerSession } from './worker-api';
-import { loadProfiles, sampleUsers, type MockUser, type ContextProfile } from "./users-page";
+import { loadProfiles, type ContextProfile } from "./users-page";
 import { profileName } from './profile-session-utils';
 import { SessionListRequests } from './session-list-requests';
 import type { ModelRequestMeter } from "./token-meter";
-import { isWeek2Provider, unsupportedWeek2ProviderMessage } from "./week2-provider";
+import { isWeek2Provider as isConversationProvider, unsupportedWeek2ProviderMessage as unsupportedConversationProviderMessage } from "./week2-provider";
 import { SessionDeletion } from "./session-deletion";
 import { SessionRow } from "./session-row";
 import { submitSession } from "./session-send";
-import { finishProfileTurn, prepareProfileTurn, instructionOutcomeNotice } from './instruction-turn-flow';
+import { instructionOutcomeNotice } from './instruction-turn-flow';
 import { HabitsConfirmationCard, createHabitsDecision, decisionNotice, proposalIsActionable, scheduleProposalExpiry, type HabitsProposal } from './habits-confirmation-card';
 import { credentials } from "./saved-credentials";
-import { HistoryWriter, restoreHistory } from "./conversation-history";
-import * as week2Api from "./session-api";
+import { restoreHistory } from "./conversation-history";
 import * as week3Api from "./week3-session-api";
 import { DEFAULT_SHORT_TERM_TOKEN_BUDGET, type MemorySnapshot } from './session-memory';
 import { SessionMemoryCard } from './session-memory-card';
 import { estimateMemoryTokenStats, type MemoryTokenCache, type MemoryTokenStats } from './memory-token-stats';
-import type {MemoryEntry} from './key-value-memory';
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import {
   Alert,
   Box,
@@ -56,30 +56,17 @@ import {
   Divider,
   List,
   Paper,
-  Popover,
-  Radio,
-  RadioGroup,
-  FormControlLabel,
-  FormControl,
-  FormLabel,
   Stack,
-  Chip,
   TextField,
   Typography,
 } from "@mui/material";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import type { ProviderRegistry } from "./provider-registry";
-import { ManagerAgent, createManagerConversation } from "./manager-agent";
-import { createManagerLlmAdapter } from "./manager-llm-adapter";
 import type { ToolRegistry } from "./tool-runtime";
-import { loadFunctions } from './custom-functions-api';
-import { executableFunction } from './custom-function-runtime';
 import type { ManagerConversationState } from "./manager-agent";
-import type { OpenCodeConnection, OpenCodeKeys } from "./builtin-connection-settings";
 import type { ToolExecutionType } from "./tool-execution-type";
 import { toolExecutionTypeMeta } from "./tool-execution-type";
 
-type Week2Provider = "openai" | OpenCodeConnection;
 
 export type TimelineEvent =
   | { kind: "metering"; id: string; createdAt: number; runId: string; meter: ModelRequestMeter }
@@ -126,7 +113,7 @@ export function timelineToolCategoryLabel(executionType?: ToolExecutionType): st
   return toolExecutionTypeMeta[executionType].label.toUpperCase();
 }
 
-export function buildWeek2Timeline(
+export function buildConversationTimeline(
   state: ManagerConversationState | null,
   toolRegistry: ToolRegistry,
 ): TimelineEvent[] {
@@ -228,12 +215,9 @@ export function buildWeek2Timeline(
   );
 }
 
-type LabProps = {
-  week3?: boolean;
-  week4?: boolean;
-  conversationalRag?: boolean;
+type ConversationWorkspaceProps = {
+  visible?: boolean;
   workers?: readonly WorkerTemplate[];
-  mockUsers?: readonly MockUser[];
   profileRevision?: number;
   sessionsRevision?: number;
   onSessionsChanged?: () => void;
@@ -243,19 +227,20 @@ type LabProps = {
   registry: ProviderRegistry;
   openAIModel: string;
   systemModel?: SessionModelPair | null;
-  onOpenAIModelChange: (model: string) => void;
-  openAIKey: string;
-  openCodeKeys: OpenCodeKeys;
 };
 
 export function SessionListErrorNotice({message,onRetry}:{message:string;onRetry:()=>void}) {
   return <Alert severity="error" action={<Button onClick={onRetry}>Retry</Button>}>{message}</Alert>;
 }
 
-export function Week2AgentToolLab(props: LabProps) {
-  const { listSessions, createSession: persistSession, renameSession, emptySession, deleteSession } = props.week3 ? week3Api : week2Api;
+export function KnowledgeChatWorkspace(props: ConversationWorkspaceProps) {
+  const visible = props.visible ?? true;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const [sessionsExpanded, setSessionsExpanded] = useState(false);
+  const sidebarId = useId();
+  const { listSessions, createSession: persistSession, renameSession, emptySession, deleteSession } = week3Api;
   const [sessions, setSessions] = useState<ManagerConversationState[]>([]);
-  const [sessionOwners, setSessionOwners] = useState<Record<string, string>>({});
   const [sessionProfiles, setSessionProfiles] = useState<Record<string, string | undefined>>({});
   const [profiles, setProfiles] = useState<ContextProfile[]>([]);
   const [profilesError, setProfilesError] = useState(false);
@@ -271,20 +256,20 @@ export function Week2AgentToolLab(props: LabProps) {
   const [workerListResolved, setWorkerListResolved] = useState(false);
   const selectedIntent = useRef<SessionSelection | null | undefined>(undefined);
   if (selectedIntent.current === undefined) {
-    try { selectedIntent.current = props.week3 ? readSessionSelection(localStorage) : null; }
+    try { selectedIntent.current = readSessionSelection(localStorage); }
     catch { selectedIntent.current = null; }
   }
   const recordSelection = (selection: SessionSelection | null) => {
     selectedIntent.current = selection;
-    if (props.week3) { try { writeSessionSelection(localStorage, selection); } catch { /* storage unavailable */ } }
+    if (visibleRef.current) { try { writeSessionSelection(localStorage, selection); } catch { /* storage unavailable */ } }
   };
   const workerListGeneration=useRef(0);
-  useEffect(()=>{let active=true;const generation=++workerListGeneration.current;setWorkerListLoading(true);setWorkerListError('');listWorkerSessions().then(items=>{if(active && generation===workerListGeneration.current){setWorkerSessions(items);
-    const resolution = props.week3 ? resolveWorkerSelection(selectedIntent.current, items.map(item=>item.id)) : {kind:'unchanged' as const};
+  useEffect(()=>{if (!visible) return; let active=true;const generation=++workerListGeneration.current;setWorkerListLoading(true);setWorkerListError('');listWorkerSessions().then(items=>{if(active && generation===workerListGeneration.current){setWorkerSessions(items);
+    const resolution = resolveWorkerSelection(selectedIntent.current, items.map(item=>item.id));
     if (resolution.kind === 'select') setSelectedWorkerId(resolution.id);
     else if (resolution.kind === 'missing') { recordSelection(null); setSelectedWorkerId(null); }
     else setSelectedWorkerId(current=>current && items.some(item=>item.id===current)?current:null);
-    setWorkerListResolved(true);}}).catch(()=>{if(active && generation===workerListGeneration.current)setWorkerListError('Could not load Worker sessions.');}).finally(()=>{if(active && generation===workerListGeneration.current)setWorkerListLoading(false);});return()=>{active=false;};},[props.week3,props.profileRevision,props.sessionsRevision,workerListAttempt]);
+    setWorkerListResolved(true);}}).catch(()=>{if(active && generation===workerListGeneration.current)setWorkerListError('Could not load Worker sessions.');}).finally(()=>{if(active && generation===workerListGeneration.current)setWorkerListLoading(false);});return()=>{active=false;};},[props.profileRevision,props.sessionsRevision,workerListAttempt,visible]);
   const [proposalSwitchNotice,setProposalSwitchNotice]=useState('');
   const [context, setContext] = useState<{ id: string; x: number; y: number; worker?: boolean } | null>(null);
   const [renameTarget, setRenameTarget] = useState<SessionSelection | null>(null);
@@ -303,9 +288,8 @@ export function Week2AgentToolLab(props: LabProps) {
     finally { listRequests.invalidate(); setLoadAttempt(n=>n+1); }
   }, (id) => {
     setSessions((current) => current.filter((session) => session.conversation.id !== id));
-    setSessionOwners(current=>{const next={...current};delete next[id];return next;});
     setSessionProfiles(current=>{const next={...current};delete next[id];return next;});
-    if(props.week3) props.onSessionsChanged?.();
+    props.onSessionsChanged?.();
     setSelectedId(current=>current===id ? null : current);
   }));
   const [workerDeletion] = useState(() => new SessionDeletion(deleteWorkerSession, id => {
@@ -321,17 +305,18 @@ export function Week2AgentToolLab(props: LabProps) {
   const deletion = workerDeleteState.target ? workerDeletion : chatDeletion;
   const deleteState = workerDeleteState.target ? workerDeleteState : chatDeleteState;
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     if(!loaded)setLoading(true);
     setListError('');
     void listRequests.load(listSessions, (items) => {
       if (!active) return;
       setSessions(current=>items.map(item=>current.find(session=>session.conversation.id===item.id) ?? emptySession(item)));
-      if(props.week3) setSessionProfiles(Object.fromEntries(items.map(item=>[item.id,(item as week3Api.SessionMetadata).profileId])));
+      setSessionProfiles(Object.fromEntries(items.map(item=>[item.id,item.profileId])));
       setLoaded(true);
       let last:string|null=null;
-      try {last=localStorage.getItem((props.week3 ? 'expert-lab:d11:week3:last-session' : 'expert-lab:d8:last-session'));} catch { /* storage may be unavailable */ }
-      const preferred = props.week3 && selectedIntent.current?.type === 'chat' ? selectedIntent.current.id : last;
+      try {last=localStorage.getItem('expert-lab:d11:week3:last-session');} catch { /* storage may be unavailable */ }
+      const preferred = selectedIntent.current?.type === 'chat' ? selectedIntent.current.id : last;
       const selected=items.find(item=>item.id===preferred) ?? [...items].sort((a,b)=>(b.updatedAt || b.createdAt)-(a.updatedAt || a.createdAt))[0];
       setSelectedId(current=>items.some(item=>item.id===current) ? current : selected?.id ?? null);
       setLoading(false);
@@ -339,17 +324,18 @@ export function Week2AgentToolLab(props: LabProps) {
       if (active) { setListError("Could not load sessions. Check the local backend and retry."); setLoading(false); }
     });
     return () => { active = false; listRequests.invalidate(); };
-  }, [loadAttempt,props.week3 ? props.profileRevision : undefined]);
+  }, [loadAttempt,props.profileRevision, props.sessionsRevision, visible]);
   useEffect(()=>{
+    if (!visible) return;
     let active=true;setProfiles([]);setProfilesError(false);
     loadProfiles().then(items=>{if(active)setProfiles(items);}).catch(()=>{if(active)setProfilesError(true);});
     return ()=>{active=false;};
-  },[props.week3,props.profileRevision,profilesAttempt]);
+  },[props.profileRevision,profilesAttempt,visible]);
   useEffect(()=>{
-    if(!loaded)return;
-    try {if(selectedId)localStorage.setItem((props.week3 ? 'expert-lab:d11:week3:last-session' : 'expert-lab:d8:last-session'),selectedId);else localStorage.removeItem((props.week3 ? 'expert-lab:d11:week3:last-session' : 'expert-lab:d8:last-session'));} catch {/* storage may be unavailable */}
-    if (props.week3 && workerListResolved) recordSelection(selectedWorkerId ? {type:'worker',id:selectedWorkerId} : selectedId ? {type:'chat',id:selectedId} : null);
-  },[selectedId,selectedWorkerId,loaded,workerListResolved,props.week3]);
+    if(!loaded || !visible)return;
+    try {if(selectedId)localStorage.setItem('expert-lab:d11:week3:last-session',selectedId);else localStorage.removeItem('expert-lab:d11:week3:last-session');} catch {/* storage may be unavailable */}
+    if (workerListResolved) recordSelection(selectedWorkerId ? {type:'worker',id:selectedWorkerId} : selectedId ? {type:'chat',id:selectedId} : null);
+  },[selectedId,selectedWorkerId,loaded,workerListResolved,visible]);
   const createDisabled = loading || !loaded || saving || deleteState.pending;
   const openNewSession = () => { setError(""); setNewSessionOpen(true); };
   const createSession = (name: string, userId: string, worker?: WorkerTemplate) => {
@@ -362,17 +348,17 @@ export function Week2AgentToolLab(props: LabProps) {
     setSelectedWorkerId(null);
     void createAndSelectSession({
     lock: saveLock, ready: loaded && !loading && !deleteState.pending, create: async () => {
-      const created = props.week3 ? await week3Api.createSession(userId) : await persistSession();
+      const created = await persistSession(userId);
       try { return await renameSession(created.id, name); }
       catch { setError('Session was created, but its name could not be saved. You can rename it later.'); return created; }
     },
     onPending: value=>{listRequests.invalidate();setSaving(value);if(!value)setLoadAttempt(n=>n+1);}, onError: setError,
     onCreated: (saved) => {
       const session = emptySession(saved);
-      if (props.conversationalRag) initializeChatRagSettings(saved.id);
+      initializeChatRagSettings(saved.id);
       setSessions((current) => [...current, session]);
-      if(props.week3){setSessionProfiles(current=>({...current,[session.conversation.id]:(saved as week3Api.SessionMetadata).profileId}));props.onSessionsChanged?.();}
-      else setSessionOwners(current=>({...current,[session.conversation.id]:(props.mockUsers ?? sampleUsers).find(user=>user.id===userId)?.name ?? 'General'}));
+      setSessionProfiles(current=>({...current,[session.conversation.id]:saved.profileId}));
+      props.onSessionsChanged?.();
       recordSelection({type:'chat',id:session.conversation.id});
       setSelectedId(session.conversation.id);
       setNewSessionOpen(false);
@@ -407,8 +393,13 @@ export function Week2AgentToolLab(props: LabProps) {
   };
   const sessionSidebar = (
       <Paper component="aside" variant="outlined" aria-label="Sessions" sx={{ p: 1.25, minWidth: 0, bgcolor:"white" }}>
+        <Button sx={{ display: { xs: "inline-flex", md: "none" } }} aria-expanded={sessionsExpanded}
+          aria-controls={sidebarId} onClick={() => setSessionsExpanded(value => !value)}>
+          Sessions
+        </Button>
+        <Box id={sidebarId} sx={{ display: { xs: sessionsExpanded ? "block" : "none", md: "block" } }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1 }}>
-          <Typography variant="h6" component="h2">Sessions</Typography>
+          <Typography variant="h6" component="h2" sx={{ display: { xs: "none", md: "block" } }}>Sessions</Typography>
           <SessionCreateButton compact onCreate={openNewSession} pending={saving} disabled={createDisabled} />
         </Stack>
         {loading && <Typography variant="caption" role="status">Loading sessions…</Typography>}
@@ -418,7 +409,7 @@ export function Week2AgentToolLab(props: LabProps) {
         {error && <Alert severity="error">{error}</Alert>}
         <List disablePadding aria-label="Session list">
           {sessions.map((session) => (
-            <SessionRow key={session.conversation.id} id={session.conversation.id} title={session.conversation.title ?? 'New session'} owner={props.week3 ? profileName(sessionProfiles[session.conversation.id],profiles) : sessionOwners[session.conversation.id] ?? 'General'}
+            <SessionRow key={session.conversation.id} id={session.conversation.id} title={session.conversation.title ?? 'New session'} owner={profileName(sessionProfiles[session.conversation.id],profiles)}
               selected={!selectedWorkerId && selectedId === session.conversation.id} menuOpen={!context?.worker && context?.id === session.conversation.id}
               disabled={saving || deleteState.pending} onSelect={() => { recordSelection({type:'chat',id:session.conversation.id}); setSelectedWorkerId(null); setSelectedId(session.conversation.id); }}
               onActions={(position) => setContext({ id: session.conversation.id, ...position })} />
@@ -428,6 +419,7 @@ export function Week2AgentToolLab(props: LabProps) {
             onSelect={()=>{recordSelection({type:'worker',id:session.id});setSelectedWorkerId(session.id);}}
             onActions={position=>setContext({id:session.id,worker:true,...position})}/>)}
         </List>
+        </Box>
       </Paper>
   );
   return (
@@ -439,7 +431,7 @@ export function Week2AgentToolLab(props: LabProps) {
           <Box sx={{ display: "grid", gridTemplateColumns: sessionChatColumns, gap: 2, alignItems: "start", minWidth: 0 }}>
             <EmptySessionChat showEmptyState={loaded && !loading && sessions.length === 0}
               onCreate={openNewSession} pending={saving} disabled={createDisabled} />
-            <SessionStatsFrame><SessionStatsContent compact={props.week3 ? {} : undefined} /></SessionStatsFrame>
+            <SessionStatsFrame><SessionStatsContent compact={{}} /></SessionStatsFrame>
           </Box>
         )}
         {/* Keep each keyed chat mounted: its draft, timeline and pending run belong to that session. */}
@@ -454,8 +446,8 @@ export function Week2AgentToolLab(props: LabProps) {
           props.onSessionsChanged?.();
         }} onRefresh={updated=>setWorkerSessions(current=>current.map(item=>item.id===updated.id && updated.revision>=item.revision?{...updated,name:(updated.updatedAt ?? 0)<(item.updatedAt ?? 0)?item.name:updated.name}:item))}/></Box>)}
       </Box>
-      <NewSessionDialog open={newSessionOpen} workers={props.workers} users={props.week3 ? profiles : props.mockUsers ?? sampleUsers} workerUsers={profiles} pending={saving} error={error} persisted={props.week3} profilesError={profilesError} onRetryProfiles={()=>setProfilesAttempt(current=>current+1)} onClose={()=>setNewSessionOpen(false)} onCreate={createSession} />
-      <Menu id="session-actions-menu" slotProps={{ list: { "aria-labelledby": context ? `session-actions-${context.worker?"worker-":""}${context.id}` : undefined } }} open={!!context} onClose={() => setContext(null)} anchorReference="anchorPosition"
+      <NewSessionDialog open={visible && newSessionOpen} workers={props.workers} users={profiles} workerUsers={profiles} pending={saving} error={error} persisted profilesError={profilesError} onRetryProfiles={()=>setProfilesAttempt(current=>current+1)} onClose={()=>setNewSessionOpen(false)} onCreate={createSession} />
+      <Menu id="session-actions-menu" slotProps={{ list: { "aria-labelledby": context ? `session-actions-${context.worker?"worker-":""}${context.id}` : undefined } }} open={visible && !!context} onClose={() => setContext(null)} anchorReference="anchorPosition"
         anchorPosition={context ? { top: context.y, left: context.x } : undefined}>
         <MenuItem disabled={saving || deleteState.pending} onClick={() => {
           if (!context) return;
@@ -472,7 +464,7 @@ export function Week2AgentToolLab(props: LabProps) {
           setContext(null);
         }}>Delete</MenuItem>
       </Menu>
-      <Dialog open={!!deleteState.target} onClose={() => deletion.cancel()} aria-labelledby="delete-session-title" aria-describedby="delete-session-description" fullWidth maxWidth="xs">
+      <Dialog open={visible && !!deleteState.target} onClose={() => deletion.cancel()} aria-labelledby="delete-session-title" aria-describedby="delete-session-description" fullWidth maxWidth="xs">
         <DialogTitle id="delete-session-title">Delete session “{deleteState.target?.title}”?</DialogTitle>
         <DialogContent>
           <Typography id="delete-session-description">{workerDeleteState.target ? "This Worker session and its entire history, including saved answers and evaluations, will be permanently deleted." : "This session and its entire history, including messages, tool calls, results, and Timeline entries, will be permanently deleted."}</Typography>
@@ -480,7 +472,7 @@ export function Week2AgentToolLab(props: LabProps) {
         </DialogContent>
         <DialogActions><Button autoFocus disabled={deleteState.pending} onClick={() => deletion.cancel()}>Cancel</Button><Button color="error" disabled={deleteState.pending} onClick={() => void deletion.confirm()}>{deleteState.pending ? 'Deleting…' : 'Delete'}</Button></DialogActions>
       </Dialog>
-      <Dialog open={!!renameTarget} onClose={() => { if (!saving) setRenameTarget(null); }} fullWidth maxWidth="xs">
+      <Dialog open={visible && !!renameTarget} onClose={() => { if (!saving) setRenameTarget(null); }} fullWidth maxWidth="xs">
         <Box component="form" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
           <DialogTitle>Rename session</DialogTitle>
           <DialogContent>{error && <Alert severity="error">{error}</Alert>}<TextField autoFocus fullWidth margin="dense" label="Session title" inputProps={{ maxLength: 200 }} disabled={saving} value={title} onChange={(event) => setTitle(event.target.value)} /></DialogContent>
@@ -491,16 +483,9 @@ export function Week2AgentToolLab(props: LabProps) {
   );
 }
 
-type SessionChatProps = LabProps & {initialConversation: ManagerConversationState; active?: boolean; title: string;onProposalDismissed?:(message:string)=>void};
+type SessionChatProps = ConversationWorkspaceProps & {initialConversation: ManagerConversationState; active?: boolean; title: string;onProposalDismissed?:(message:string)=>void};
 
 export function SessionChat(props: SessionChatProps) {
-  const {openSlidingSession, openStickySession, openMemorySession, emptySession, selectSlidingSession, selectStickySession, selectMemorySession, saveFullContext} = props.week3 ? week3Api : week2Api;
-  const [sliding, setSliding] = useState(!!props.initialConversation.conversation.slidingSelected);
-  const [sticky, setSticky] = useState(!!props.initialConversation.conversation.stickySelected || (!!props.initialConversation.conversation.contextStrategy && !props.initialConversation.conversation.fullContext && !props.initialConversation.conversation.slidingSelected && !props.initialConversation.conversation.memorySelected));
-  const [memory, setMemory] = useState(!!props.initialConversation.conversation.memorySelected);
-  const [slidingState, setSlidingState] = useState<ManagerConversationState>();
-  const [stickyState, setStickyState] = useState<ManagerConversationState>();
-  const [memoryState, setMemoryState] = useState<ManagerConversationState>();
   const [explicitSelection,setSelection] = useState<SessionModelPair>();
   const selection = explicitSelection ?? (props.systemModel === undefined
     ? {provider:'openai',model:props.openAIModel}
@@ -509,133 +494,52 @@ export function SessionChat(props: SessionChatProps) {
     props.systemModel === undefined ? {openai:props.openAIModel} : {},
   );
   const restoredSelection = useRef(false);
-  const [switching, setSwitching] = useState(false);
-  const [switchError, setSwitchError] = useState('');
-  const [root, setRoot] = useState(props.initialConversation);
-  useEffect(() => {
-    if (!sliding || slidingState) return;
-    let current = true;
-    void openSlidingSession(root.conversation.id).then(item => {if(current)setSlidingState(emptySession(item));}).catch(()=>{if(current)setSwitchError('Could not load Sliding Window history.');});
-    return () => {current=false;};
-  },[sliding,slidingState,root.conversation.id]);
-  useEffect(() => {
-    if (!sticky || stickyState) return;
-    let current=true;
-    void openStickySession(root.conversation.id).then(item=>{if(current)setStickyState(emptySession(item));}).catch(()=>{if(current)setSwitchError('Could not load Sticky Facts history.');});
-    return ()=>{current=false;};
-  },[sticky,stickyState,root.conversation.id]);
-  useEffect(()=>{if(!memory || memoryState)return;let current=true;void openMemorySession(root.conversation.id).then(item=>{if(current)setMemoryState(emptySession(item));}).catch(()=>{if(current)setSwitchError('Could not load Key-Value Memory history.');});return()=>{current=false;};},[memory,memoryState,root.conversation.id]);
-  const switchTab = async (next:'full'|'legacy'|'sliding'|'sticky'|'memory') => {
-    if (switching) return;
-    setSwitching(true); setSwitchError('');
-    try {
-      if (next === 'sliding') {
-        const child = emptySession(await openSlidingSession(root.conversation.id));
-        await selectSlidingSession(root.conversation.id,true);
-        setSlidingState(child); setSticky(false); setMemory(false); setSliding(true);
-      } else if (next === 'sticky') {
-        const child = emptySession(await openStickySession(root.conversation.id));
-        await selectStickySession(root.conversation.id,true);
-        setStickyState(child); setSliding(false); setMemory(false); setSticky(true);
-      } else if(next==='memory') {
-        const child=emptySession(await openMemorySession(root.conversation.id));
-        await selectMemorySession(root.conversation.id,true);
-        setMemoryState(child);setSliding(false);setSticky(false);setMemory(true);
-      } else {
-        await saveFullContext(root.conversation.id,next === 'full');
-        await selectSlidingSession(root.conversation.id,false);
-        await selectStickySession(root.conversation.id,false);
-        setRoot(current=>({...current,conversation:{...current.conversation,fullContext:next==='full'}}));
-        await selectMemorySession(root.conversation.id,false);
-        setSliding(false); setSticky(false); setMemory(false);
-      }
-    } catch {setSwitchError('Could not switch context mode.');}
-    finally {setSwitching(false);}
-  };
-  const current = sliding ? slidingState : sticky ? stickyState : memory ? memoryState : root;
-  if (!current) return <Alert severity={switchError ? 'error' : 'info'}>{switchError || 'Loading context history…'}</Alert>;
-  return <Box sx={{minHeight:650}}><Box key={`${current.conversation.id}-${sliding ? 'sliding' : sticky ? 'sticky' : memory ? 'memory' : 'full'}`} sx={{animation:'contextFade 180ms ease-out','@keyframes contextFade':{from:{opacity:.72},to:{opacity:1}},'@media (prefers-reduced-motion: reduce)':{animation:'none'}}}><SessionChatView {...props} policyRoot={root.conversation.id} initialConversation={current} sliding={sliding} sticky={sticky} memory={memory} selection={selection} inheritedSelection={explicitSelection === undefined} setSelection={setSelection} modelChoices={modelChoices} setModelChoices={setModelChoices} restoredSelection={restoredSelection} switchTab={switchTab} switching={switching} /></Box>{switchError && <Alert severity="error">{switchError}</Alert>}</Box>;
+  return (
+    <SessionChatView {...props} selection={selection} inheritedSelection={explicitSelection === undefined}
+      setSelection={setSelection} modelChoices={modelChoices} setModelChoices={setModelChoices} restoredSelection={restoredSelection} />
+  );
 }
 
 function SessionChatView({
-  policyRoot,
-  week3,
-  week4,
-  conversationalRag,
   onProfilesChanged,
   onProposalDismissed,
   toolRegistry,
   registry,
-  openAIModel,
-  onOpenAIModelChange,
-  openAIKey,
-  openCodeKeys,
   initialConversation,
   active = true,
   title,
-  sliding,
-  sticky, memory, selection, inheritedSelection, setSelection, modelChoices, setModelChoices, restoredSelection,
-  switchTab,
-  switching,
+  selection, systemModel, inheritedSelection, setSelection, modelChoices, setModelChoices, restoredSelection,
 }: {
-  policyRoot:string;
-  week3?: boolean;
-  week4?: boolean;
-  conversationalRag?: boolean;
   onProfilesChanged?:()=>void;
   onProposalDismissed?:(message:string)=>void;
   toolRegistry: ToolRegistry;
   registry: ProviderRegistry;
-  openAIModel: string;
-  onOpenAIModelChange: (model: string) => void;
-  openAIKey: string;
-  openCodeKeys: OpenCodeKeys;
   initialConversation: ManagerConversationState;
   active?: boolean;
   title: string;
-  sliding: boolean;
-  sticky: boolean;
-  memory: boolean;
   selection: SessionModelPair;
+  systemModel?: SessionModelPair | null;
   inheritedSelection: boolean;
   setSelection: (pair: SessionModelPair) => void;
   modelChoices: Record<string,string>;
   setModelChoices: Dispatch<SetStateAction<Record<string,string>>>;
   restoredSelection: {current:boolean};
-  switchTab: (next:'full'|'legacy'|'sliding'|'sticky'|'memory') => Promise<void>;
-  switching: boolean;
 }) {
-  const {saveSessionContextSetting, loadHistory, saveSessionRequestTokenLimit, loadMemory, saveMemory, loadHistoryPage, saveHistoryEvent, loadSessionFacts, saveSessionFacts} = week3 ? week3Api : week2Api;
-  const chatRag=useChatRagSettings(initialConversation.conversation.id,!!conversationalRag);
+  const policyRoot = initialConversation.conversation.id;
+  const { loadHistoryPage, saveSessionRequestTokenLimit } = week3Api;
+  const chatRag = useChatRagSettings(policyRoot, true);
   const { provider, model: selectedModel } = selection;
+  const parameterKey = `expert-lab:chat-parameters:${policyRoot}:${JSON.stringify([provider, selectedModel])}`;
+  const [parameterEdits, setParameterEdits] = useState<Record<string, import("./api-parameters").ApiParameter[]>>({});
+  const savedParameters = () => {
+    try { return readParameterRows(JSON.parse(localStorage.getItem(parameterKey) ?? "null")); }
+    catch { return undefined; }
+  };
+  const systemParameters = systemModel?.provider === provider && systemModel.model === selectedModel
+    ? systemModel.parameters : undefined;
+  const parameters = parameterEdits[parameterKey] ?? savedParameters() ?? systemParameters;
+  const parameterProblem = managerParameterProblem({ providerId: provider, model: selectedModel, registry, parameters });
   const [requestTokenLimit, setRequestTokenLimit] = useState(initialConversation.conversation.requestTokenLimit ?? 0);
-  const [contextStrategy, setContextStrategy] = useState<'token-budget'|'key-facts'>(initialConversation.conversation.contextStrategy ?? 'token-budget');
-  const [fullContext] = useState(!!initialConversation.conversation.fullContext);
-  const [recentMessages, setRecentMessages] = useState(initialConversation.conversation.recentMessages ?? 10);
-  const [recentDraft, setRecentDraft] = useState(String(initialConversation.conversation.recentMessages ?? 10));
-  const [contextSaving, setContextSaving] = useState(false);
-  const contextLock = useRef(false);
-  const saveContextSetting = async (setting: {contextStrategy:'token-budget'|'key-facts'} | {recentMessages:number}) => {
-    if (contextLock.current) return;
-    contextLock.current = true; setContextSaving(true); setLimitError('');
-    try {
-      const saved = await saveSessionContextSetting(initialConversation.conversation.id, setting);
-      setContextStrategy(saved.contextStrategy ?? 'token-budget');
-      setRecentMessages(saved.recentMessages ?? 10); setRecentDraft(String(saved.recentMessages ?? 10));
-      if (sliding && 'recentMessages' in setting) {
-        const events = await loadHistory(initialConversation.conversation.id);
-        pageEvents.current = events; fullHistory.current = true;
-        setPageCursor({before:null,snapshot:events.at(-1)?.sequence ?? 0});
-        setVisibleRuns(new Set(events.map(eventRunId))); setConversation(restoreHistory(initialConversation,events));
-      }
-    } catch { setLimitError('Could not save context settings.'); setRecentDraft(String(recentMessages)); }
-    finally { contextLock.current = false; setContextSaving(false); }
-  };
-  const saveRecent = async () => {
-    const value = Number(recentDraft);
-    if (!Number.isSafeInteger(value) || value <= 0) { setLimitError('Recent messages must be a positive whole number.'); setRecentDraft(String(recentMessages)); return; }
-    if (value !== recentMessages) await saveContextSetting({recentMessages:value});
-  };
   const [limitDraft, setLimitDraft] = useState(String(initialConversation.conversation.requestTokenLimit ?? 0));
   const [limitSaving, setLimitSaving] = useState(false);
   const [limitError, setLimitError] = useState("");
@@ -652,7 +556,7 @@ function SessionChatView({
     } catch { setLimitError("Could not save the compaction target. The saved value is unchanged."); }
     finally { limitLock.current = false; setLimitSaving(false); }
   };
-  const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null);
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [uiEvents, setUiEvents] = useState<TimelineEvent[]>([]);
@@ -667,19 +571,15 @@ function SessionChatView({
   const olderLock = useRef(false);
   const pageGeneration = useRef(0);
   const prependAnchor = useRef<{height:number;top:number} | null>(null);
-  const [dialogueCounts, setDialogueCounts] = useState<import('./session-api').HistoryPage['dialogueTokens']>();
-  const [savedDialogueCount, setSavedDialogueCount] = useState<number>();
+  const [dialogueCounts, setDialogueCounts] = useState<week3Api.HistoryPage['dialogueTokens']>();
   const [factsRevision, setFactsRevision] = useState(0);
-  const [memoryEntries,setMemoryEntries] = useState<MemoryEntry[]>([]);
   const [sessionMemorySnapshot,setSessionMemorySnapshot] = useState<MemorySnapshot>();
   const [devMockModel,setDevMockModel]=useState(false);
-  const [topicModeReady,setTopicModeReady]=useState(false);
   const [memoryTokens,setMemoryTokens] = useState<MemoryTokenStats>();
   const memoryTokenCache=useRef<MemoryTokenCache>({});
-  useEffect(()=>{if(!week3 || !active)return;let live=true;void week3Api.loadSessionMemory(initialConversation.conversation.id).then(value=>{if(live)setSessionMemorySnapshot(value);}).catch(()=>{if(live)setHistoryError('Could not load session memory.');});return()=>{live=false;};},[week3,active,initialConversation.conversation.id,factsRevision]);
-  useEffect(()=>{setDevMockModel(false);setTopicModeReady(false);if(!week3 || !active)return;let live=true;void week3Api.topicProcessingMode(initialConversation.conversation.id).then(value=>{if(live){setDevMockModel(value.mockModel);setTopicModeReady(true);}}).catch(()=>{if(live)setHistoryError('Could not load topic processing configuration.');});return()=>{live=false;};},[week3,active,initialConversation.conversation.id]);
-  useEffect(()=>{if(!week3 || !sessionMemorySnapshot){setMemoryTokens(undefined);return;}let live=true;setMemoryTokens(undefined);void estimateMemoryTokenStats(sessionMemorySnapshot.data,selectedModel,memoryTokenCache.current).then(value=>{if(live)setMemoryTokens(value);});return()=>{live=false;};},[week3,selectedModel,sessionMemorySnapshot]);
-  useEffect(()=>{if(!active || !memory)return;let current=true;void loadMemory(initialConversation.conversation.id).then(value=>{if(current)setMemoryEntries(value.entries);}).catch(()=>{if(current)setHistoryError('Could not load Key-Value Memory.');});return()=>{current=false;};},[active,memory,initialConversation.conversation.id,factsRevision]);
+  useEffect(()=>{if(!active)return;let live=true;void week3Api.loadSessionMemory(initialConversation.conversation.id).then(value=>{if(live)setSessionMemorySnapshot(value);}).catch(()=>{if(live)setHistoryError('Could not load session memory.');});return()=>{live=false;};},[active,initialConversation.conversation.id,factsRevision]);
+  useEffect(()=>{setDevMockModel(false);if(!active)return;let live=true;void week3Api.topicProcessingMode(initialConversation.conversation.id).then(value=>{if(live){setDevMockModel(value.mockModel);}}).catch(()=>{if(live)setHistoryError('Could not load topic processing configuration.');});return()=>{live=false;};},[active,initialConversation.conversation.id]);
+  useEffect(()=>{if(!sessionMemorySnapshot){setMemoryTokens(undefined);return;}let live=true;setMemoryTokens(undefined);void estimateMemoryTokenStats(sessionMemorySnapshot.data,selectedModel,memoryTokenCache.current).then(value=>{if(live)setMemoryTokens(value);});return()=>{live=false;};},[selectedModel,sessionMemorySnapshot]);
 
   const [historyError, setHistoryError] = useState("");
   const [instructionNotice,setInstructionNotice]=useState('');
@@ -706,12 +606,9 @@ function SessionChatView({
   },[habitsProposal]);
   const [decideHabits]=useState(()=>createHabitsDecision(initialConversation.conversation.id));
   const [historyAttempt, setHistoryAttempt] = useState(0);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const [retryingSave, setRetryingSave] = useState(false);
   const sendLock = useRef(false);
-  const uncertainTurn = useRef<{question:string;provider:string;model:string;id:string} | null>(null);
+  const uncertainTurn = useRef<{question:string;provider:string;model:string;parameters:string;id:string} | null>(null);
   const pendingQuestionId = useRef<string | null>(null);
-  const [writer] = useState(() => new HistoryWriter(saveHistoryEvent));
   useEffect(() => {
     if (!active || historyLoaded) return;
     let current = true;
@@ -724,7 +621,7 @@ function SessionChatView({
       setVisibleRuns(new Set(page.events.map(eventRunId)));
       const restored = restoreHistory(initialConversation, page.events);
       const accounting = restoreHistory(initialConversation, page.accountingEvents ?? page.events);
-      setDialogueCounts(page.dialogueTokens); setSavedDialogueCount(page.dialogueCount);
+      setDialogueCounts(page.dialogueTokens);
       const pair = restoreSessionModelPair(accounting, registry, "");
       if (!restoredSelection.current) {
         if (pair.model || pair.notice) {
@@ -737,28 +634,11 @@ function SessionChatView({
     }).catch(() => { if (current) setHistoryError("Could not load conversation history. Retry before sending."); });
     return () => { current = false; };
   }, [active, historyLoaded, historyAttempt, initialConversation]);
-  const retrySave = async () => {
-    setRetryingSave(true);
-    pageGeneration.current++;
-    try {
-      const restored = await retrySavedHistory(initialConversation, writer, () => loadHistory(initialConversation.conversation.id));
-      pageEvents.current = restored.pageEvents;
-      setVisibleRuns(restored.visibleRuns);
-      setPageCursor(restored.pageCursor);
-      setConversation(restored.conversation);
-      setFactsRevision(n=>n+1);
-      setOlderError('');
-      fullHistory.current = true;  setDialogueCounts(undefined); setSavedDialogueCount(undefined);
-      setSaveFailed(false); setHistoryError("");
-    }
-    catch { setHistoryError("History save failed. Retry to save pending events; tools will not be replayed."); }
-    finally { setRetryingSave(false); }
-  };
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
   const positioningRef = useRef(false);
   const loadOlder = async () => {
-    if (!active || !historyLoaded || running || saveFailed || retryingSave || olderLock.current || pageCursor?.before == null) return;
+    if (!active || !historyLoaded || running || olderLock.current || pageCursor?.before == null) return;
     const generation = pageGeneration.current;
     olderLock.current = true; setOlderLoading(true); setOlderError('');
     try {
@@ -780,18 +660,16 @@ function SessionChatView({
   useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
   const providerModels = registry.modelOptionsFor(provider);
   const selectionProblem = !provider && inheritedSelection ? "AI Configuration is unavailable." :
-    !isWeek2Provider(provider) ? unsupportedWeek2ProviderMessage :
+    !isConversationProvider(provider) ? unsupportedConversationProviderMessage :
     selectedModel && !providerModels.includes(selectedModel) ? 'The selected model is unavailable for this provider. Select an available model.' :
     inheritedSelection && selectedModel ? aiAssignmentProblem(registry, "managerChat", { providerId: provider, modelId: selectedModel }) ?? "" : "";
-  const selectedKey = provider === "openai" ? openAIKey : (provider === "opencode-console" ? openCodeKeys[provider] : "");
   const providerLabel = registry.displayName(provider);
   const credentialStates = useSyncExternalStore(credentials.subscribe, credentials.getSnapshot, credentials.getSnapshot);
   const savedCredential = isCredentialProvider(provider) ? credentialStates[provider] : undefined;
-  const useSavedKey = !selectedKey.trim() && !!savedCredential?.saved && savedCredential.verification === 'verified';
-  const hasCredential = !requiresProviderKey(provider) || devMockModel || (week3 ? !!savedCredential?.saved && savedCredential.verification === 'verified' : !!selectedKey.trim() || useSavedKey);
+  const hasCredential = !requiresProviderKey(provider) || devMockModel || (!!savedCredential?.saved && savedCredential.verification === 'verified');
   const timeline = useMemo(
     () =>
-      [...buildWeek2Timeline(conversation, toolRegistry).filter(event=>!visibleRuns || visibleRuns.has(event.runId)), ...uiEvents].sort(
+      [...buildConversationTimeline(conversation, toolRegistry).filter(event=>!visibleRuns || visibleRuns.has(event.runId)), ...uiEvents].sort(
         // Stable sorting retains causal conversation order and UI insertion order on ties.
         (a, b) => a.createdAt - b.createdAt,
       ),
@@ -823,20 +701,20 @@ function SessionChatView({
     } else if (active && stickToBottomRef.current)container.scrollTop = container.scrollHeight;
   }, [timeline, running, active]);
 
-  const chatBase=(week3 ? '/api/week3/sessions/' : '/api/sessions/')+encodeURIComponent(initialConversation.conversation.id);
+  const chatBase='/api/week3/sessions/'+encodeURIComponent(initialConversation.conversation.id);
   const [invariantNotice,setInvariantNotice]=useState<string | InvariantRequestError>('');
   const refreshProtectedHistory=()=>{
     pageGeneration.current++;setVisibleRuns(null);setConversation(null);setUiEvents([]);
-    setMemoryEntries([]);setSessionMemorySnapshot(undefined);
+    setSessionMemorySnapshot(undefined);
     pageEvents.current=[];fullHistory.current=false;setHistoryLoaded(false);
     setHistoryAttempt(n=>n+1);setFactsRevision(n=>n+1);
   };
-  const turnBase = week3 && week4 ? chatBase.replace('/week3/', '/week4/') : chatBase;
+  const turnBase = '/api/week4/sessions/' + encodeURIComponent(policyRoot);
   const policy=usePolicyStatus(chatBase,provider,selectedModel,active);
   const budgetWarning=policy.status?.budget;
-  const modelProblem=selectionProblem || (budgetWarning && (!budgetWarning.maintenanceOnly || !/[?？]/u.test(input)) ? budgetWarning.message : "");
+  const modelProblem=selectionProblem || parameterProblem || (budgetWarning && (!budgetWarning.maintenanceOnly || !/[?？]/u.test(input)) ? budgetWarning.message : "");
   const journalRevision=[policy.status?.revision,running,historyAttempt,historyLoaded,conversation?.runs.length].join("/");
-  const journal=useSessionToolJournal(policyRoot,!!week4 && active && historyLoaded,journalRevision,running);
+  const journal=useSessionToolJournal(policyRoot,active && historyLoaded,journalRevision,running);
   const policyChannel=useRef<BroadcastChannel | null>(null);
   useEffect(()=>{
     if(typeof BroadcastChannel==='undefined')return;
@@ -845,7 +723,7 @@ function SessionChatView({
     return ()=>{channel.close();policyChannel.current=null;};
   },[policyRoot]);
   const send = () => submitSession({
-    lock: sendLock, draft: input, ready: !running && historyLoaded && !saveFailed && !limitSaving && !contextSaving,
+    lock: sendLock, draft: input, ready: !running && historyLoaded && !limitSaving,
     model: selectedModel, provider, hasCredential:true, modelProblem:modelProblem||chatRag.problem,
     onBlocked: (description) => setUiEvents((events) => [...events, {
       kind: 'manager', id: crypto.randomUUID(), createdAt: Date.now(), runId: 'ui',
@@ -856,124 +734,38 @@ function SessionChatView({
       setModelChoices(current => ({...current,[provider]:selectedModel}));
       setRunning(true); setInput(""); setInstructionNotice(''); setInstructionSuccess(''); stickToBottomRef.current=true;
       const previous=uncertainTurn.current;
-      const id=previous?.question===input.trim() && previous.provider===provider && previous.model===selectedModel ? previous.id : crypto.randomUUID();
+      const id=previous?.question===input.trim() && previous.provider===provider && previous.model===selectedModel && previous.parameters===JSON.stringify(parameters ?? null) ? previous.id : crypto.randomUUID();
       uncertainTurn.current=null; pendingQuestionId.current=id;
       setUiEvents(events=>[...events,{kind:'message',id,runId:'ui',role:'user',text:input.trim(),createdAt:Date.now()}]);
     },
     onSettled: () => setRunning(false),
     run: async (question) => {
       const turnGeneration=sessionGeneration.current;
-      let working = conversation ? structuredClone(conversation) : createManagerConversation(title);
-      working.conversation.title = title;
-      let runStarted = false;
-      let lease:string|undefined;
-      let renewal:ReturnType<typeof setInterval>|undefined;
       try {
         setInvariantNotice('');
         const id=pendingQuestionId.current!;
-        const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,...(week4 && {execute:true}),...(conversationalRag&&{rag:structuredClone(chatRag.settings)})}).catch(error=>{
-          if(error instanceof InvariantRequestError && error.uncertain)uncertainTurn.current={question,provider,model:selectedModel,id};
+        const turn=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,execute:true,rag:structuredClone(chatRag.settings),...(parameters && {parameters})}).catch(error=>{
+          if(error instanceof InvariantRequestError && error.uncertain)uncertainTurn.current={question,provider,model:selectedModel,parameters:JSON.stringify(parameters ?? null),id};
           throw error;
         });
-        const showProfileOutcome = (outcome: Awaited<ReturnType<typeof finishProfileTurn>>) => {
-          if(outcome.notice)setInstructionNotice(outcome.notice);
-          if(outcome.proposal){if(activeRef.current && turnGeneration===sessionGeneration.current)setHabitsProposal({proposal:outcome.proposal,deadline:performance.now()+outcome.proposal.expiresInMs});else onProposalDismissed?.('Pending profile confirmation dismissed after switching sessions.');}
-          if(outcome.applied)onProfilesChanged?.();
-        };
-        if(turn.status==='completed'){
-          pendingQuestionId.current=null;
-          refreshProtectedHistory();
-          if (week4) {
-            refreshResourceNotifications();
-            const outcome: week3Api.InstructionTurnOutcome | undefined = turn.instructionOutcome;
-            if (outcome) showProfileOutcome({applied: outcome.status === 'applied',
-              notice: instructionOutcomeNotice(outcome), proposal: outcome.status === 'confirmation_required' ? outcome : undefined});
-            if(turn.maintenanceFailed)setHistoryError('The turn was saved. Topic segment processing needs a retry.');
+        if (turn.status !== 'completed') throw new InvariantRequestError('Could not confirm the durable chat turn.');
+        pendingQuestionId.current = null;
+        refreshProtectedHistory();
+        refreshResourceNotifications();
+        const outcome: week3Api.InstructionTurnOutcome | undefined = turn.instructionOutcome;
+        if (outcome) {
+          const notice = instructionOutcomeNotice(outcome);
+          if (notice) setInstructionNotice(notice);
+          if (outcome.status === 'confirmation_required') {
+            if (activeRef.current && turnGeneration === sessionGeneration.current) {
+              setHabitsProposal({ proposal: outcome, deadline: performance.now() + outcome.expiresInMs });
+            } else {
+              onProposalDismissed?.('Pending profile confirmation dismissed after switching sessions.');
+            }
           }
-          return;
+          if (outcome.status === 'applied') onProfilesChanged?.();
         }
-        if(turn.status!=='unrestricted' || typeof turn.token!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(turn.token))throw new InvariantRequestError('Could not verify session invariants.');
-        lease=turn.token;
-        renewal=setInterval(()=>{void invariantRequest(turnBase+'/invariant-turn/'+lease,'PATCH').catch(()=>{});},60000);
-        if(!hasCredential)throw new InvariantRequestError('No credentials found for this provider. Configure it in Providers.');
-        if (week3) {
-          const snapshot=await week3Api.loadPersonalizationSnapshot(working.conversation.id);
-          const prepared=await prepareProfileTurn(snapshot,{runId:id,messageId:"user-"+id});
-          const committed=await invariantRequest(turnBase+'/invariant-turn','POST',{provider,model:selectedModel,question,turnId:id,execute:true}).catch(error=>{
-            if(error instanceof InvariantRequestError && error.uncertain) uncertainTurn.current={question,provider,model:selectedModel,id};
-            throw error;
-          });
-          if(committed.status!=='completed') throw new InvariantRequestError('Chat memory could not be committed.');
-          pendingQuestionId.current=null;
-          refreshProtectedHistory();
-          showProfileOutcome(await finishProfileTurn(prepared));
-          if(committed.maintenanceFailed)setHistoryError('The turn was saved. Topic segment processing needs a retry.');
-          return;
-        }
-        if(!fullHistory.current){
-          working = restoreHistory(initialConversation, await loadHistory(initialConversation.conversation.id));
-          fullHistory.current = true;
-        }
-         setDialogueCounts(undefined); setSavedDialogueCount(undefined);
-        const savedFunctions = await loadFunctions();
-        toolRegistry.replaceCustomTools(savedFunctions.map(executableFunction));
-        if (!isWeek2Provider(provider)) throw new InvariantRequestError(unsupportedWeek2ProviderMessage);
-        const adapter = createManagerLlmAdapter({
-          providerId: provider,
-          model: selectedModel,
-          apiKey: selectedKey,
-          useSavedKey,
-          registry,
-          requestTokenLimit: fullContext || sliding ? 0 : requestTokenLimit,
-        });
-        const manager = new ManagerAgent(adapter, toolRegistry, {
-          maxIterations: 8,
-        });
-        runStarted = true;
-        let memoryRevision=0;
-        const pendingResult = manager.run({
-          state: working,
-          ...(memory ? {keyValue:{load:async()=>{const value=await loadMemory(working.conversation.id); memoryRevision=value.revision; return value.entries;},save:async(entries:MemoryEntry[])=>{const value=await saveMemory(working.conversation.id,{revision:memoryRevision,entries});memoryRevision=value.revision;setMemoryEntries(value.entries);}}} : sliding ? {contextMode:'sliding' as const, windowSize:recentMessages} : fullContext ? {contextMode: 'full' as const} : contextStrategy === 'key-facts' ? { keyFacts: { recentMessages, load: () => loadSessionFacts(working.conversation.id), save: async (value: Parameters<typeof saveSessionFacts>[1]) => { await saveSessionFacts(working.conversation.id, value); setFactsRevision(n=>n+1); } } } : {}),
-          onEvent: async (event) => {
-            if(event.type==='message' && event.payload.role==='user' && pendingQuestionId.current){
-              const id=pendingQuestionId.current; pendingQuestionId.current=null;
-              setUiEvents(events=>events.filter(event=>event.id!==id));
-            }
-            setVisibleRuns(current=>new Set([...(current??[]),eventRunId(event)]));
-            setConversation(structuredClone(working));
-            try { await writer.append(event); if (event.type === 'message' || event.type === 'tool-result') setFactsRevision(n=>n+1); }
-            catch {
-              setSaveFailed(true);
-              setHistoryError("History save failed. Retry to save pending events; tools will not be replayed.");
-              throw new Error("History save failed.");
-            }
-          },
-          userText: question,
-          maxIterations: 8,
-        });
-        // run() records the user message before its first provider await.
-        setConversation(structuredClone(working));
-        const result = await pendingResult;
-        if (sliding) {
-          const events = await loadHistory(initialConversation.conversation.id);
-          pageEvents.current = events; fullHistory.current = true;
-          setVisibleRuns(new Set(events.map(eventRunId))); setPageCursor({before:null,snapshot:events.at(-1)?.sequence ?? 0});
-          setConversation(restoreHistory(initialConversation,events));
-        } else setConversation(structuredClone(result.state));
-        if (result.error) {
-          setUiEvents((events) => [
-            ...events,
-            {
-              kind: "manager",
-              id: crypto.randomUUID(),
-              createdAt: Date.now(),
-              runId: result.run.id,
-              category: "SYSTEM",
-              status: "failed",
-              description: result.error ?? "Run failed.",
-            },
-          ]);
-        }
+        if (turn.maintenanceFailed) setHistoryError('The turn was saved. Topic segment processing needs a retry.');
       } catch (error) {
         if (error instanceof InvariantRequestError && error.blocked) {
           pendingQuestionId.current = null;
@@ -982,45 +774,25 @@ function SessionChatView({
           return;
         }
         // A confirmed server turn is already in history even if a later profile update fails.
-        if(!runStarted && pendingQuestionId.current){
+        if(pendingQuestionId.current){
           setInput(current=>current || question);
           const id=pendingQuestionId.current; pendingQuestionId.current=null;
           setUiEvents(events=>events.filter(event=>event.id!==id));
         }
         if(error instanceof InvariantRequestError){setInvariantNotice(error);return;}
-        const activeRun = runStarted ? working.runs.at(-1) : undefined;
-        if (activeRun?.status === "running") {
-          activeRun.status = "incomplete";
-          delete activeRun.endedAt;
-          setConversation(structuredClone(working));
-        }
-        setUiEvents((events) => [
-          ...events,
-          {
-            kind: "manager",
-            id: crypto.randomUUID(),
-            createdAt: Date.now(),
-            runId: activeRun?.id ?? "ui",
-            category: "SYSTEM",
-            status: "failed",
-            description: error instanceof week3Api.PersonalizationError ? error.message :
-              "Manager execution failed. Check provider, model, key, and tool compatibility.",
-          },
-        ]);
+        setInvariantNotice('Could not complete the chat turn. Check the session history before retrying.');
       } finally {
         policy.refresh();
-        if(renewal)clearInterval(renewal);
-        if(lease)await invariantRequest(turnBase+'/invariant-turn/'+lease,'DELETE').catch(()=>{});
       }
     },
   });
 
   const composer = (
-    <Box sx={week3 ? {
+    <Box sx={{
       // Keep the input inset while messages scroll through the transparent space below it.
       position: 'sticky', bottom: 0, zIndex: 1, flexShrink: 0, mt: 'auto', pb: 4.5,
       ml: 1, mr: 0.5, pointerEvents: 'none', '& > *': { pointerEvents: 'auto' },
-    } : { position: 'sticky', bottom: 24, zIndex: 1, bgcolor: 'background.paper' }}>
+    }}>
       {habitsProposal && <HabitsConfirmationCard proposal={habitsProposal.proposal} pending={decisionPending || running} onDecision={decision=>{
         if(decisionLock.current)return;
         if(!proposalIsActionable(activeRef.current,habitsProposal.deadline)){setHabitsProposal(undefined);setInstructionNotice('Profile confirmation is no longer available; no decision was sent.');return;}
@@ -1035,11 +807,11 @@ function SessionChatView({
         }).finally(()=>{decisionLock.current=false;setDecisionPending(false);});
       }} />}
       <ChatComposer
-        floating={week3}
+        floating
         draft={input}
         onDraftChange={setInput}
         onSend={() => void send()}
-        disabled={running || !historyLoaded || saveFailed}
+        disabled={running || !historyLoaded}
         sendDisabled={!!modelProblem||!!chatRag.problem}
         running={running}
       />
@@ -1050,98 +822,80 @@ function SessionChatView({
     <Box sx={{ display: "grid", gridTemplateColumns: sessionChatColumns, gap: 2, alignItems: "start", minWidth: 0 }}>
     <GlobalStyles styles={{ html: { overscrollBehaviorY: 'none' } }} />
     <Stack spacing={2} sx={{ minWidth: 0 }}>
-      {historyError && <Alert severity="error" action={<Button disabled={retryingSave || running} onClick={() => { if (saveFailed) void retrySave(); else setHistoryAttempt((n) => n + 1); }}>Retry</Button>}>{historyError}</Alert>}
+      {historyError && <Alert severity="error" action={<Button disabled={running} onClick={() => setHistoryAttempt(n => n + 1)}>Retry</Button>}>{historyError}</Alert>}
       {invariantNotice && <InvariantNotice notice={invariantNotice}/>}
       {instructionNotice && <Alert severity="warning">{instructionNotice}</Alert>}
       {instructionSuccess && <Alert severity="success">{instructionSuccess}</Alert>}
-      <Paper variant="outlined" sx={{ p: 2, pb: week3 ? 0 : 3 }}>
-        <Stack spacing={week3 ? 1 : 1.5}>
-          <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1} sx={{ minWidth: 0 }}>
-            <Typography variant="h6" component="h3" sx={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>
-              {title}
-            </Typography>
-            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
-            <IconButton
-              size="small"
-              aria-label="Open chat settings"
-              onClick={(event) => { setLimitDraft(String(requestTokenLimit)); setSettingsAnchor(event.currentTarget); }}
-            >
-              <SettingsOutlined fontSize="small" />
-            </IconButton>
+      <Paper variant="outlined" sx={{ p: 2, pb: 0 }}>
+        <Stack spacing={1}>
+          <SessionMcpTools sessionId={policyRoot} visible={active} header={addTools => (
+            <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1} sx={{ minWidth: 0 }}>
+              <Typography variant="h6" component="h3" sx={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>
+                {title}
+              </Typography>
+              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
+                {addTools}
+                <IconButton
+                  size="small"
+                  aria-label="Open chat settings"
+                  aria-haspopup="dialog"
+                  aria-expanded={modelSettingsOpen}
+                  aria-controls={modelSettingsOpen ? "conversation-model-settings" : undefined}
+                  onClick={() => { setLimitDraft(String(requestTokenLimit)); setModelSettingsOpen(true); }}
+                >
+                  <SettingsOutlined fontSize="small" />
+                </IconButton>
+              </Stack>
             </Stack>
-          </Stack>
-          {week3 && <SessionMcpTools sessionId={policyRoot} visible={!!week4 && active} />}
-          {!week3 && <Box role="group" aria-label="Context strategy" sx={{display:'flex',flexWrap:'wrap',gap:1,minHeight:40,alignItems:'center'}}>
-            {([['full','Full Context'],['sliding','Sliding Window'],['sticky','Sticky Facts'],['memory','Key-Value Memory']] as const).map(([value,label]) => {
-              const selected = (sliding ? 'sliding' : sticky ? 'sticky' : memory ? 'memory' : 'full') === value;
-              return <Chip key={value} label={label} clickable disabled={running || contextSaving || switching} onClick={()=>void switchTab(value)} aria-pressed={selected} color={selected?'primary':'default'} variant={selected?'filled':'outlined'} sx={{transition:'background-color 180ms ease, border-color 180ms ease', ...(selected ? {border:'1px solid',borderColor:'primary.main',bgcolor:'action.selected',color:'primary.dark','&&:hover':{bgcolor:'primary.light'}} : {}), '&.Mui-focusVisible':{outline:'2px solid',outlineColor:'primary.dark',outlineOffset:2},'@media (prefers-reduced-motion: reduce)':{transition:'none'}}} />;
-            })}
-          </Box>
-          }
-          {(sliding || sticky) && <TextField label="Recent messages" type="number" size="small" sx={{ width: 180, maxWidth: '100%' }} value={recentDraft} disabled={contextSaving || running} onChange={event=>setRecentDraft(event.target.value)} onBlur={()=>void saveRecent()} slotProps={{htmlInput:{min:1,step:1}}} helperText={sliding ? `${Math.min(savedDialogueCount ?? conversation?.messages.filter(message => message.role !== 'system').length ?? 0, recentMessages)} / ${recentMessages} messages` : undefined} />}
+          )} />
           {limitError && <Alert severity="error">{limitError}</Alert>}
           {!timeline.length && (
             <Typography color="text.secondary">
-              {week3 ? "Start a conversation." : `Start a conversation with ${providerLabel} · ${selectedModel || "Select a model"}`}
+              Start a conversation.
             </Typography>
           )}
-          {!week3 && historyLoaded && <Typography variant="caption" color="text.secondary">{providerLabel} · {selectedModel || 'Select a model'}</Typography>}
           {selection.notice && <Alert severity="warning">{selection.notice}</Alert>}
           {modelProblem && <Alert severity="warning">{modelProblem}</Alert>}
-          {!isWeek2Provider(provider) && <Alert severity="warning">{unsupportedWeek2ProviderMessage}</Alert>}
+          {!isConversationProvider(provider) && <Alert severity="warning">{unsupportedConversationProviderMessage}</Alert>}
           {!hasCredential && (
             <Typography variant="caption" color="text.secondary">
               Credentials for {providerLabel} are managed in Providers.
             </Typography>
           )}
-          <Popover
-            open={!!settingsAnchor}
-            anchorEl={settingsAnchor}
-            onClose={() => { setSettingsAnchor(null); void saveLimit(); if (contextStrategy === 'key-facts') saveRecent(); }}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            transformOrigin={{ vertical: "top", horizontal: "right" }}
-          >
-            <Stack spacing={1.25} sx={{ p: 1.5, minWidth: conversationalRag ? 0 : 260, width: conversationalRag ? 360 : undefined, maxWidth:"calc(100vw - 32px)", boxSizing:"border-box" }}>
-              <ProviderField registry={registry} allow={isWeek2Provider} value={provider} onChange={id=>{
+          <ModelSettingsDialog open={modelSettingsOpen} title="Conversation Settings" id="conversation-model-settings"
+            onClose={() => { setModelSettingsOpen(false); void saveLimit(); }}>
+            <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+              <ProviderField registry={registry} allow={isConversationProvider} value={provider} onChange={id=>{
                 const next=id;
                 setSelection({provider:next,model:modelChoices[next] ?? ""});
               }}/>
               <CatalogModelField value={selectedModel} options={providerModels} disabledModel={budgetWarning&&!budgetWarning.maintenanceOnly?selectedModel:undefined}
                 onChange={value=>{setSelection({provider,model:value});setModelChoices(current=>({...current,[provider]:value}));}}/>
+              <ModelParametersEditor registry={registry} settings={{ provider, model: selectedModel, parameters }}
+                onChange={({ parameters: value }) => {
+                  if (!value) return;
+                  setParameterEdits(current => ({ ...current, [parameterKey]: value }));
+                  try { localStorage.setItem(parameterKey, JSON.stringify(value)); } catch { /* Session remains editable. */ }
+                }} />
               <ChatInvariants key={chatBase} revision={policy.status?.revision} base={chatBase} disabled={running} onChange={()=>{setInvariantNotice('');policy.refresh();policyChannel.current?.postMessage('changed');}}/>
-              {conversationalRag && <Divider/>}
+              <Divider/>
               {chatRag.render(running)}
-              {!fullContext && !sliding && !sticky && !memory && <><FormControl disabled={contextSaving || running}>
-                <FormLabel>Context strategy</FormLabel>
-                <RadioGroup value={contextStrategy} onChange={e => { const next=e.target.value as 'token-budget'|'key-facts'; void (async () => { if (contextStrategy === 'key-facts') await saveRecent(); await saveContextSetting({contextStrategy:next}); })(); }}>
-                  <FormControlLabel value="token-budget" control={<Radio />} label="Token budget" />
-                  <FormControlLabel value="key-facts" control={<Radio />} label="Sticky Facts" />
-                </RadioGroup>
-              </FormControl>
-              {contextStrategy === 'token-budget' ? <TextField label="History token target" type="number" size="small" value={limitDraft}
-                disabled={limitSaving || running} onChange={e => setLimitDraft(e.target.value)}
-                helperText="Target estimated input tokens per request. Set to 0 to use the model’s available input budget."
-                slotProps={{ htmlInput: { min: 0, step: 1 } }} /> : <TextField label="Recent messages" type="number" size="small" value={recentDraft}
-                disabled={contextSaving || running} onChange={e => setRecentDraft(e.target.value)}
-                slotProps={{ htmlInput: { min: 1, step: 1 } }} />}</>}
               {limitError && <Alert severity="error">{limitError}</Alert>}
 
             </Stack>
-          </Popover>
+          </ModelSettingsDialog>
           <Box
             ref={scrollRef}
             sx={{
-              minHeight: week3 ? 440 : 380,
-              maxHeight: week3 ? 560 : 500,
+              minHeight: 440,
+              maxHeight: 560,
               overflowY: "auto",
               overflowAnchor: "none",
               pr: 0.5,
-              pb: week3 ? 0 : 9,
-              ...(week3 && {
-                // Widen the scrollport into the panel gutters, keeping the input at its original width.
-                "&&": { mx: -1 }, scrollPaddingBottom: 104,
-                "& > *": { flexShrink: 0 },
-              }),
+              pb: 0,
+              // Widen the scrollport while keeping the composer inset.
+              "&&": { mx: -1 }, scrollPaddingBottom: 104,
+              "& > *": { flexShrink: 0 },
               display: "flex",
               flexDirection: "column",
               gap: 1,
@@ -1154,35 +908,30 @@ function SessionChatView({
               stickToBottomRef.current = nearBottom;
               if(element.scrollTop < 80)void loadOlder();
             }}
-            aria-label={`${laboratoryWeek(conversationalRag ? "week5" : week4 ? "week4" : week3 ? "week3" : "week2").label} conversation history`}
+            aria-label="Conversation history"
           >
             {!historyLoaded && !historyError && <Typography role="status">Loading history…</Typography>}
-            {pageCursor?.before != null && <Button size="small" disabled={olderLoading || running || saveFailed || retryingSave} onClick={()=>void loadOlder()}>{olderLoading?'Loading older messages…':'Load older messages'}</Button>}
+            {pageCursor?.before != null && <Button size="small" disabled={olderLoading || running} onClick={()=>void loadOlder()}>{olderLoading?'Loading older messages…':'Load older messages'}</Button>}
             {olderError && <Alert severity="error">{olderError}</Alert>}
-            <ChatRunLog journal={week4 ? journal?.data??[] : undefined} week3={week3} events={timeline} security={policy.status?.events.filter(event => event.sessionId === initialConversation.conversation.id)} />
+            <ChatRunLog journal={journal?.data ?? []} week3 events={timeline} security={policy.status?.events.filter(event => event.sessionId === initialConversation.conversation.id)} />
             {running && (
               <Typography variant="caption" color="text.secondary">
                 Manager is processing…
               </Typography>
             )}
-            {week3 && composer}
+            {composer}
           </Box>
-          {!week3 && composer}
         </Stack>
       </Paper>
     </Stack>
-    <Box sx={{ minWidth: 0 }}><SessionStatsPanel compact={week3 ? {model:selectedModel,security:policy.status?.counts} : undefined} state={conversation ?? initialConversation} draft={input}
-      request={{ providerId: provider, model: selectedModel, registry, requestTokenLimit }} tools={toolRegistry}
+    <Box sx={{ minWidth: 0 }}><SessionStatsPanel compact={{model:selectedModel,security:policy.status?.counts}} state={conversation ?? initialConversation} draft={input}
+      request={{ providerId: provider, model: selectedModel, registry, requestTokenLimit, parameters: parameterProblem ? undefined : parameters }} tools={toolRegistry}
       active={active} loaded={historyLoaded} running={running} usageUrl={chatBase+'/usage'} dialogueCounts={dialogueCounts}
-      contextStrategy={fullContext || sliding || memory ? undefined : contextStrategy} recentMessages={recentMessages} factsRevision={factsRevision} fullContext={fullContext || sliding || memory} >
-      {!week3 && policy.status && <Box component="dl" sx={{display:"grid",gridTemplateColumns:"1fr auto",gap:.5,m:0,mt:1}}>
-        {(["blocked","redacted","withheld"] as const).map(action=><Box key={action} sx={{display:"contents"}}><Typography component="dt" variant="body2">Security {action[0].toUpperCase()+action.slice(1)}</Typography><Typography component="dd" variant="body2" sx={{m:0}}>{policy.status!.counts[action]}</Typography></Box>)}
-      </Box>}
-      {week4 && active && <SessionTools key={policyRoot+"-"+(policy.status?.revision??0)} session={policyRoot} rows={journal?.data} error={journal?.error} revision={journalRevision}/>}
-      {memory && <KeyValueDetails entries={memoryEntries} />}
+      fullContext>
+      {active && <SessionTools key={policyRoot+"-"+(policy.status?.revision??0)} session={policyRoot} rows={journal?.data} error={journal?.error} revision={journalRevision}/>}
       </SessionStatsPanel>
-      {week3 && <SessionMemoryCard snapshot={sessionMemorySnapshot} shortTokens={memoryTokens?.shortTermTokens ?? undefined} summaryTokens={memoryTokens?.mediumTermTokens ?? undefined} factTokens={memoryTokens?.longTermTokens ?? undefined} shortLimit={DEFAULT_SHORT_TERM_TOKEN_BUDGET} />}
-      {week3 && sessionMemorySnapshot?.data?.catalog && <TopicCardsPanel catalog={sessionMemorySnapshot.data.catalog} disabled={running} finish={async()=>{
+      <SessionMemoryCard snapshot={sessionMemorySnapshot} shortTokens={memoryTokens?.shortTermTokens ?? undefined} summaryTokens={memoryTokens?.mediumTermTokens ?? undefined} factTokens={memoryTokens?.longTermTokens ?? undefined} shortLimit={DEFAULT_SHORT_TERM_TOKEN_BUDGET} />
+      {sessionMemorySnapshot?.data?.catalog && <TopicCardsPanel catalog={sessionMemorySnapshot.data.catalog} disabled={running} finish={async()=>{
         const response=await fetch(chatBase+'/finish-task',{method:'POST',headers:{'If-Match':String(sessionMemorySnapshot.revision)}});
         setFactsRevision(n=>n+1);
         if(!response.ok)throw Error('Could not finish the task. Refresh the chat and try again.');

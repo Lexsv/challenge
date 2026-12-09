@@ -35,7 +35,8 @@ import type { DocumentRecord } from "./knowledge-ingestion";
 import type { ChunkBatch } from "./knowledge-chunk-config";
 import type { RagSource } from "./knowledge-rag-config";
 import { HybridCandidates } from "./knowledge-hybrid-candidates";
-import { Alert, Popover, Slider, TableCell, TableRow } from "@mui/material";
+import { ModelSettingsDialog } from "./model-parameters-editor";
+import { Alert, Slider, TableCell, TableRow } from "@mui/material";
 
 const doc = {
   document_id: "doc",
@@ -327,33 +328,31 @@ it("steps each independent Top K by one, stops at 1–20 and keeps accessible la
   expect(field("Vector Top K").props.value).toBe("4");
 });
 
-it("anchors model settings to the gear, applies selections immediately and retains them after dismissal", () => {
+it("opens model settings as an accessible dialog and retains selections after dismissal", () => {
   const gear=()=>nodes(render().find(n=>n.props.title==="Question")!.props.aside).find(n=>n.props["aria-label"]==="Open Model Settings")!;
-  const popover=()=>render().find(n=>n.type===Popover)!;
-  const anchor={} as HTMLElement;
-  expect(popover().props.open).toBe(false);
-  expect(render().some(n=>n.props.title==="Model Settings")).toBe(false);
-  gear().props.onClick({currentTarget:anchor});expect(popover().props.open).toBe(true);
-  expect(popover().props.anchorEl).toBe(anchor);
-  expect(popover().props.anchorOrigin).toEqual({vertical:"bottom",horizontal:"right"});
-  expect(popover().props.transformOrigin).toEqual({vertical:"top",horizontal:"right"});
-  expect(popover().props.slotProps.backdrop.invisible).toBe(true);
+  const dialog=()=>render().find(n=>n.type===ModelSettingsDialog)!;
+  expect(dialog().props.open).toBe(false);
+  gear().props.onClick();
+  expect(dialog().props.open).toBe(true);
+  expect(dialog().props.title).toBe("Model Settings");
+  expect(gear().props["aria-controls"]).toBe(dialog().props.id);
   expect(gear().props["aria-expanded"]).toBe(true);
-  const contents=nodes(popover().props.children);
+  const contents=nodes(dialog().props.children);
   expect(contents.filter(n=>n.props.select).map(n=>n.props.label)).toEqual(["Conversational provider","Conversational model"]);
-  expect(contents.some(n=>n.props.children==="Done"||n.props["aria-label"]==="Close Model Settings")).toBe(false);
   field("Conversational provider").props.onChange({target:{value:"opencode-console"}});
   expect(field("Conversational provider").props.value).toBe("opencode-console");
   field("Conversational provider").props.onChange({target:{value:"openai"}});
   const model=props.registry.modelOptionsFor("openai").find(m=>m!==props.defaultModel)!;
   field("Conversational model").props.onChange({target:{value:model}});
   expect(field("Conversational model").props.value).toBe(model);
-  gear().props.onClick({currentTarget:anchor});expect(popover().props.open).toBe(false);
-  gear().props.onClick({currentTarget:anchor});expect(field("Conversational model").props.value).toBe(model);
+  dialog().props.onClose();
+  expect(dialog().props.open).toBe(false);
+  gear().props.onClick();
+  expect(field("Conversational model").props.value).toBe(model);
   expect(field("Conversational provider").props.value).toBe("openai");
-  popover().props.onClose({},"escapeKeyDown");expect(popover().props.open).toBe(false);
-  gear().props.onClick({currentTarget:anchor});popover().props.onClose({},"backdropClick");
-  expect(popover().props.open).toBe(false);expect(request).not.toHaveBeenCalled();
+  dialog().props.onClose();
+  expect(gear().props["aria-expanded"]).toBe(false);
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("places strategy radios before retrieval mode and the mode-specific steppers immediately after it", () => {

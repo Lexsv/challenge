@@ -1,3 +1,4 @@
+import { ModelParametersEditor } from "./model-parameters-editor";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -117,9 +118,12 @@ export function AiConfigurationPage({
   const pair = selected ? (edits[selected] ?? active) : null;
   const changed =
     pair?.providerId !== active?.providerId ||
-    pair?.modelId !== active?.modelId;
+    pair?.modelId !== active?.modelId ||
+    JSON.stringify(pair?.parameters) !== JSON.stringify(active?.parameters);
   const models =
     selected && pair ? modelOptions(registry, selected, pair.providerId) : [];
+  const parameterProblem = selected && pair?.modelId && models.includes(pair.modelId)
+    ? aiAssignmentProblem(registry, selected, pair) : undefined;
   const unavailable = !!pair?.modelId && !models.includes(pair.modelId);
   const providerOptions = selected
     ? registry
@@ -427,7 +431,7 @@ export function AiConfigurationPage({
                       : undefined
                 }
                 onChange={(event) =>
-                  update(selected, { ...pair, modelId: event.target.value })
+                  update(selected, { providerId: pair.providerId, modelId: event.target.value })
                 }
               >
                 <MenuItem value="" disabled>
@@ -444,6 +448,10 @@ export function AiConfigurationPage({
                   </MenuItem>
                 ))}
               </TextField>
+              {parameterProblem && <Alert severity="warning">{parameterProblem}</Alert>}
+              <ModelParametersEditor registry={registry} settings={{ provider: pair.providerId, model: pair.modelId, parameters: pair.parameters }}
+                embedding={component.kind === "embedding"}
+                onChange={component.kind !== "embedding" ? ({ parameters }) => update(selected, { ...pair, parameters }) : undefined} />
               <Box>
                 <Typography variant="caption" color="text.secondary">
                   Active assignment
@@ -477,7 +485,7 @@ export function AiConfigurationPage({
                 <Button
                   variant="contained"
                   disabled={
-                    !changed || !pair.modelId || unavailable || busy || conflict
+                    !changed || !pair.modelId || unavailable || busy || conflict || !!parameterProblem
                   }
                   onClick={() =>
                     void write({
@@ -556,7 +564,7 @@ function Inspector({
       anchor="right"
       open
       onClose={close}
-      slotProps={{ paper: { sx: { width: "min(360px, 92vw)" } } }}
+      slotProps={{ paper: { sx: { width: "min(520px, 100vw)" } } }}
     >
       {content}
     </Drawer>

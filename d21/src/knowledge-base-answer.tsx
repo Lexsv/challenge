@@ -1,3 +1,6 @@
+import type { ApiParameter } from "./api-parameters";
+import { managerParameterProblem } from "./manager-llm-adapter";
+import { ModelParametersEditor, ModelSettingsDialog } from "./model-parameters-editor";
 import { useRetrievalSettings } from "./knowledge-retrieval-state";
 import { embeddingModelLabel } from "./embedding-config";
 import { renderRetrievalSettings } from "./knowledge-retrieval-settings";
@@ -22,7 +25,6 @@ import {
   Box,
   Button,
   IconButton,
-  Popover,
   FormControlLabel,
   LinearProgress,
   MenuItem,
@@ -421,10 +423,12 @@ export function KnowledgeAnswer({
     [selectedModel, setModel] = useState<string>(),
     [result, setResult] = useState<RagResult | null>(null),
     [busy, setBusy] = useState(false),
-    [modelSettingsAnchor, setModelSettingsAnchor] =
-      useState<HTMLElement | null>(null);
+    [modelSettingsOpen, setModelSettingsOpen] = useState(false);
+  const [parameterEdits, setParameterEdits] = useState<ApiParameter[]>();
   const provider = selectedProvider ?? (systemAssignment === undefined ? "openai" : systemAssignment?.providerId ?? "");
   const model = selectedModel ?? (systemAssignment === undefined ? defaultModel : systemAssignment?.modelId ?? "");
+  const parameters = parameterEdits ?? (selectedProvider === undefined ? systemAssignment?.parameters : undefined);
+  const parameterProblem = managerParameterProblem({ providerId: provider, model, registry, maxOutputTokens: ragConfig.maxOutputTokens, parameters });
   const { retrievalMode, setRetrievalMode, strategy, setStrategy, k, setK,
     lexicalK, setLexicalK, hybridVectorK, setHybridVectorK, hybridLexicalK,
     setHybridLexicalK, finalK, setFinalK, threshold, setThreshold,
@@ -462,6 +466,7 @@ export function KnowledgeAnswer({
     !noScope &&
     endpointSupported &&
     !invalidK &&
+    !parameterProblem &&
     !!model;
   async function ask() {
     if (lock.current || !canAsk) return;
@@ -482,8 +487,8 @@ export function KnowledgeAnswer({
           ...effective,
           documentIds: enabled && selection !== null ? selectedIds : null,
           threshold: enabled ? effective.threshold : null,
-          ...(systemAssignment && selectedProvider === undefined
-            ? {} : { provider, model }),
+          ...(systemAssignment && selectedProvider === undefined && parameterEdits === undefined
+            ? {} : { provider, model, ...(parameters && {parameters}) }),
         }),
       );
     } catch {
@@ -520,16 +525,11 @@ export function KnowledgeAnswer({
                 size="small"
                 aria-label="Open Model Settings"
                 aria-haspopup="dialog"
-                aria-expanded={!!modelSettingsAnchor}
+                aria-expanded={modelSettingsOpen}
                 aria-controls={
-                  modelSettingsAnchor ? "rag-model-settings" : undefined
+                  modelSettingsOpen ? "rag-model-settings" : undefined
                 }
-                onClick={(event) => {
-                  const anchor = event.currentTarget;
-                  setModelSettingsAnchor((current) =>
-                    current ? null : anchor,
-                  );
-                }}
+                onClick={() => setModelSettingsOpen(true)}
               >
                 <SettingsOutlined fontSize="small" />
               </IconButton>
@@ -619,26 +619,8 @@ export function KnowledgeAnswer({
               </Alert>
             )}
           </Stack>
-          <Popover
-            id="rag-model-settings"
-            open={!!modelSettingsAnchor}
-            anchorEl={modelSettingsAnchor}
-            onClose={() => setModelSettingsAnchor(null)}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            transformOrigin={{ vertical: "top", horizontal: "right" }}
-            marginThreshold={16}
-            slotProps={{
-              backdrop: {
-                invisible: true,
-                sx: { backgroundColor: "transparent", backdropFilter: "none" },
-              },
-              paper: {
-                role: "dialog",
-                "aria-label": "Model Settings",
-                sx: { p: 2, width: 320, maxWidth: "calc(100vw - 32px)" },
-              },
-            }}
-          >
+          <ModelSettingsDialog id="rag-model-settings" title="Model Settings" open={modelSettingsOpen}
+            onClose={() => setModelSettingsOpen(false)}>
             <Stack spacing={1.5}>
               <TextField
                 select
@@ -648,6 +630,7 @@ export function KnowledgeAnswer({
                 value={provider}
                 onChange={(e) => {
                   setProvider(e.target.value);
+                  setParameterEdits(undefined);
                   setModel("");
                   setResult(null);
                 }}
@@ -669,6 +652,7 @@ export function KnowledgeAnswer({
                 onChange={(e) => {
                   setProvider(provider);
                   setModel(e.target.value);
+                  setParameterEdits(undefined);
                   setResult(null);
                 }}
               >
@@ -678,8 +662,11 @@ export function KnowledgeAnswer({
                   </MenuItem>
                 ))}
               </TextField>
+              {parameterProblem && <Alert severity="warning">{parameterProblem}</Alert>}
+              <ModelParametersEditor registry={registry} settings={{ provider, model, parameters }}
+                onChange={settings => { setParameterEdits(settings.parameters); setResult(null); }} />
             </Stack>
-          </Popover>
+          </ModelSettingsDialog>
         </KnowledgeCard>
         {renderRetrievalSettings({enabled,busy,strategy,setStrategy,retrievalMode,setRetrievalMode,k,setK,lexicalK,setLexicalK,hybridVectorK,setHybridVectorK,hybridLexicalK,setHybridLexicalK,finalK,setFinalK,threshold,setThreshold,thresholdEnabled,setThresholdEnabled,setResult})}
       </Stack>

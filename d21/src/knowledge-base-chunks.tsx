@@ -22,7 +22,6 @@ import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import { KnowledgeCard, StrategyField } from "./knowledge-base-common";
 import {
   charCount,
-  fileSize,
   settingsIssue,
   type Chunk,
   type ChunkSettings,

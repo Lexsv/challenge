@@ -5,7 +5,7 @@ import { settings } from "./openai-model-compat";
 
 afterEach(() => vi.unstubAllGlobals());
 it.each([false, true])(
-  "forwards unknown parameters and preserves failure details (failure: %s)",
+  "sends advertised parameters and preserves failure details (failure: %s)",
   async (failure) => {
     const fetcher = vi.fn().mockImplementation(async (url: string) => {
       if (url.endsWith("/models"))
@@ -17,6 +17,7 @@ it.each([false, true])(
                 capabilities: {
                   structured_output: true,
                   top_p: false,
+                  temperature:true,
                 },
                 limit: { output: 1024 },
               },
@@ -48,12 +49,12 @@ it.each([false, true])(
     const params = [
       {
         id: "a",
-        key: "experimental_option",
-        value: '{"value":2}',
+        key: "temperature",
+        value: "0.7",
         enabled: true,
       },
-      { id: "b", key: "temperature", value: "0.4", enabled: false },
-      { id: "c", key: "top_p", value: "0.8", enabled: true },
+      { id: "b", key: "experimental_option", value: "0.4", enabled: false },
+      { id: "c", key: "top_p", value: "0.8", enabled: false },
     ];
     const expert = {
       id: "x",
@@ -82,9 +83,9 @@ it.each([false, true])(
     );
     expect(fetcher).toHaveBeenCalledTimes(2);
     const body = JSON.parse(fetcher.mock.calls[1][1].body);
-    expect(body.experimental_option).toEqual({ value: 2 });
-    expect(body.top_p).toBe(0.8);
-    expect(body).not.toHaveProperty("temperature");
+    expect(body.temperature).toBe(0.7);
+    expect(body).not.toHaveProperty("top_p");
+    expect(body).not.toHaveProperty("experimental_option");
     expect(body.model).toBe("kimi-k3");
     expect(body.max_completion_tokens).toBe(100);
     expect(JSON.stringify(run.snapshot)).toBe(snapshot);

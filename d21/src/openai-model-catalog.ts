@@ -7,6 +7,7 @@ export type ModelCapabilities = {
   reasoningEfforts: readonly string[];
   parameterSupport?: Readonly<Record<string, boolean>>;
   defaultReasoning?: string;
+  modelReasoningDefault?: string;
   verificationReasoning?: string;
   verificationTokens: number;
 };
@@ -18,6 +19,7 @@ export const modelCatalog: Record<string, ModelCapabilities> = {
     maxInputTokens: 922000,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     defaultReasoning: "low",
+    modelReasoningDefault: "medium",
     verificationReasoning: "none",
     verificationTokens: 128,
   },
@@ -28,6 +30,7 @@ export const modelCatalog: Record<string, ModelCapabilities> = {
     maxInputTokens: 922000,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     defaultReasoning: "low",
+    modelReasoningDefault: "medium",
     verificationReasoning: "none",
     verificationTokens: 128,
   },
@@ -38,6 +41,7 @@ export const modelCatalog: Record<string, ModelCapabilities> = {
     maxInputTokens: 922000,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     defaultReasoning: "medium",
+    modelReasoningDefault: "medium",
     verificationReasoning: "none",
     verificationTokens: 128,
   },
@@ -54,6 +58,7 @@ export const modelCatalog: Record<string, ModelCapabilities> = {
     maxInputTokens: 922000,
     reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
     defaultReasoning: "medium",
+    modelReasoningDefault: "medium",
     verificationReasoning: "low",
     verificationTokens: 2048,
   },

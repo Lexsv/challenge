@@ -43,7 +43,6 @@ import { createChatCommands } from './chat-commands.mjs';
 import { createInvariantStore } from './session-invariants.mjs';
 import { createInvariantRoutes } from './invariant-routes.mjs';
 import { InvariantError } from './invariant-turn.mjs';
-import { createHistoryPager } from './history-pages.mjs';
 import { createWeek3Routes } from './week3-sessions.mjs';
 import { createWorkerRepository } from './worker-repository.mjs';
 import { createWorkerRoutes } from './worker-routes.mjs';
@@ -51,7 +50,6 @@ import { createWorkerTransitionRepository } from './worker-transition-repository
 import { createWorkerAiValidator } from './worker-ai-validator.ts';
 import { createContextProfileRepository } from './context-profile-repository.mjs';
 import { createContextProfileRoutes } from './context-profile-routes.mjs';
-import { createContextWorkspaceStore } from './context-workspaces.mjs';
 import { createMcpRepository } from "./mcp-repository.mjs";
 import { createMcpConnectionManager } from "./mcp-connection-manager.mjs";
 import { createNotificationRoutes } from "./notification-routes.mjs";
@@ -212,22 +210,6 @@ export function createSessionServer(databasePath, options = {}) {
     db.exec(`ALTER TABLE sessions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0;
       UPDATE sessions SET updatedAt = MAX(createdAt, COALESCE((SELECT MAX(COALESCE(json_extract(payload,'$.endedAt'), json_extract(payload,'$.createdAt'), json_extract(payload,'$.startedAt'),0)) FROM history_events WHERE sessionId = sessions.id),0));`);
   }
-  const touch = db.prepare('UPDATE sessions SET updatedAt = ? WHERE id = ?');
-  const saveLimit = db.prepare('UPDATE sessions SET requestTokenLimit = ? WHERE id = ?');
-  const saveStrategy = db.prepare('UPDATE sessions SET contextStrategy = ? WHERE id = ?');
-  const saveRecent = db.prepare('UPDATE sessions SET recentMessages = ? WHERE id = ?');
-  const saveFullContext = db.prepare('UPDATE sessions SET fullContext = ? WHERE id = ?');
-  const list = db.prepare('SELECT id, title, createdAt, requestTokenLimit, contextStrategy, recentMessages, fullContext, slidingSelected, stickySelected, memorySelected, updatedAt FROM sessions WHERE id NOT IN (SELECT childId FROM sliding_sessions UNION SELECT childId FROM sticky_sessions UNION SELECT childId FROM memory_sessions) ORDER BY createdAt, rowid');
-  const get = db.prepare('SELECT id, title, createdAt, requestTokenLimit, contextStrategy, recentMessages, fullContext, slidingSelected, stickySelected, memorySelected FROM sessions WHERE id = ?');
-  const insert = db.prepare('INSERT INTO sessions (id, title, createdAt, requestTokenLimit) VALUES (?, ?, ?, 0)');
-  const deleteHistory = db.prepare('DELETE FROM history_events WHERE sessionId = ?');
-  const deleteFacts = db.prepare('DELETE FROM session_facts WHERE sessionId = ?');
-  const getFacts = db.prepare('SELECT facts, coveredMessageId FROM session_facts WHERE sessionId = ?');
-  const putFacts = db.prepare('INSERT INTO session_facts (sessionId, facts, coveredMessageId) VALUES (?, ?, ?) ON CONFLICT(sessionId) DO UPDATE SET facts=excluded.facts, coveredMessageId=excluded.coveredMessageId');
-  const deleteMetadata = db.prepare('DELETE FROM sessions WHERE id = ?');
-  const update = db.prepare('UPDATE sessions SET title = ? WHERE id = ?');
-  const history = db.prepare('SELECT id, sessionId, sequence, type, payload FROM history_events WHERE sessionId = ? ORDER BY sequence');
-  const pager = createHistoryPager(db);
   const activeAssignments = () => aiConfiguration.get().assignments;
   const embeddingAssignment = () => activeAssignments().embeddings;
   const turnContexts=createTurnContextStore({resolve:id=>resolveSessionPersonalization(db,id),
@@ -257,7 +239,7 @@ export function createSessionServer(databasePath, options = {}) {
           typeof selections[0].model!=='string' || !selections[0].model ||
           await assignmentProblem('instructionDetector', assignment) ||
           !policyProvider.registry.modelOptionsFor(assignment.providerId).includes(selections[0].model))return unavailableDetector.detect();
-        return await createServerInstructionDetector({providerId:assignment.providerId,model:assignment.modelId},policyProvider.registry,
+        return await createServerInstructionDetector({providerId:assignment.providerId,model:assignment.modelId,parameters:assignment.parameters},policyProvider.registry,
           meter=>(options.instructionDetectorMeter ?? recordDetectorMeter)({sessionId:input.sessionId,runId:input.runId,meter}),
           options.instructionDetectorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama)).detect(value);
       } catch { return unavailableDetector.detect(); }
@@ -265,7 +247,7 @@ export function createSessionServer(databasePath, options = {}) {
     return createInstructionCoordinator({db,profiles,resolve:resolveSessionPersonalization,contexts:turnContexts,proposals:instructionProposals,detector}).process(input);
   };
   const decideInstructionProposal=input=>createInstructionCoordinator({db,profiles,resolve:resolveSessionPersonalization,contexts:turnContexts,proposals:instructionProposals,detector:unavailableDetector}).decide(input);
-  const week3Routes = createWeek3Routes(db, validateEvent, {topicProcess:options.topicProcess,mockModel:options.mockModel,mockSummaryFailure:options.mockSummaryFailure,turnContexts,processInstructionTurn,decideInstructionProposal,checkChatWrite:(req,path)=>invariants.guard(req,path)});
+  const week3Routes = createWeek3Routes(db, validateEvent, {topicProcess:options.topicProcess,mockModel:options.mockModel,mockSummaryFailure:options.mockSummaryFailure,decideInstructionProposal,checkChatWrite:(req,path)=>invariants.guard(req,path)});
   const mcpRepo = createMcpRepository(db);
   const sessionMcpRoutes = createSessionMcpRoutes(db, () => mcpManager.updateWatches());
   const mcpManager = createMcpConnectionManager(db, options.credentialStore ?? new MacKeychainStore(), options.mcpOptions, mcpRepo);
@@ -286,25 +268,13 @@ export function createSessionServer(databasePath, options = {}) {
       const criteria=step.evaluation.kind==='correct_option'?`${step.evaluation.criteria} Correct option ID: ${step.evaluation.optionId}.`:step.evaluation.criteria;
       return {stepId:step.id,result,criteria};
     })};
-    const validator=createWorkerAiValidator({providerId,model},policyProvider.registry,{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama),isCurrent:async()=>{
+    const validator=createWorkerAiValidator({providerId,model,parameters:assignment.parameters},policyProvider.registry,{transport:options.workerValidatorTransport ?? createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama),isCurrent:async()=>{
       const latest=workerTransitions.load(state.sessionId);
       return latest.ok && latest.data.revision===binding.sourceRevision;
     }});
     return validator.evaluate(input);
   };
   const workerRoutes = createWorkerRoutes(workerRepository,workerTransitions,evaluateWorker);
-  const workspaces = createContextWorkspaceStore(db);
-  const existingEvent = db.prepare('SELECT * FROM history_events WHERE id = ?');
-  const findEntity = db.prepare("SELECT payload FROM history_events WHERE sessionId = ? AND type = ? AND json_extract(payload, '$.id') = ? ORDER BY sequence LIMIT 1");
-  const addEvent = db.prepare('INSERT INTO history_events (id, sessionId, sequence, type, payload) VALUES (?, ?, (SELECT COALESCE(MAX(sequence), 0) + 1 FROM history_events WHERE sessionId = ?), ?, ?)');
-  const slidingChild = db.prepare('SELECT childId FROM sliding_sessions WHERE parentId = ?');
-  const slidingParent = db.prepare('SELECT parentId FROM sliding_sessions WHERE childId = ?');
-  const insertSliding = db.prepare('INSERT INTO sliding_sessions (parentId, childId) VALUES (?, ?)');
-  const selectSliding = db.prepare('UPDATE sessions SET slidingSelected = ?, stickySelected = CASE WHEN ?=1 THEN 0 ELSE stickySelected END, memorySelected=0 WHERE id = ?');
-  const stickyChild = db.prepare('SELECT childId FROM sticky_sessions WHERE parentId = ?');
-  const stickyParent = db.prepare('SELECT parentId FROM sticky_sessions WHERE childId = ?');
-  const selectSticky = db.prepare('UPDATE sessions SET stickySelected = ?, slidingSelected = CASE WHEN ?=1 THEN 0 ELSE slidingSelected END, memorySelected=0 WHERE id = ?');
-  const memoryChild=db.prepare('SELECT childId FROM memory_sessions WHERE parentId=?');
   const functions = db.prepare('SELECT id, name, description, pseudocode FROM custom_functions ORDER BY rowid');
   const findFunction = db.prepare('SELECT id, name, description, pseudocode FROM custom_functions WHERE id = ?');
   const insertFunction = db.prepare('INSERT INTO custom_functions (id, name, description, pseudocode) VALUES (?, ?, ?, ?)');
@@ -328,7 +298,7 @@ export function createSessionServer(databasePath, options = {}) {
   const week4Execution = createWeek4Execution(db,{...options.executionOptions,mcpManager,scheduledTasks,schedulerLog:log});
   const transport = createSavedProviderTransport(options.credentialStore,options.fetcher,undefined,undefined,ollama);
   const journalRoute=sessionToolJournal(db);
-  const policyProvider = invariantProvider(db,week4Execution.transport(transport),options.catalogFetch,ollama.discover);
+  const policyProvider = invariantProvider(week4Execution.transport(transport),options.catalogFetch,ollama.discover);
   async function assignmentProblem(componentId, assignment) {
     if (assignment.providerId !== 'openai' && !await policyProvider.discover(assignment.providerId))
       return 'Model catalog is unavailable. Refresh the provider and retry.';
@@ -336,9 +306,9 @@ export function createSessionServer(databasePath, options = {}) {
   }
   const aiConfigurationRoutes = createAiConfigurationRoutes(aiConfiguration, policyProvider);
   const compatibility = options.invariantAdapter ? async () => null : policyProvider.compatibility;
-  const schedulerRoute = schedulerRoutes(db, scheduledTasks, journalRoute);
+  const schedulerRoute = schedulerRoutes(db, scheduledTasks, journalRoute, policyProvider.parameterProblem);
   const commands = createChatCommands(db, invariantStore, options.invariantAdapter ?? policyProvider.adapter, compatibility, {
-      turnContexts, processInstructionTurn, scheduledTasks, providerAvailable, embeddingAssignment,
+      turnContexts, processInstructionTurn, scheduledTasks, providerAvailable, embeddingAssignment, parameterProblem:policyProvider.parameterProblem,
       createConversationalRag:(input,current,publish)=>new ConversationalRag(chatRagService,input,current,publish),
       week4Execution, instrumentAdapter: !!options.invariantAdapter,
       mockAdapter:options.mockModel ? model=>createDevManagerMock(model,async()=>!!options.mockSummaryFailure?.()) : undefined,
@@ -368,7 +338,14 @@ export function createSessionServer(databasePath, options = {}) {
   const knowledgeRoute = knowledgeRoutes(knowledge,indexService);
   const server = createServer(async (req, res) => {
     let protect;
+    const interactiveSignal = () => {
+      const controller = new AbortController();
+      if (res.destroyed) controller.abort();
+      else res.once("close", () => { if (!res.writableEnded) controller.abort(); });
+      return controller.signal;
+    };
     const reply = (status, body, options) => {
+      if (res.destroyed) return;
       if(protect && status>=200 && status<300)body=protect(body);
       res.writeHead(status, { 'Content-Type': options?.contentType ?? 'application/json', 'Cache-Control': 'no-store' });
       res.end(options?.contentType ? body : JSON.stringify(body));
@@ -381,23 +358,21 @@ export function createSessionServer(databasePath, options = {}) {
       reply(403, { error: 'Origin not allowed.' }); return;
     }
     const path = new URL(req.url, 'http://localhost').pathname;
-    const match = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)$/);
     try {
       if (path === '/api/health' && ['GET','HEAD'].includes(req.method)) {
         reply(200,{status:'ready',mode:'application',applicationReady:true,...runtimeDiagnostics(runtime)}); return;
       }
-      if (await ollama.route(req,path,reply)) return;
+      if (await ollama.route(req,path,reply,interactiveSignal)) return;
       if (await experimentRoutes(req,path,reply)) return;
       if (await aiConfigurationRoutes(req,path,reply)) return;
       if (path === serverTimePath && req.method === 'GET') { reply(200, serverClock()); return; }
       if (await invariants.route(req,path,reply)) return;
       protect=invariants.guard(req,path);
-      const usageRoute = path.match(/^\/api\/(week3\/)?sessions\/([a-zA-Z0-9-]+)\/usage$/);
+      const usageRoute = path.match(/^\/api\/week3\/sessions\/([a-zA-Z0-9-]+)\/usage$/);
       if (usageRoute && req.method === 'GET') {
-        const [, week3, id] = usageRoute;
-        const prefix = week3 ? 'week3_' : '';
-        if (!db.prepare('SELECT 1 FROM '+prefix+'sessions WHERE id=?').get(id)) { reply(404,{error:'Session not found.'}); return; }
-        const rows = db.prepare("SELECT type,payload,id,sessionId,sequence FROM "+prefix+"history_events WHERE sessionId=? AND type IN ('run','context','metering') ORDER BY sequence").all(id)
+        const [, id] = usageRoute;
+        if (!db.prepare('SELECT 1 FROM week3_sessions WHERE id=?').get(id)) { reply(404,{error:'Session not found.'}); return; }
+        const rows = db.prepare("SELECT type,payload,id,sessionId,sequence FROM week3_history_events WHERE sessionId=? AND type IN ('run','context','metering') ORDER BY sequence").all(id)
           .map(row=>({...row,payload:JSON.parse(row.payload)}));
         const filter = invariants.guard(req,path.replace(/usage$/, 'events'));
         const events = filter ? filter(rows) : rows;
@@ -409,7 +384,7 @@ export function createSessionServer(databasePath, options = {}) {
         if (req.method === "DELETE") mcpManager.updateWatches();
         return;
       }
-      if (await answerRoute(req,path,reply)) return;
+      if (await answerRoute(req,path,reply,interactiveSignal)) return;
       if (await queryHistoryRoute(req,path,reply)) return;
       if (await vectorExplorerRoute(req,path,reply)) return;
       if (await indexRoute(req,path,reply)) return;
@@ -423,129 +398,7 @@ export function createSessionServer(databasePath, options = {}) {
       if (sessionMcpRoutes(req, path, reply)) return;
       if (notificationRoutes(req, path, reply)) return;
       if (await mcpRoutes(req, path, reply, res)) return;
-      if (await credentialRoutes(req, path, reply)) return;
-      const workspaceRoute = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/(checkpoints|branches)$/);
-      if (workspaceRoute) {
-        const [, id, action] = workspaceRoute;
-        if (!get.get(id) || slidingParent.get(id) || stickyParent.get(id) || db.prepare('SELECT 1 FROM memory_sessions WHERE childId=?').get(id)) { reply(404,{error:'Session not found.'}); return; }
-        if (action === 'checkpoints' && req.method === 'GET') { reply(200,workspaces.checkpoints(id,'full')); return; }
-        if (req.method !== 'POST') { reply(405,{error:'Method not allowed.'}); return; }
-        if (!req.headers['content-type']?.startsWith('application/json')) { reply(415,{error:'JSON required.'}); return; }
-        let body=''; for await (const chunk of req) { body+=chunk; if (Buffer.byteLength(body)>10000) { reply(413,{error:'Request too large.'}); return; } }
-        let value; try { value=JSON.parse(body); } catch { reply(400,{error:'Invalid JSON.'}); return; }
-        if (!value || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 200 || (action === 'branches' && (typeof value.checkpointId !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(value.checkpointId)))) { reply(400,{error:'Invalid checkpoint or branch.'}); return; }
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          if (action === 'checkpoints') {
-            const capture = sourceId => ({ metadata:get.get(sourceId), events:history.all(sourceId), facts:getFacts.get(sourceId) ?? null, memory:db.prepare('SELECT revision, entries FROM session_memory WHERE sessionId=?').get(sourceId) ?? null });
-            const children = Object.fromEntries([['sliding',slidingChild],['sticky',stickyChild],['memory',memoryChild]].map(([key,query])=>[key,query.get(id)?.childId]).filter(([,child])=>child).map(([key,child])=>[key,capture(child)]));
-            const snapshot={root:capture(id),children};
-            for (const part of [snapshot.root,...Object.values(children)]) {
-              const latest = new Map();
-              for (const row of part.events) if (row.type === 'run') { const run=JSON.parse(row.payload); latest.set(run.id,run.status); }
-              if ([...latest.values()].some(status=>status==='running' || status==='pending')) { db.exec('ROLLBACK'); reply(409,{error:'Wait for the current run to finish before saving a checkpoint.'}); return; }
-            }
-            const branch=workspaces.create(id,'full','Checkpoint source',snapshot);
-            const checkpoint=workspaces.checkpoint(id,'full',branch.id,value.name);
-            db.exec('COMMIT'); reply(201,{id:checkpoint.id,name:checkpoint.name}); return;
-          }
-          const checkpoint=workspaces.checkpoints(id,'full').find(item=>item.id===value.checkpointId);
-          if (!checkpoint) { db.exec('ROLLBACK'); reply(404,{error:'Checkpoint not found.'}); return; }
-          const branch=workspaces.branchFrom(id,'full',value.checkpointId,value.name);
-          const snapshot=branch.state, newRoot=randomUUID(), ids=new Map([[snapshot.root.metadata.id,newRoot]]);
-          for (const part of Object.values(snapshot.children)) ids.set(part.metadata.id,randomUUID());
-          const copy = (part,title) => {
-            const meta=part.metadata, target=ids.get(meta.id);
-            insert.run(target,title,Date.now());
-            db.prepare('UPDATE sessions SET requestTokenLimit=?,contextStrategy=?,recentMessages=?,fullContext=?,slidingSelected=?,stickySelected=?,memorySelected=? WHERE id=?').run(meta.requestTokenLimit,meta.contextStrategy,meta.recentMessages,meta.fullContext,meta.slidingSelected,meta.stickySelected,meta.memorySelected,target);
-            const view = invariants.historyView(meta.id);
-            const eventIds = new Map(part.events.map(event=>[event.id,randomUUID()]));
-            for (const event of part.events) {
-              const {payload}=view({...event,payload:JSON.parse(event.payload)});
-              if (payload.conversationId === meta.id) payload.conversationId=target;
-              if (payload.sessionId === meta.id) payload.sessionId=target;
-              if (payload.coveredEventId && eventIds.has(payload.coveredEventId)) payload.coveredEventId=eventIds.get(payload.coveredEventId);
-              addEvent.run(eventIds.get(event.id),target,target,event.type,JSON.stringify(payload));
-            }
-            if (part.facts) putFacts.run(target,part.facts.facts,part.facts.coveredMessageId);
-            if (part.memory) db.prepare('INSERT INTO session_memory(sessionId,revision,entries) VALUES (?,?,?)').run(target,part.memory.revision,part.memory.entries);
-            return target;
-          };
-          copy(snapshot.root,value.name.trim());
-          invariants.copyRules(id,newRoot);
-          for (const [key,part] of Object.entries(snapshot.children)) {
-            const child=copy(part,part.metadata.title);
-            const table={sliding:'sliding_sessions',sticky:'sticky_sessions',memory:'memory_sessions'}[key];
-            db.prepare(`INSERT INTO ${table}(parentId,childId) VALUES (?,?)`).run(newRoot,child);
-            invariants.sealCopiedHistory(child);
-          }
-          db.exec('COMMIT'); reply(201,get.get(newRoot)); return;
-        } catch (error) { db.exec('ROLLBACK'); throw error; }
-      }
-      const memorySessionRoute=path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/memory-session$/);
-      if (memorySessionRoute && req.method === 'POST') {
-        const id=memorySessionRoute[1]; if(!get.get(id) || slidingParent.get(id) || stickyParent.get(id) || db.prepare('SELECT parentId FROM memory_sessions WHERE childId=?').get(id)){reply(404,{error:'Session not found.'});return;}
-        db.exec('BEGIN IMMEDIATE'); try {let child=memoryChild.get(id);if(!child){const childId=randomUUID();insert.run(childId,'Key-Value Memory',Date.now());db.prepare('INSERT INTO memory_sessions(parentId,childId) VALUES(?,?)').run(id,childId);child={childId};}db.exec('COMMIT');reply(200,get.get(child.childId));return;}catch(error){db.exec('ROLLBACK');throw error;}
-      }
-      const memoryRoute=path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/memory$/);
-      if (memoryRoute) {
-        const id=memoryRoute[1];
-        if (!get.get(id)) {reply(404,{error:'Session not found.'});return;}
-        const read=()=>{const row=db.prepare('SELECT revision, entries FROM session_memory WHERE sessionId=?').get(id);return row ? {revision:row.revision,entries:JSON.parse(row.entries)} : {revision:0,entries:[]};};
-        if (req.method === 'GET') {reply(200,read());return;}
-        if (req.method === 'PUT') {
-          if (!req.headers['content-type']?.startsWith('application/json')) {reply(415,{error:'JSON required.'});return;}
-          let body=''; for await (const chunk of req) {body+=chunk;if(Buffer.byteLength(body)>1048576){reply(413,{error:'Memory too large.'});return;}}
-          let value; try {value=JSON.parse(body);} catch {reply(400,{error:'Invalid JSON.'});return;}
-          invariants.guard(req,path);
-          if (!value || Object.keys(value).sort().join() !== 'entries,revision' || !Number.isSafeInteger(value.revision) || value.revision<0 || !Array.isArray(value.entries) || value.entries.some(e=>!e || typeof e !== 'object' || Array.isArray(e) || Object.keys(e).sort().join() !== 'id,key,value' || typeof e.id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(e.id) || typeof e.key !== 'string' || !e.key.trim() || e.key.length>300 || typeof e.value !== 'string' || !e.value.trim() || e.value.length>100000) || new Set(value.entries.map(e=>e.id)).size !== value.entries.length) {reply(400,{error:'Invalid memory.'});return;}
-          db.exec('BEGIN IMMEDIATE');
-          try {
-            if (read().revision !== value.revision) {db.exec('ROLLBACK');reply(409,{error:'Memory changed.'});return;}
-            db.prepare('INSERT INTO session_memory(sessionId,revision,entries) VALUES(?,?,?) ON CONFLICT(sessionId) DO UPDATE SET revision=excluded.revision,entries=excluded.entries').run(id,value.revision+1,JSON.stringify(value.entries));
-            db.exec('COMMIT'); reply(200,read());return;
-          } catch (error) {db.exec('ROLLBACK');throw error;}
-        }
-        reply(405,{error:'Method not allowed.'});return;
-      }
-      const stickyRoute = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/sticky$/);
-      if (stickyRoute && req.method === 'POST') {
-        const parentId=stickyRoute[1], parent=get.get(parentId);
-        if (!parent || slidingParent.get(parentId) || stickyParent.get(parentId)) { reply(404,{error:'Session not found.'}); return; }
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          let child=stickyChild.get(parentId);
-          if (!child) {
-            const id=randomUUID(); insert.run(id,'Sticky Facts',Date.now());
-            db.prepare("UPDATE sessions SET contextStrategy='key-facts', recentMessages=? WHERE id=?").run(parent.recentMessages,id);
-            db.prepare('INSERT INTO sticky_sessions (parentId, childId) VALUES (?,?)').run(parentId,id);
-            if (parent.contextStrategy === 'key-facts' || !parent.fullContext) {
-              const view = invariants.historyView(parentId);
-              for (const row of history.all(parentId)) {
-                const {payload} = view({...row,payload:JSON.parse(row.payload)});
-                if (payload.conversationId === parentId) payload.conversationId=id;
-                if (payload.sessionId === parentId) payload.sessionId=id;
-                addEvent.run(randomUUID(),id,id,row.type,JSON.stringify(payload));
-              }
-              invariants.sealCopiedHistory(id);
-              const facts=getFacts.get(parentId); if (facts) putFacts.run(id,facts.facts,facts.coveredMessageId);
-            }
-            child={childId:id};
-          }
-          db.exec('COMMIT'); reply(200,get.get(child.childId)); return;
-        } catch (error) {db.exec('ROLLBACK'); throw error;}
-      }
-      const slidingRoute = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/sliding$/);
-      if (slidingRoute && req.method === 'POST') {
-        const parentId = slidingRoute[1];
-        if (!get.get(parentId) || slidingParent.get(parentId)) { reply(404, {error:'Session not found.'}); return; }
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          let child = slidingChild.get(parentId);
-          if (!child) { const id = randomUUID(); insert.run(id, 'Sliding Window', Date.now()); insertSliding.run(parentId,id); child = {childId:id}; }
-          db.exec('COMMIT'); reply(200, get.get(child.childId)); return;
-        } catch (error) { db.exec('ROLLBACK'); throw error; }
-      }
+      if (await credentialRoutes(req, path, reply, interactiveSignal)) return;
       const functionRoute = path.match(/^\/api\/functions(?:\/([a-zA-Z0-9-]{1,100}))?$/);
       if (functionRoute) {
         const functionId = functionRoute[1];
@@ -567,185 +420,6 @@ export function createSessionServer(databasePath, options = {}) {
           reply(req.method === 'POST' ? 201 : 200, findFunction.get(value.id)); return;
         }
         reply(405, {error:'Method not allowed.'}); return;
-      }
-      if (match && req.method === 'DELETE') {
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          db.prepare('DELETE FROM session_memory WHERE sessionId=?').run(match[1]);
-          const memory = memoryChild.get(match[1]);
-          if(memory){db.prepare('DELETE FROM memory_sessions WHERE parentId=?').run(match[1]);db.prepare('DELETE FROM session_memory WHERE sessionId=?').run(memory.childId);deleteHistory.run(memory.childId);deleteMetadata.run(memory.childId);pager.forget(memory.childId);}
-          const child = slidingChild.get(match[1]);
-          if (child) { db.prepare('DELETE FROM sliding_sessions WHERE parentId=?').run(match[1]); db.prepare('DELETE FROM session_memory WHERE sessionId=?').run(child.childId); deleteFacts.run(child.childId); deleteHistory.run(child.childId); deleteMetadata.run(child.childId); pager.forget(child.childId); }
-          const sticky = stickyChild.get(match[1]);
-          if (sticky) { db.prepare('DELETE FROM sticky_sessions WHERE parentId=?').run(match[1]); db.prepare('DELETE FROM session_memory WHERE sessionId=?').run(sticky.childId); deleteFacts.run(sticky.childId); deleteHistory.run(sticky.childId); deleteMetadata.run(sticky.childId); pager.forget(sticky.childId); }
-          deleteFacts.run(match[1]);
-          deleteHistory.run(match[1]);
-          pager.forget(match[1]);
-          deleteMetadata.run(match[1]);
-          db.exec('COMMIT');
-        } catch (error) { db.exec('ROLLBACK'); throw error; }
-        reply(200, { id: match[1], deleted: true }); return;
-      }
-      const factRoute = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/facts$/);
-      if (factRoute) {
-        const sessionId = factRoute[1];
-        if (!get.get(sessionId)) { reply(404, {error:'Session not found.'}); return; }
-        const read = () => { const row = getFacts.get(sessionId); return row ? {facts:JSON.parse(row.facts),coveredMessageId:row.coveredMessageId} : {facts:[],coveredMessageId:null}; };
-        if (req.method === 'GET') { reply(200, read()); return; }
-        if (req.method === 'PUT') {
-          if (!req.headers['content-type']?.startsWith('application/json')) { reply(415, {error:'JSON required.'}); return; }
-          let body = '';
-          for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > 1048576) { reply(413, {error:'Fact table too large.'}); return; } }
-          let value; try { value=JSON.parse(body); } catch { reply(400, {error:'Invalid JSON.'}); return; }
-          if (!value || Object.keys(value).sort().join() !== 'coveredMessageId,expectedCoveredMessageId,facts' || !Array.isArray(value.facts) || typeof value.coveredMessageId !== 'string' || !(value.expectedCoveredMessageId === null || typeof value.expectedCoveredMessageId === 'string') || value.facts.some(f => !f || typeof f !== 'object' || Array.isArray(f) || Object.keys(f).sort().join() !== 'attribute,subject,value' || ['subject','attribute','value'].some(k => typeof f[k] !== 'string' || !f[k].trim()))) { reply(400, {error:'Invalid fact table.'}); return; }
-          invariants.guard(req,path);
-          const boundary = findEntity.get(sessionId, 'message', value.coveredMessageId);
-          if (!boundary) { reply(400, {error:'Unknown coverage message.'}); return; }
-          db.exec('BEGIN IMMEDIATE');
-          try {
-            if (read().coveredMessageId !== value.expectedCoveredMessageId) { db.exec('ROLLBACK'); reply(409, {error:'Fact table changed.'}); return; }
-            const messages = history.all(sessionId).filter(row => row.type === 'message').map(row => JSON.parse(row.payload).id);
-            if (messages.indexOf(value.coveredMessageId) <= (value.expectedCoveredMessageId === null ? -1 : messages.indexOf(value.expectedCoveredMessageId))) { db.exec('ROLLBACK'); reply(400, {error:'Coverage must advance.'}); return; }
-            putFacts.run(sessionId, JSON.stringify(value.facts), value.coveredMessageId);
-            db.exec('COMMIT');
-          } catch (error) { db.exec('ROLLBACK'); throw error; }
-          reply(200, read()); return;
-        }
-      }
-      const eventRoute = path.match(/^\/api\/sessions\/([a-zA-Z0-9-]+)\/events$/);
-      if (eventRoute) {
-        const sessionId = eventRoute[1];
-        if (!get.get(sessionId)) { reply(404, { error: 'Session not found.' }); return; }
-        if (req.method === 'GET') {
-          const search = new URL(req.url, 'http://localhost').searchParams;
-          if(search.has('limit')) {
-            try { reply(200, pager.page(sessionId, search)); }
-            catch { reply(400, {error:'Invalid history page request.'}); }
-            return;
-          }
-          reply(200, history.all(sessionId).map((row) => ({ ...row, payload: JSON.parse(row.payload) }))); return;
-        }
-        if (req.method === 'POST') {
-          if (!req.headers['content-type']?.startsWith('application/json')) { reply(415, { error: 'JSON required.' }); return; }
-          let body = '';
-          for await (const chunk of req) {
-            body += chunk;
-            if (Buffer.byteLength(body) > 1048576) { reply(413, { error: 'History event too large.' }); return; }
-          }
-          if (!get.get(sessionId)) { reply(404, { error: 'Session not found.' }); return; }
-          let event;
-          try { event = JSON.parse(body); } catch { reply(400, { error: 'Invalid JSON.' }); return; }
-          invariants.guard(req,path);
-          const payload = validateEvent(event, sessionId);
-          if (!payload) { reply(400, { error: 'Invalid history event.' }); return; }
-          const serialized = JSON.stringify(payload);
-          const prior = existingEvent.get(event.id);
-          if (prior) {
-            if (prior.sessionId !== sessionId || prior.type !== event.type || prior.payload !== serialized) {
-              reply(409, { error: 'Event ID conflict.' }); return;
-            }
-            reply(200, { ...prior, payload }); return;
-          }
-          if (event.type === 'context') {
-            if (!findEntity.get(sessionId, 'run', payload.runId)) { reply(400, { error: 'Unknown run.' }); return; }
-            if (payload.phase === 'completed') {
-              const boundary = existingEvent.get(payload.coveredEventId);
-              const rows = history.all(sessionId);
-              if (!boundary || boundary.sessionId !== sessionId || payload.coveredRunIds.some((id) => {
-                const latest = rows.filter((row) => row.type === 'run' && JSON.parse(row.payload).id === id).at(-1);
-                return !latest || latest.sequence > boundary.sequence || JSON.parse(latest.payload).status !== 'completed' || id === payload.runId;
-              })) { reply(400, { error: 'Invalid context history boundary.' }); return; }
-            }
-          }
-          if (event.type === 'metering') {
-            if (!findEntity.get(sessionId, 'run', payload.runId)) { reply(400, { error: 'Unknown run.' }); return; }
-            const priorMeter = findEntity.get(sessionId, 'metering', payload.id);
-            if (priorMeter) {
-              const original = JSON.parse(priorMeter.payload);
-              if (['requestKind', 'sentInputTokens', 'beforeInputTokens', 'afterInputTokens', 'compacted', 'sessionId', 'runId', 'toolExecutionOffset', 'provider', 'model', 'library', 'startedAt', 'encoding', 'estimatedInputTokens', 'pricing', 'estimatedInputCost'].some((key) => JSON.stringify(original[key]) !== JSON.stringify(payload[key]))) {
-                reply(409, { error: 'Request meter identity or estimate changed.' }); return;
-              }
-            }
-          }
-          if (event.type.startsWith('tool-')) {
-            if (!findEntity.get(sessionId, 'run', payload.runId)) { reply(400, { error: 'Unknown run.' }); return; }
-            const call = findEntity.get(sessionId, 'tool-call', payload.id);
-            if (event.type === 'tool-call' && call) { reply(409, { error: 'Call already recorded.' }); return; }
-            if (event.type === 'tool-result') {
-              const original = call && JSON.parse(call.payload);
-              if (!original || original.runId !== payload.runId || original.toolCallId !== payload.toolCallId || original.toolId !== payload.toolId || JSON.stringify(original.arguments) !== JSON.stringify(payload.arguments)) {
-                reply(400, { error: 'Result does not match a saved call.' }); return;
-              }
-              if (findEntity.get(sessionId, 'tool-result', payload.id)) { reply(409, { error: 'Result already recorded.' }); return; }
-            }
-          }
-          // Synchronous transaction allocates a session-local sequence and makes retries idempotent.
-          db.exec('BEGIN IMMEDIATE');
-          try {
-            addEvent.run(event.id, sessionId, sessionId, event.type, serialized);
-            touch.run(Date.now(),sessionId);
-            db.exec('COMMIT');
-          } catch (error) { db.exec('ROLLBACK'); throw error; }
-          reply(201, { ...existingEvent.get(event.id), payload }); return;
-        }
-      }
-      if (path === '/api/sessions' && req.method === 'GET') { reply(200, list.all()); return; }
-      if (path === '/api/sessions' && req.method === 'POST') {
-        const session = { id: randomUUID(), title: 'New session', createdAt: Date.now() };
-        insert.run(session.id, session.title, session.createdAt);
-        saveFullContext.run(1,session.id);
-        reply(201, get.get(session.id)); return;
-      }
-      if (match && req.method === 'PATCH') {
-        if (!req.headers['content-type']?.startsWith('application/json')) { reply(415, { error: 'JSON required.' }); return; }
-        let body = '';
-        for await (const chunk of req) {
-          body += chunk;
-          if (Buffer.byteLength(body) > 4096) { reply(413, { error: 'Request too large.' }); return; }
-        }
-        let value;
-        try { value = JSON.parse(body); } catch { reply(400, { error: 'Invalid JSON.' }); return; }
-        if(value && Object.keys(value).length===1 && Object.hasOwn(value,'memorySelected')) {
-          if(value.memorySelected!==0 && value.memorySelected!==1){reply(400,{error:'Invalid context mode.'});return;}
-          if(!db.prepare('UPDATE sessions SET memorySelected=?,slidingSelected=CASE WHEN ?=1 THEN 0 ELSE slidingSelected END,stickySelected=CASE WHEN ?=1 THEN 0 ELSE stickySelected END WHERE id=?').run(value.memorySelected,value.memorySelected,value.memorySelected,match[1]).changes){reply(404,{error:'Session not found.'});return;}
-          reply(200,get.get(match[1]));return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'slidingSelected')) {
-          if (value.slidingSelected !== 0 && value.slidingSelected !== 1) { reply(400, {error:'Invalid context mode.'}); return; }
-          if (!selectSliding.run(value.slidingSelected, value.slidingSelected, match[1]).changes) { reply(404, {error:'Session not found.'}); return; }
-          reply(200, get.get(match[1])); return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'stickySelected')) {
-          if (value.stickySelected !== 0 && value.stickySelected !== 1) {reply(400,{error:'Invalid context mode.'});return;}
-          if (!selectSticky.run(value.stickySelected,value.stickySelected,match[1]).changes) {reply(404,{error:'Session not found.'});return;}
-          reply(200,get.get(match[1]));return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'fullContext')) {
-          if (value.fullContext !== 0 && value.fullContext !== 1) { reply(400, { error: 'Invalid context mode.' }); return; }
-          if (!saveFullContext.run(value.fullContext, match[1]).changes) { reply(404, { error: 'Session not found.' }); return; }
-          touch.run(Date.now(), match[1]); reply(200, get.get(match[1])); return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'contextStrategy')) {
-          if (!['token-budget', 'key-facts'].includes(value.contextStrategy)) { reply(400, { error: 'Invalid context strategy.' }); return; }
-          if (!saveStrategy.run(value.contextStrategy, match[1]).changes) { reply(404, { error: 'Session not found.' }); return; }
-          touch.run(Date.now(), match[1]); reply(200, get.get(match[1])); return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'recentMessages')) {
-          if (!Number.isSafeInteger(value.recentMessages) || value.recentMessages <= 0) { reply(400, { error: 'Recent messages must be a positive whole number.' }); return; }
-          if (!saveRecent.run(value.recentMessages, match[1]).changes) { reply(404, { error: 'Session not found.' }); return; }
-          touch.run(Date.now(), match[1]); reply(200, get.get(match[1])); return;
-        }
-        if (value && Object.keys(value).length === 1 && Object.hasOwn(value, 'requestTokenLimit')) {
-          if (!Number.isSafeInteger(value.requestTokenLimit) || value.requestTokenLimit < 0) { reply(400, { error: 'Request token limit must be a non-negative whole number.' }); return; }
-          if (!saveLimit.run(value.requestTokenLimit, match[1]).changes) { reply(404, { error: 'Session not found.' }); return; }
-          touch.run(Date.now(),match[1]);
-          reply(200, get.get(match[1])); return;
-        }
-        const title = typeof value?.title === 'string' ? value.title.trim() : '';
-        if (!title || title.length > 200) { reply(400, { error: 'Title must contain 1–200 characters.' }); return; }
-        if (!update.run(title, match[1]).changes) { reply(404, { error: 'Session not found.' }); return; }
-        touch.run(Date.now(),match[1]);
-        reply(200, get.get(match[1])); return;
       }
       reply(404, { error: 'Not found.' });
     } catch (error) {

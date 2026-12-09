@@ -4,8 +4,22 @@ export type Request = {
   instructions: string;
   input: string;
   schema?: object;
+  signal?: AbortSignal;
 };
 export type Adapter = (
   key: string,
   request: Request,
 ) => Promise<Omit<Attempt, "id">>;
+
+/** Buffered single-request fallback. Durable operations supply their own deadline. */
+export const defaultProviderRequestTimeoutMs = 120_000;
+
+export function providerRequestDeadline(parent?: AbortSignal, timeoutMs = defaultProviderRequestTimeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("Provider request timed out.", "TimeoutError")), timeoutMs);
+  return {
+    signal: parent ? AbortSignal.any([parent, controller.signal]) : controller.signal,
+    get timedOut() { return controller.signal.aborted; },
+    close: () => clearTimeout(timer),
+  };
+}

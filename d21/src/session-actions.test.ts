@@ -10,9 +10,9 @@ import { createSessionServer } from '../server/sessions.mjs';
 import { SessionDeletion } from './session-deletion';
 import { ManagerAgent } from './manager-agent';
 import { createBuiltInToolRegistry } from './tool-runtime';
-import { emptySession } from './session-api';
+import { emptySession } from './week3-session-api';
 import { restoreHistory, type HistoryEvent } from './conversation-history';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
 import { isWeek2Provider, week2ProviderOptions, unsupportedWeek2ProviderMessage } from './week2-provider';
 import { submitSession } from './session-send';
 
@@ -33,7 +33,7 @@ async function fixture(run: (context: {
     base = `http://127.0.0.1:${address.port}`;
   };
   const stop = () => new Promise<void>((resolve, reject) => server!.close((error) => error ? reject(error) : resolve()));
-  const api = (path = '', method = 'GET', body?: unknown) => fetch(`${base}/api/sessions${path}`, {
+  const api = (path = '', method = 'GET', body?: unknown) => fetch(`${base}/api/week3/sessions${path}`, {
     method, headers: { Origin: base, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   try { await start(); await run({ api, database, restart: async () => { await stop(); await start(); } }); }
@@ -69,15 +69,15 @@ it('cancellation keeps a calculation; confirmed deletion removes only that sessi
     expect((await api(`/${first.id}`, 'PATCH', { title: 'Cannot revive' })).status).toBe(404);
     expect((await api(`/${first.id}/events`, 'POST', before[0])).status).toBe(404);
     const db = new DatabaseSync(database);
-    expect(db.prepare('SELECT count(*) AS count FROM history_events WHERE sessionId = ?').get(first.id)?.count).toBe(0);
-    expect(db.prepare('SELECT count(*) AS count FROM sessions WHERE id = ?').get(first.id)?.count).toBe(0);
+    expect(db.prepare('SELECT count(*) AS count FROM week3_history_events WHERE sessionId = ?').get(first.id)?.count).toBe(0);
+    expect(db.prepare('SELECT count(*) AS count FROM week3_sessions WHERE id = ?').get(first.id)?.count).toBe(0);
     db.close();
     await restart();
     expect(await (await api()).json()).toEqual([expect.objectContaining({...second, updatedAt: expect.any(Number)})]);
     expect(await (await api(`/${second.id}/events`)).json()).toEqual(otherBefore);
     const restored = restoreHistory(emptySession(second), otherBefore);
     expect(restored.messages.at(-1)?.text).toBe('Keep this other session');
-    expect(buildWeek2Timeline(restored, tools)).toHaveLength(4);
+    expect(buildConversationTimeline(restored, tools)).toHaveLength(4);
   });
 });
 
@@ -88,7 +88,7 @@ it('rolls back history deletion if deleting session metadata fails', async () =>
     const before = await (await api(`/${session.id}/events`)).json();
     const db = new DatabaseSync(database);
     // Fault injection applies only to this isolated temporary test database.
-    db.exec("CREATE TRIGGER block_session_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
+    db.exec("CREATE TRIGGER block_session_delete BEFORE DELETE ON week3_sessions BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
     expect((await api(`/${session.id}`, 'DELETE')).status).toBe(500);
     expect(await (await api()).json()).toEqual([expect.objectContaining({...session, updatedAt: expect.any(Number)})]);
     expect(await (await api(`/${session.id}/events`)).json()).toEqual(before);

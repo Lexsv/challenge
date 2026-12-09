@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ChatInvariants, invariantRequest } from "./chat-invariants";
 import { ChatComposer } from "./chat-composer";
 import { ChatRunLog } from "./chat-run-log";
-import type { TimelineEvent } from "./week2-agent-tool-lab";
+import type { TimelineEvent } from "./knowledge-chat-workspace";
 
 describe("session invariants UI", () => {
   it("offers plain-text rule configuration inside chat settings", () => {

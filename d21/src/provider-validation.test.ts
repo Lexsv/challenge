@@ -72,7 +72,7 @@ it("validates expert settings against its provider even when model IDs match", a
     {
       id: "openai",
       catalog: () => ["shared"],
-      capabilities: () => capabilities,
+      capabilities: () => ({...capabilities, reasoningEfforts:["low"]}),
       validate: (s) => (s.reasoning === "low" ? undefined : "Requires low"),
       execute: adapter,
     },
@@ -101,61 +101,6 @@ it("validates expert settings against its provider even when model IDs match", a
   expect(
     expertSettingsError({ ...expert, provider: "missing" }, "shared", registry),
   ).toMatch(/Unsupported provider/);
-});
-
-it("shows only enabled parameter rows across provider identities", async () => {
-  const { ProviderRegistry } = await import("./provider-registry");
-  const { expertConfigurationLabels } =
-    await import("./expert-configuration-chips");
-  const execute = async () => ({
-    status: "succeeded" as const,
-    text: "ok",
-    ms: 0,
-  });
-  const provider = (id: string, efforts: string[]) => ({
-    id,
-    catalog: () => ["shared"],
-    capabilities: () => ({
-      structuredOutput: true,
-      maxOutputTokens: 1000,
-      supportedParameters: {},
-      reasoningEfforts: efforts,
-    }),
-    validate: () => undefined,
-    execute,
-  });
-  const registry = new ProviderRegistry([
-    provider("openai", ["low"]),
-    provider("opencode-console", []),
-  ]);
-  const expert = {
-    id: "x",
-    name: "x",
-    description: "x",
-    rolePrompt: "x",
-    provider: "openai",
-    model: "shared",
-    maxTokens: 100,
-    reasoning: "low",
-    parameters: [{ id: "r", key: "reasoning_effort", value: "low", enabled: true }],
-  };
-  expect(expertConfigurationLabels(expert, "shared", registry)).toContain(
-    "reasoning_effort: low",
-  );
-  expect(
-    expertConfigurationLabels(
-      { ...expert, provider: "opencode-console" },
-      "shared",
-      registry,
-    ),
-  ).toEqual(["Model: shared", "reasoning_effort: low"]);
-  expect(
-    expertConfigurationLabels(
-      { ...expert, provider: "missing" },
-      "shared",
-      registry,
-    ),
-  ).toEqual(["Model: shared", "reasoning_effort: low"]);
 });
 
 it("requires explicit provider identity for reasoning capability resolution", async () => {

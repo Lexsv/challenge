@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AnswerMarkdown, safeMarkdownLink } from "./answer-markdown";
 import { resultMetadataRows, ResultMetadata } from "./result-metadata";
 import { ParticipantDetails } from "./results";
-import { createRun } from "./legacy-engine";
+import { createRun } from "./experiment-execution";
 import { type Attempt, type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import { theme } from "./theme";

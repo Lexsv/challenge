@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { last, type Expert } from "./models";
 import { catalog, capabilities, settings, validSettings, verificationSettings, resolveExpert } from "./openai-model-compat";
 import { ConnectionController } from "./connection";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { expertSchema } from "./generation";
 import { respond, type Adapter, type Request } from "./openai";
 const expert = (name: string, model = ""): Expert => ({

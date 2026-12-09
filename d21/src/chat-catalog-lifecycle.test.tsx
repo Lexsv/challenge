@@ -1,6 +1,6 @@
 import {it,expect,vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {SessionChat} from './week2-agent-tool-lab';
+import {SessionChat} from './knowledge-chat-workspace';
 import {createProviderRegistry} from './provider-registry';
 import {createManagerConversation} from './manager-agent';
 import {createBuiltInToolRegistry} from './tool-runtime';
@@ -24,7 +24,7 @@ for(const offline of [false,true])for(const selected of ['', 'missing:assigned']
  const startupCalls=discover.mock.calls.length,status=registry.catalogStatus('ollama');
  for(const active of [true,false,true]){
   harness.effects=[];
-  const html=renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()} active={active} title="Fixture" toolRegistry={createBuiltInToolRegistry()} registry={registry} openAIModel="" systemModel={{provider:'ollama',model:selected}} onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':''}}/>);
+  const html=renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()} active={active} title="Fixture" toolRegistry={createBuiltInToolRegistry()} registry={registry} openAIModel="" systemModel={{provider:'ollama',model:selected}}/>);
   if(selected)expect(html).toContain(selected);
   const cleanups=harness.effects.filter(effect=>effect.deps.includes(registry)).map(effect=>effect.run());
   await new Promise(resolve=>setTimeout(resolve,0));

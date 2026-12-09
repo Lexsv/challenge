@@ -1,3 +1,4 @@
+import { readParameterRows } from "../src/api-parameters.ts";
 // Trusted, in-process task repository shared by manual submissions and the scheduling loop.
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
@@ -77,6 +78,8 @@ export function createScheduledTasks(
     if (!db.prepare("SELECT 1 FROM pragma_table_info('scheduled_occurrences') WHERE name='reviewed_at'").get())
       db.exec("ALTER TABLE scheduled_occurrences ADD COLUMN reviewed_at INTEGER");
     const columns = db.prepare("PRAGMA table_info(scheduled_tasks)").all();
+    if (!columns.some(c => c.name === "model_parameters"))
+      db.exec("ALTER TABLE scheduled_tasks ADD COLUMN model_parameters TEXT CHECK(model_parameters IS NULL OR json_valid(model_parameters))");
     if (!columns.some((c) => c.name === "next_due_at")) {
       db.exec(`ALTER TABLE scheduled_tasks ADD COLUMN next_due_at INTEGER;
         ALTER TABLE scheduled_tasks ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0 CHECK(stopped IN (0,1));
@@ -129,8 +132,10 @@ export function createScheduledTasks(
     const permissions = grants
       .all(id)
       .map((p) => ({ connectionId: p.connection_id, toolId: p.tool_id }));
+    const { model_parameters, ...definition } = row;
     return {
-      ...row,
+      ...definition,
+      ...(model_parameters && { parameters: JSON.parse(model_parameters) }),
       schedulingState: row.pending_start || row.stopped || row.deletion_state ? "Stopped" : row.enabled ? "Running" : "Paused",
       stopped: !!row.stopped,
       enabled: !!row.enabled,
@@ -261,6 +266,7 @@ export function createScheduledTasks(
         "name",
         "provider",
         "model",
+        "parameters",
         "schedule",
         "timezone",
         "enabled",
@@ -277,6 +283,7 @@ export function createScheduledTasks(
       typeof def.model !== "string" ||
       !def.model.trim() ||
       def.model.length > 200 ||
+      (def.parameters !== undefined && !readParameterRows(def.parameters)) ||
       typeof def.timezone !== "string" ||
       !def.timezone ||
       /^[+-]/.test(def.timezone) ||
@@ -298,8 +305,8 @@ export function createScheduledTasks(
       const id = randomUUID(),
         at = now();
       db.prepare(
-        `INSERT INTO scheduled_tasks(id,instructions,provider,model,schedule,timezone,enabled,pending_start,revision,created_at,updated_at,next_due_at,name)
-        VALUES(?,?,?,?,?,?,0,1,1,?,?,NULL,?)`,
+        `INSERT INTO scheduled_tasks(id,instructions,provider,model,schedule,timezone,enabled,pending_start,revision,created_at,updated_at,next_due_at,name,model_parameters)
+        VALUES(?,?,?,?,?,?,0,1,1,?,?,NULL,?,?)`,
       ).run(
         id,
         def.instructions,
@@ -310,6 +317,7 @@ export function createScheduledTasks(
         at,
         at,
         def.name?.trim() ?? def.instructions.trim().slice(0, 80),
+        def.parameters === undefined ? null : JSON.stringify(def.parameters),
       );
       saveGrants(id, def.permissions === undefined ? [] : def.permissions);
       return getTask(id);
@@ -351,7 +359,7 @@ export function createScheduledTasks(
       db.prepare("DELETE FROM scheduled_task_tools WHERE task_id=?").run(id);
       saveGrants(id, def.permissions, previous);
       db.prepare(
-        `UPDATE scheduled_tasks SET enabled=0,stopped=CASE WHEN enabled=1 THEN 1 ELSE stopped END,review_definition=0,name=?,instructions=?,provider=?,model=?,timezone=?,schedule=?,
+        `UPDATE scheduled_tasks SET enabled=0,stopped=CASE WHEN enabled=1 THEN 1 ELSE stopped END,review_definition=0,name=?,instructions=?,provider=?,model=?,timezone=?,schedule=?,model_parameters=?,
         next_due_at=?,revision=?,updated_at=? WHERE id=?`,
       ).run(
         def.name.trim(),
@@ -360,6 +368,8 @@ export function createScheduledTasks(
         def.model,
         def.timezone,
         encoded,
+        def.parameters !== undefined ? JSON.stringify(def.parameters) :
+          (def.provider === current.provider && def.model === current.model ? current.model_parameters : null),
         current.pending_start || encoded === current.schedule
           ? current.next_due_at
           : (schedule.at ?? schedule.startAt),
@@ -769,6 +779,7 @@ export function createScheduledTasks(
         question: current.instructions,
         model: current.model,
         provider: current.provider,
+        ...(current.model_parameters && { parameters: JSON.parse(current.model_parameters) }),
       });
     } catch (error) {
       // Busy, early, or concurrently claimed: leave a pending occurrence eligible.

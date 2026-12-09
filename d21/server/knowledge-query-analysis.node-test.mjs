@@ -1828,3 +1828,25 @@ for (const selected of [compatible(), compatible({capability:false}), compatible
     }
   });
 }
+
+test("Q&A dispatches active model overrides and applies the same output budget in preflight", async () => {
+  const { conversationalAdapter } = await import("./knowledge-rag.mjs");
+  const { createProviderRegistry } = await import("../src/provider-registry.ts");
+  const requests = [];
+  const factory = conversationalAdapter(createProviderRegistry(), async (id, request) => {
+    requests.push({id, request});
+    return {status: 200, body: {output: [{type: "message", content: [{type: "output_text", text: "Test answer"}]}]}};
+  });
+  const adapter = await factory("openai", "gpt-5.6-terra", undefined, {parameters: [
+    {id: "effort", key: "reasoning_effort", value: "medium", enabled: true},
+    {id: "limit", key: "max_output_tokens", value: "270", enabled: true},
+    {id: "inactive", key: "temperature", value: "1", enabled: false},
+  ]});
+  assert.equal(adapter.generationParameters.maxOutputTokens, 270);
+  await adapter.complete({messages: [{role: "user", content: "Synthetic Q&A"}], tools: []});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].id, "openai");
+  assert.equal(requests[0].request.max_output_tokens, 270);
+  assert.deepEqual(requests[0].request.reasoning, {effort: "medium"});
+  assert.deepEqual(requests[0].request.parameters, {});
+});

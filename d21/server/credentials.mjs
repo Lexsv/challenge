@@ -1,3 +1,6 @@
+import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
+import { httpFailure } from "../src/normalized-failure.ts";
+import { isProtectedModelParameter } from "../src/api-parameters.ts";
 import { executionCapture } from "../src/execution-evidence.ts";
 import { createOllamaProvider } from './ollama-provider.mjs';
 import { consoleVerificationPlan } from "../src/opencode-console-verification.ts";
@@ -53,20 +56,20 @@ export function createSavedProviderTransport(store = new MacKeychainStore(), fet
       if (typeof key !== 'string' || !key) throw new Error('Saved credential unavailable.');
       if (!isCurrent()) return { status: 409, body: { error: 'Credential operation superseded.' } };
       if (!value || typeof value.model !== 'string' || !value.model.trim() || value.model.length > 200) return { status: 400, body: { error: 'Model required.' } };
-      const reserved = new Set(['model','store','instructions','input','messages','text','response_format','tools','tool_choice','max_output_tokens','max_completion_tokens','reasoning']);
       const extra = value.parameters && typeof value.parameters === 'object' && !Array.isArray(value.parameters) ? value.parameters : {};
-      if (Object.keys(extra).some(name => reserved.has(name))) return { status: 400, body: { error: 'A parameter conflicts with managed request fields.' } };
+      if (Object.keys(extra).some(name => isProtectedModelParameter(name) || name === 'max_output_tokens' || name === 'max_completion_tokens')) return { status: 400, body: { error: 'A parameter conflicts with managed request fields.' } };
       const payload = provider === 'openai'
         ? { ...extra, model: value.model, store: false, input: value.input, ...(value.reasoning && typeof value.reasoning === 'object' ? {reasoning:value.reasoning} : {}), ...(typeof value.instructions === 'string' ? {instructions:value.instructions} : {}), ...(value.text && typeof value.text === 'object' ? {text:value.text} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_output_tokens) && value.max_output_tokens > 0 ? { max_output_tokens: value.max_output_tokens } : {}) }
         : { ...extra, model: value.model, messages: value.messages, ...(value.response_format && typeof value.response_format === 'object' ? {response_format:value.response_format} : {}), ...(value.tools ? {tools:value.tools, tool_choice:value.tool_choice ?? 'auto'} : {}), ...(Number.isSafeInteger(value.max_completion_tokens) && value.max_completion_tokens > 0 ? { max_completion_tokens: value.max_completion_tokens } : {}) };
       const requestBody=JSON.stringify(withServerTime(payload, clock()));
       const dispatch=()=>{
+        signal?.throwIfAborted();
         diagnostics?.request(executionSnapshot({provider,model:value.model,method:"POST",endpoint:endpoints[provider],body:JSON.parse(requestBody)},key));
-        return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
+        return fetcher(endpoints[provider], { method:'POST', redirect:'error', signal:signal ?? AbortSignal.timeout(defaultProviderRequestTimeoutMs), headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`}, body:requestBody });
       };
       const response = await (dispatchGuard ? dispatchGuard(dispatch) : dispatch());
       diagnostics?.response({provider,model:value.model,status:response.status,representation:"body-not-captured"});
-      if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data),usage:providerUsageReceipt(data?.usage)} }; }
+      if (!response.ok) { const data = await response.json().catch(() => null); if(data!==null)diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:data},key)); return { status:502, ...(signal ? {retryAfterMs:retryAfterMs(response.headers?.get('Retry-After') ?? null,Date.now())} : {}), body:{error:`Provider request failed (${response.status}).`,providerError:providerError(response.status,data),usage:providerUsageReceipt(data?.usage),retryAfter:httpFailure(response.status,undefined,response.headers?.get("retry-after")).retryAfter,...(data?.model===value.model && !value.model.includes(key) && {model:value.model}),...(["default","standard","auto"].includes(data?.service_tier) ? {service_tier:data.service_tier} : data?.service_tier != null ? {service_tier:"unknown"} : {})} }; }
       const serialized=JSON.stringify(await response.json());
       diagnostics?.response(executionSnapshot({provider,model:value.model,status:response.status,representation:'json',body:JSON.parse(serialized)},key));
       return {status:200,body:JSON.parse(serialized.split(JSON.stringify(key).slice(1,-1)).join('[redacted]'))};
@@ -148,7 +151,7 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
     }
     return {status:response.status,body};
   }
-  const route = async (req, path, reply) => {
+  const route = async (req, path, reply, interactiveSignal) => {
     const match = path.match(/^\/api\/credentials(?:\/([a-z-]+)(?:\/(verify|request|models|reveal))?)?$/);
     if (!match) return false;
     const [, provider, operation] = match;
@@ -214,15 +217,14 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
         revision = generation(provider);
         record({ verification: 'checking' });
       }
-      if (operation === 'request') { const capture = req.headers['x-experiment-capture'] === '1' ? executionCapture() : undefined; const result = await requestSavedProvider(provider, value, () => generation(provider) === revision, undefined, undefined, capture); reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body); return true; }
+      if (operation === 'request') { const capture = req.headers['x-experiment-capture'] === '1' ? executionCapture() : undefined; const result = await requestSavedProvider(provider, value, () => generation(provider) === revision, AbortSignal.any([AbortSignal.timeout(defaultProviderRequestTimeoutMs), ...(interactiveSignal ? [interactiveSignal()] : [])]), undefined, capture); reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body); return true; }
       await (queues.get(provider) ?? Promise.resolve()).catch(() => {});
       const saved = await store.status(provider);
       if (!candidate && !saved) { record({ verification: 'unchecked' }); reply(operation === 'verify' ? 200 : 404, { saved: false, verification: 'unchecked' }); return true; }
       const key = candidate ? value.key.trim() : await store.read(provider);
       if (generation(provider) !== revision) { reply(409, { error: 'Credential operation superseded.' }); return true; }
-      const reserved = new Set(['model','store','instructions','input','messages','text','response_format','tools','tool_choice','max_output_tokens','max_completion_tokens','reasoning']);
       const extra = value.parameters && typeof value.parameters === 'object' && !Array.isArray(value.parameters) ? value.parameters : {};
-      if (Object.keys(extra).some(name => reserved.has(name))) { reply(400, {error:'A parameter conflicts with managed request fields.'}); return true; }
+      if (Object.keys(extra).some(name => isProtectedModelParameter(name) || name === 'max_output_tokens' || name === 'max_completion_tokens')) { reply(400, {error:'A parameter conflicts with managed request fields.'}); return true; }
       // OpenAI's authenticated models route is lightweight. Console's public catalog cannot prove authentication;
       // use a single-token request only to the explicitly selected Console model.
       const target = operation === 'verify' && provider === 'openai' ? 'https://api.openai.com/v1/models' : verificationPlan?.endpoint ?? endpoints[provider];
@@ -230,7 +232,7 @@ export function createCredentialRoutes(store = new MacKeychainStore(), fetcher =
         ? {model:value.model,store:false,input:[{role:'user',content:'OK'}],max_output_tokens:1}
         : {model:value.model,messages:[{role:'user',content:'OK'}],max_tokens:1};
       const response = await fetcher(target, {
-        method: operation === 'verify' && provider === 'openai' ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(operation === 'verify' ? 30000 : 120000),
+        method: operation === 'verify' && provider === 'openai' ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         ...(operation === 'verify' && provider === 'openai' ? {} : { body: JSON.stringify(withServerTime(payload, serverClock())) }),
       });

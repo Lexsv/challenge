@@ -6,7 +6,7 @@ import {
   STORAGE_WARNING,
   type KeyStorage,
 } from "./connection";
-import { Engine, createRun } from "./legacy-engine";
+import { Engine, createRun } from "./experiment-execution";
 import { last, type Attempt, type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import type { Adapter } from "./openai";
@@ -222,3 +222,15 @@ describe("forgotten credentials and queued operations", () => {
     expect(JSON.stringify(run)).not.toContain("dummy-one");
   });
 });
+
+it("keeps the OpenAI controller in memory without reading or writing storage", () => {
+    const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() };
+    const controller = new ConnectionController(() => storage, true);
+    controller.updateKey("dummy-openai");
+    expect(controller.getKey()).toBe("dummy-openai");
+    controller.forget();
+    expect(controller.getKey()).toBe("");
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+  });

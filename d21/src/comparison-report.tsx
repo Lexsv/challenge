@@ -54,14 +54,24 @@ export function compareRuns(runs: readonly Run[]): ComparisonRow[] {
 }
 export function ComparisonReport({ runs, buttonLabel = "Comparison Report" }: { runs: readonly Run[]; buttonLabel?: string }) {
   const [open, setOpen] = useState(false);
+  return <>
+    <Button variant="outlined" onClick={() => setOpen(true)}>{buttonLabel}</Button>
+    <ComparisonReportDialog runs={runs} open={open} onClose={() => setOpen(false)} />
+  </>;
+}
+
+export function ComparisonReportDialog({ runs, open, onClose }: {
+  runs: readonly Run[];
+  open: boolean;
+  onClose: () => void;
+}) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   const rows = open ? compareRuns(runs) : [];
   const details = open ? comparisonDetails(runs) : new Map();
   const recommendation = open ? comparisonRecommendation(runs, rows, details) : "";
-  return <>
-    <Button variant="outlined" onClick={() => setOpen(true)}>{buttonLabel}</Button>
-    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xl" scroll="paper" aria-labelledby="comparison-report-title">
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xl" scroll="paper" aria-labelledby="comparison-report-title">
       <DialogTitle id="comparison-report-title">Comparison Report</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{recommendation}</Typography>
@@ -82,8 +92,8 @@ export function ComparisonReport({ runs, buttonLabel = "Comparison Report" }: { 
       <DialogActions>
         {exportError && <Typography role="alert" color="error">PDF export failed. Please try again.</Typography>}
         <Button disabled={exporting} onClick={async () => { setExporting(true); setExportError(false); try { await exportComparisonPdf(rows, details, runs.length, recommendation); } catch { setExportError(true); } finally { setExporting(false); } }}>{exporting ? "Preparing PDF…" : "Export PDF"}</Button>
-        <Button onClick={() => setOpen(false)}>Close</Button>
+        <Button onClick={onClose}>Close</Button>
       </DialogActions>
     </Dialog>
-  </>;
+  );
 }

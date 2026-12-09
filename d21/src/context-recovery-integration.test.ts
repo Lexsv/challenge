@@ -11,7 +11,7 @@ import {
   ManagerProviderError,
 } from "./manager-llm-adapter";
 import { createBuiltInToolRegistry } from "./tool-runtime";
-import { emptySession } from "./session-api";
+import { emptySession } from "./week3-session-api";
 import { restoreHistory, type HistoryEvent } from "./conversation-history";
 import { ProviderRegistry } from "./provider-registry";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,7 +19,7 @@ import { createElement } from "react";
 import { SessionStatsContent } from "./session-stats-panel";
 import { aggregateSessionStats, sessionContextReduction } from "./session-stats";
 import { historicalContext } from "./context-compaction";
-import { buildWeek2Timeline } from "./week2-agent-tool-lab";
+import { buildConversationTimeline } from "./knowledge-chat-workspace";
 
 it("migrates existing metering history without loss, persists summaries and restores context after a backend restart", async () => {
   const folder = await mkdtemp(join(tmpdir(), "d7-context-"));
@@ -77,7 +77,7 @@ it("migrates existing metering history without loss, persists summaries and rest
   try {
     let base = await start();
     const request = async (path: string, method = "GET", value?: unknown) => {
-      const response = await fetch(base + "/api/sessions" + path, {
+      const response = await fetch(base + "/api/week3/sessions" + path, {
         method,
         headers: { Origin: base, "Content-Type": "application/json" },
         ...(value === undefined ? {} : { body: JSON.stringify(value) }),
@@ -86,9 +86,10 @@ it("migrates existing metering history without loss, persists summaries and rest
       expect(response.ok, JSON.stringify(data)).toBe(true);
       return data;
     };
-    expect(await request("/legacy/events")).toMatchObject([
-      { id: "legacy-event", type: "metering", payload: legacyMeter },
-    ]);
+    const preserved = new DatabaseSync(database, {readOnly:true});
+    const legacy = preserved.prepare("SELECT payload FROM history_events WHERE id='legacy-event'").get();
+    expect(JSON.parse(String(legacy?.payload))).toEqual(legacyMeter);
+    preserved.close();
     const session = await request("", "POST");
     const second = await request("", "POST");
     const state = emptySession(session);
@@ -169,12 +170,12 @@ it("migrates existing metering history without loss, persists summaries and rest
     expect(saved.slice(0, originals.length)).toEqual(originals);
     await stop();
     base = await start();
-    expect(await request("/legacy/events")).toMatchObject([
-      { id: "legacy-event", payload: legacyMeter },
-    ]);
+    const reopened = new DatabaseSync(database, {readOnly:true});
+    expect(JSON.parse(String(reopened.prepare("SELECT payload FROM history_events WHERE id='legacy-event'").get()?.payload))).toEqual(legacyMeter);
+    reopened.close();
     expect(
       (await request("")).some((s: { id: string }) => s.id === "legacy"),
-    ).toBe(true);
+    ).toBe(false);
     const settings = await request("");
     expect(settings.find((s: { id: string }) => s.id === session.id).requestTokenLimit).toBe(1000);
     expect(settings.find((s: { id: string }) => s.id === second.id).requestTokenLimit).toBe(0);
@@ -214,7 +215,7 @@ it("migrates existing metering history without loss, persists summaries and rest
       payload: foreignRun,
     });
     const invalid = await fetch(
-      base + "/api/sessions/" + second.id + "/events",
+      base + "/api/week3/sessions/" + second.id + "/events",
       {
         method: "POST",
         headers: { Origin: base, "Content-Type": "application/json" },
@@ -341,12 +342,12 @@ it.each([false, true])(
       ).rejects.toMatchObject({ metadata: { kind: "request" } });
       // Exercise the complete Manager -> adapter -> saved-key route -> recovery path.
       const session = await (
-        await fetch(base + "/api/sessions", { method: "POST" })
+        await fetch(base + "/api/week3/sessions", { method: "POST" })
       ).json();
       const state = emptySession(session);
       const onEvent = async (event: HistoryEvent) => {
         const response = await fetch(
-          base + "/api/sessions/" + session.id + "/events",
+          base + "/api/week3/sessions/" + session.id + "/events",
           {
             method: "POST",
             headers: { Origin: base, "Content-Type": "application/json" },
@@ -448,7 +449,7 @@ it.each([false, true])(
         state.requestMeters!.filter((meter) => meter.status === "failed"),
       ).toHaveLength(1);
       const history: HistoryEvent[] = await (
-        await fetch(base + "/api/sessions/" + session.id + "/events")
+        await fetch(base + "/api/week3/sessions/" + session.id + "/events")
       ).json();
       expect(
         history.filter((event) => event.type === "tool-call"),

@@ -1,3 +1,4 @@
+import { aiSystemDefaults } from "../src/ai-configuration-contract.ts";
 import { randomUUID } from "node:crypto";
 import { invocationGrantId, policyDigest, readGrants, reviewedReadBinding } from "./mcp-execution-policy.mjs";
 import { createDevManagerMock } from "../src/dev-manager-mock.ts";
@@ -1219,11 +1220,13 @@ test("Week 4 Manager executes only pinned operations on the selected servers and
   for (const [session, week, expected] of [
     [one, "week4", 1],
     [none, "week4", 0],
-    [both, "week3", 0],
   ]) {
     assert.equal((await turn(session, week)).s, 200);
     assert.equal(seen.length, expected);
   }
+  seen = [];
+  assert.equal((await turn(both, "week3")).s, 404);
+  assert.deepEqual(seen, []);
 });
 
 test("a reviewed request-bound read survives an unrelated MCP failure", async t => {
@@ -2738,7 +2741,7 @@ test("Week 4 backend commands and disconnected chat clients finish through the s
       }}),
       instructionDetector: {providerId: "openai", model: "gpt-5.6-terra"},
       instructionDetectorTransport: async (provider, body) => {
-        assert.equal(provider,"openai"); assert.equal(body.model,"gpt-5.6-luna");
+        assert.equal(provider,"openai"); assert.equal(body.model,aiSystemDefaults.instructionDetector.modelId);
         detectorCalls++;
         return {status: 200, body: {output: [{type: "message", content: [{type: "output_text", text: '{"operations":[]}'}]}]}};
       },

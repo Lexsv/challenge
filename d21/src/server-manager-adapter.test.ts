@@ -59,3 +59,44 @@ describe('server Manager adapter',()=>{
     await expect(malformed.complete({messages,tools:[]})).rejects.toThrow('Malformed provider response');
   });
 });
+
+it("sends configured OpenAI overrides through the saved transport and snapshots them before dispatch", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json(response));
+  const store = { status: async () => true, read: async () => "synthetic-test-credential" } as unknown as CredentialStore;
+  const parameters = [
+    {id: "limit", key: "max_output_tokens", value: "256", enabled: true},
+    {id: "effort", key: "reasoning_effort", value: "medium", enabled: true},
+    {id: "probabilities", key: "top_logprobs", value: "5", enabled: true},
+    {id: "inactive", key: "temperature", value: "1", enabled: false},
+  ];
+  const adapter = createServerManagerLlmAdapter({...config, parameters}, registry(), createSavedProviderTransport(store, fetcher));
+  parameters[0].value = "512";
+  await adapter.complete({messages, tools: []});
+  const sent = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
+  expect(sent).toMatchObject({model: config.model, max_output_tokens: 256, reasoning: {effort: "medium"}, top_logprobs: 5});
+  expect(sent).not.toHaveProperty("temperature");
+});
+
+it("validates and serializes typed Ollama overrides with the native options contract", async () => {
+  const model = {id: "fixture", name: "fixture", completion: true, local: true, embedding: false,
+    tools: true, thinking: [true, false], contextWindow: 8192, maxContextWindow: 16384, maxOutputTokens: 4096};
+  const local = createProviderRegistry(undefined, {}, {ollamaDiscover: async () => [model]});
+  await local.get("ollama")!.discover!();
+  const transport = vi.fn(async () => ({status: 200, body: {model: model.id, done: true, done_reason: "stop", message: {content: "OK"}}}));
+  const overrides = [
+    {id: "ctx", key: "num_ctx", value: "4096", enabled: true},
+    {id: "limit", key: "max_output_tokens", value: "512", enabled: true},
+    {id: "think", key: "think", value: "false", enabled: true},
+    {id: "seed", key: "seed", value: "123", enabled: false},
+    {id: "stop", key: "stop", value: '["END","DONE"]', enabled: true},
+    {id: "penalty", key: "repeat_penalty", value: "1.2", enabled: true},
+  ];
+  const selection = {providerId: "ollama", model: model.id, parameters: overrides};
+  await createServerManagerLlmAdapter(selection, local, transport).complete({messages, tools: []});
+  expect(transport).toHaveBeenCalledWith("ollama", expect.objectContaining({
+    model: model.id, think: false, options: {num_ctx: 4096, num_predict: 512, stop: ["END", "DONE"], repeat_penalty: 1.2},
+  }));
+  overrides[0].value = "512";
+  await expect(createServerManagerLlmAdapter(selection, local, transport).complete({messages, tools: []})).rejects.toThrow();
+  expect(transport).toHaveBeenCalledTimes(1);
+});

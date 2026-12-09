@@ -8,8 +8,8 @@ import { ManagerAgent, createManagerConversation, type ManagerLlmMessage } from 
 import { HistoryWriter, restoreHistory } from './conversation-history';
 import type { HistoryEvent } from './conversation-history';
 import { createBuiltInToolRegistry } from './tool-runtime';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
-import { emptySession } from './session-api';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
+import { emptySession } from './week3-session-api';
 
 describe('SQLite conversation history', () => {
   it('restores calculation timeline and follow-up context after restart without replay or session leakage', async () => {
@@ -21,7 +21,7 @@ describe('SQLite conversation history', () => {
       await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('No test port');
-      base = `http://127.0.0.1:${address.port}/api/sessions`;
+      base = `http://127.0.0.1:${address.port}/api/week3/sessions`;
     };
     const stop = async () => { await new Promise<void>((resolve, reject) => server!.close((error) => error ? reject(error) : resolve())); };
     const events = async (id: string): Promise<HistoryEvent[]> => (await fetch(`${base}/${id}/events`)).json();
@@ -36,8 +36,10 @@ describe('SQLite conversation history', () => {
       old.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, createdAt INTEGER NOT NULL); INSERT INTO sessions VALUES ('legacy', 'Older session', 1)");
       old.close();
       await start();
-      expect(await events('legacy')).toEqual([]);
-      expect(await (await fetch(base)).json()).toContainEqual(expect.objectContaining({ id: 'legacy', title: 'Older session', createdAt: 1, requestTokenLimit: 0, updatedAt: expect.any(Number) }));
+      const preserved = new DatabaseSync(join(folder, 'sessions.sqlite'), {readOnly: true});
+      expect(preserved.prepare('SELECT id,title,createdAt FROM sessions').get()).toEqual({id:'legacy',title:'Older session',createdAt:1});
+      preserved.close();
+      expect(await (await fetch(base)).json()).toEqual([]);
       const first = await (await fetch(base, { method: 'POST' })).json();
       const second = await (await fetch(base, { method: 'POST' })).json();
       expect(await events(first.id)).toEqual([]);
@@ -71,7 +73,7 @@ describe('SQLite conversation history', () => {
       await start();
       const restored = restoreHistory(emptySession(first), await events(first.id));
       expect(restored.messages.map((message) => message.text)).toEqual(['Add 15% tax to 100', 'The total is 115.']);
-      const timeline = buildWeek2Timeline(restored, tools);
+      const timeline = buildConversationTimeline(restored, tools);
       expect(timeline.filter((event) => event.kind === 'tool')).toMatchObject([{ status: 'completed', output: { total: 115 } }]);
       expect(timeline.some((event) => event.kind === 'manager' && event.description === 'Run completed')).toBe(true);
       expect(execute).toHaveBeenCalledTimes(1);
@@ -86,7 +88,7 @@ describe('SQLite conversation history', () => {
       expect(await events(second.id)).toEqual([]);
       const interrupted = restoreHistory(emptySession(first), saved.slice(0, 3));
       expect(interrupted.toolExecutions[0].status).toBe('incomplete');
-      expect(buildWeek2Timeline(interrupted, tools).some((event) => event.kind === 'tool' && event.status === 'incomplete')).toBe(true);
+      expect(buildConversationTimeline(interrupted, tools).some((event) => event.kind === 'tool' && event.status === 'incomplete')).toBe(true);
       expect(execute).toHaveBeenCalledTimes(1);
     } finally {
       if (server?.listening) await stop();

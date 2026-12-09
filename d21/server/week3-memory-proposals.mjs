@@ -1,5 +1,5 @@
 // These functions run on the same SQLite connection and transaction as the
-// Week 3 transcript and memory snapshot. Receipts contain no provider output.
+// Profile conversation transcript and memory snapshot. Receipts contain no provider output.
 export function initializeProposalReceipts(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS week3_proposal_receipts (
     session_id TEXT NOT NULL REFERENCES week3_sessions(id) ON DELETE CASCADE,

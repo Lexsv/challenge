@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import {validCardEvidence} from "./topic-card-evidence.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSessionServer } from './sessions.mjs';
 
-test('Week 3 history and deletion remain isolated from Week 2 after restart',async()=>{
+test('profile conversation history survives restart and the retired standalone route stays closed',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'d11-week3-'));let server;
   const start=async()=>{server=createSessionServer(join(dir,'test.sqlite'));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));return `http://127.0.0.1:${server.address().port}/api`;};
   const stop=()=>new Promise(resolve=>server.close(resolve));
   const post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  let base=await start();const week2=await(await post(`${base}/sessions`,{})).json();const week3=await(await post(`${base}/week3/sessions`,{})).json();
+  let base=await start();assert.equal((await post(`${base}/sessions`,{})).status,404);const week3=await(await post(`${base}/week3/sessions`,{})).json();
   const renamed=await fetch(`${base}/week3/sessions/${week3.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Synthetic Week 3'})});assert.equal(renamed.status,200);
   assert.equal((await(await renamed.json()).title),'Synthetic Week 3');
   const payload={id:'w3-message',conversationId:week3.id,runId:'w3-run',createdAt:1,role:'user',type:'text',text:'Synthetic Week 3 message'};
@@ -26,17 +25,13 @@ test('Week 3 history and deletion remain isolated from Week 2 after restart',asy
   const meter={id:'meter',sessionId:week3.id,runId:'w3-run',provider:'openai',model:'synthetic',library:'js-tiktoken',startedAt:1,endedAt:4,status:'completed',actualInputTokens:100,actualOutputTokens:10,actualTotalTokens:110};
   assert.equal((await save('meter-event','metering',meter)).status,201);
   assert.equal((await fetch(`${base}/sessions/${week3.id}/events`)).status,404);
-  assert.equal((await fetch(`${base}/week3/sessions/${week2.id}/events`)).status,404);
-  assert.equal((await fetch(`${base}/week3/sessions/${week2.id}`,{method:'DELETE'})).status,404);
   await stop();base=await start();
   const restored=await(await fetch(`${base}/week3/sessions/${week3.id}/events`)).json();
   assert.equal((await(await fetch(`${base}/week3/sessions`)).json())[0].title,'Synthetic Week 3');
   assert.equal(restored[0].payload.text,payload.text);
   assert.equal(restored.find(event=>event.type==='tool-result').payload.output.total,110);
   assert.equal(restored.find(event=>event.type==='metering').payload.actualTotalTokens,110);
-  assert.deepEqual((await(await fetch(`${base}/sessions`)).json()).map(row=>row.id),[week2.id]);
   assert.equal((await fetch(`${base}/week3/sessions/${week3.id}`,{method:'DELETE'})).status,200);
-  assert.equal((await(await fetch(`${base}/sessions`)).json())[0].id,week2.id);
   await stop();
 });
 
@@ -106,7 +101,6 @@ test('finishing a task clears drafts while preserving source history, cards and 
   assert.deepEqual(await (await fetch(api + '/memory')).json(), {revision:0,data:null});
   assert.equal((await send('/memory', 'PUT', {revision: 0, data})).status, 400);
   const baseline=new DatabaseSync(join(dir,'chat.sqlite'));
-  assert.ok(validCardEvidence(baseline,id,data.catalog));
   baseline.prepare("INSERT INTO week3_session_memory VALUES(?,1,?)").run(id,JSON.stringify(data));
   baseline.close();
   const forged = structuredClone(data);
@@ -146,7 +140,6 @@ test('clarified card writes verify both user messages and the existing target be
   const save=(revision,data)=>request('/memory','PUT',{revision,data});
   assert.equal((await save(0,data)).status,400);
   const baseline=new DatabaseSync(path);
-  assert.ok(validCardEvidence(baseline,id,data.catalog));
   baseline.prepare("INSERT INTO week3_session_memory VALUES(?,1,?)").run(id,JSON.stringify(data));
   const update=(i,quote,span)=>{
     const next=structuredClone(data);
@@ -155,12 +148,10 @@ test('clarified card writes verify both user messages and the existing target be
     return next;
   };
   for(const invalid of [update(0,instruction,clarification),update(1,'выдумано',clarification),update(1,instruction,'На озеро')]){
-    assert.equal(validCardEvidence(baseline,id,invalid.catalog,data.catalog),false);
     assert.equal((await save(1,invalid)).status,400);
     assert.deepEqual(await (await request('/memory','GET')).json(),{revision:1,data});
   }
   const valid=update(1,instruction,clarification);
-  assert.ok(validCardEvidence(baseline,id,valid.catalog,data.catalog));
   assert.equal((await save(1,valid)).status,400);
   baseline.prepare("UPDATE week3_session_memory SET revision=2,data=? WHERE sessionId=?").run(JSON.stringify(valid),id);
   baseline.close();

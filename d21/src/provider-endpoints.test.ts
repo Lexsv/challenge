@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ENDPOINTS, discoveryEndpoint, validateEndpoint, type BuiltinEndpointId } from "./provider-endpoints";
 import { createProviderRegistry } from "./provider-registry";
 import { settings } from "./openai-model-compat";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("provider endpoint overrides", () => {

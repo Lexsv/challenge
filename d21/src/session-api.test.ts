@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptySession, listSessions, createSession, renameSession } from './session-api';
+import { emptySession, listSessions, createSession, renameSession } from './week3-session-api';
 afterEach(() => vi.unstubAllGlobals());
 it('restores metadata with empty chat history', () => {
   const state = emptySession({ id: 'saved', title: 'Planning', createdAt: 123 });
@@ -20,9 +20,9 @@ it('rejects malformed list responses', async () => {
 });
 
 it('requests the newest page first, then uses the saved cursor and snapshot for older turns',async()=>{
- const {loadHistoryPage}=await import('./session-api');
+ const {loadHistoryPage}=await import('./week3-session-api');
  const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({events:[],snapshot:100,nextBefore:20})});
  vi.stubGlobal('fetch',fetcher);
  await loadHistoryPage('saved');await loadHistoryPage('saved',20,100);
- expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/sessions/saved/events?limit=20','/api/sessions/saved/events?limit=20&before=20&snapshot=100']);
+ expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/week3/sessions/saved/events?limit=20','/api/week3/sessions/saved/events?limit=20&before=20&snapshot=100']);
 });

@@ -1,21 +1,22 @@
+import { responsesOutputText } from "./manager-llm-adapter.ts";
 import { outputLimitExplanation } from "./completion-diagnostic.ts";
 import { executionCapture } from "./execution-evidence.ts";
 import { DEFAULT_ENDPOINTS } from "./provider-endpoints.ts";
-import { billingUsage } from './token-billing.ts';
+import { responseBilling } from './token-billing.ts';
 import { requestClock, withServerTime } from "./server-time-context.ts";
 import { capabilities } from "./openai-model-catalog.ts";
 import {
   captureExecutionParameters,
   type ExecutionParameters,
 } from "./execution-parameters.ts";
-import { parameterPayload, validateParameters } from "./api-parameters.ts";
+import { cloudGenerationFields, generationParameterPayload, validateParameters } from "./api-parameters.ts";
 import { incompleteExplanation } from "./result-explanations.ts";
 import type { Usage, IncompleteReason } from "./models";
 import { validSettings } from "./openai-model-compat.ts";
-import { sanitizeFailureText } from "./normalized-failure.ts";
-import type { Adapter, Request } from "./provider-contract";
+import { responseFailure } from "./normalized-failure.ts";
+import { defaultProviderRequestTimeoutMs, providerRequestDeadline, type Adapter, type Request } from "./provider-contract.ts";
 import type { Attempt } from "./models";
-const requestTimeoutMs = 120000;
+
 
 export type { Adapter, Request } from "./provider-contract";
 const statusError = (status: number) =>
@@ -38,12 +39,7 @@ async function respondInternal(
   capture: ReturnType<typeof executionCapture>,
 ): Promise<Omit<Attempt, "id">> {
   const start = performance.now();
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, requestTimeoutMs);
+  const deadline = providerRequestDeadline(request.signal);
   let usage: Usage | undefined;
   let actualModel: string | undefined;
   let text = "";
@@ -69,26 +65,13 @@ async function respondInternal(
       };
     const parameterError = validateParameters(request.settings.parameters ?? []);
     if (parameterError) return { status: "failed", text: "", error: parameterError, ms: performance.now() - start };
-    const parameters = request.settings.parameters ? parameterPayload(request.settings.parameters) : { max_output_tokens: request.settings.maxTokens };
-    const reserved = ["model", "store", "instructions", "input", "text", "reasoning"];
-    if (reserved.some((name) => Object.hasOwn(parameters, name)))
-      return { status: "failed", text: "", error: "A parameter conflicts with fields managed by OpenAI.", ms: performance.now() - start };
-    const effort = parameters.reasoning_effort;
-    if (effort !== undefined && request.settings.reasoning)
-      return { status: "failed", text: "", error: "A parameter conflicts with the configured OpenAI reasoning setting.", ms: performance.now() - start };
-    const { reasoning_effort: _effort, ...otherParameters } = parameters;
+    const generation = generationParameterPayload(request.settings.parameters ?? [], request.settings.reasoning);
     const body: Record<string, unknown> = {
       model: request.settings.model,
       store: false,
       instructions: request.instructions,
       input: request.input,
-      ...otherParameters,
-      ...(effort !== undefined ? { reasoning: { effort } } : {}),
-      ...(capabilities(request.settings.model)?.reasoningEfforts.includes(
-        request.settings.reasoning || "",
-      ) && request.settings.reasoning
-        ? { reasoning: { effort: request.settings.reasoning } }
-        : {}),
+      ...cloudGenerationFields("responses", generation, request.settings.parameters === undefined ? request.settings.maxTokens : undefined),
       ...(request.schema
         ? {
             text: {
@@ -103,14 +86,15 @@ async function respondInternal(
         : {}),
     };
     onDispatch(body);
-    const dispatched = withServerTime(body, await requestClock(controller.signal));
+    const dispatched = withServerTime(body, await requestClock(deadline.signal));
     const requestBody = JSON.stringify(dispatched);
       capture.request({provider:"openai",model:request.settings.model,method:"POST",endpoint,body:JSON.parse(requestBody)});
+    deadline.signal.throwIfAborted();
     const res = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
       credentials: "omit",
-      signal: controller.signal,
+      signal: deadline.signal,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
@@ -119,37 +103,24 @@ async function respondInternal(
     });
     capture.response({status:res.status,representation:"body-not-captured"});
     if (!res.ok) {
-      let detail = "";
-      {
-        try {
-          const payload = await res.json();
-          capture.response({status:res.status,representation:"json",body:payload});
-          const message = typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? payload?.message;
-          if (typeof message === "string") detail = sanitizeFailureText(message, key);
-        } catch {
-          /* Use the sanitized status message. */
-        }
-      }
+      const payload = await Promise.resolve().then(() => res.json()).catch(() => null);
+      if (payload !== null) capture.response({status:res.status,representation:"json",body:payload});
+      const failure = responseFailure(res, payload, key);
       return {
-        status: "failed",
-        text: "",
-        error: detail ? `OpenAI request failed (${res.status}): ${detail}` : statusError(res.status),
+        ...responseBilling("openai", payload, endpoint === DEFAULT_ENDPOINTS.openai, key),
+        status: "failed", text: "", failure,
+        error: failure.providerMessage ? `OpenAI request failed (${res.status}): ${failure.providerMessage}` : statusError(res.status),
         ms: performance.now() - start,
       };
     }
     const data = await res.json();
     capture.response({status:res.status,representation:"json",body:data});
-    actualModel = typeof data.model === "string" ? data.model : undefined;
-    usage = billingUsage("openai", data.usage, data.service_tier);
-    if (usage && endpoint !== DEFAULT_ENDPOINTS.openai) usage.billingIncomplete = true;
+    ({ actualModel, usage } = responseBilling("openai", data, endpoint === DEFAULT_ENDPOINTS.openai, key));
     const content = (Array.isArray(data.output) ? data.output : []).flatMap(
       (v: { content?: unknown[] }) =>
         Array.isArray(v.content) ? v.content : [],
     ) as { type: string; text?: string }[];
-    text = content
-      .filter((c) => c.type === "output_text" && typeof c.text === "string")
-      .map((c) => c.text)
-      .join("\n");
+    text = responsesOutputText(data);
     if (content.some((c) => c.type === "refusal"))
       return {
         status: "failed",
@@ -197,17 +168,17 @@ async function respondInternal(
     };
   } catch {
     return {
-      status: timedOut ? "timed-out" : "failed",
-      ...(timedOut ? {failure:{category:"timeout" as const,summary:"The request timed out.",timeoutMs:requestTimeoutMs}} : {}),
+      status: deadline.timedOut ? "timed-out" : "failed",
+      ...(deadline.timedOut ? {failure:{category:"timeout" as const,summary:"The request timed out.",timeoutMs:defaultProviderRequestTimeoutMs}} : {}),
       text,
       usage,
-      error: timedOut
-        ? "Request timed out after 120 seconds. A remote request may still be billable."
-        : "Request could not complete. Check network, browser restrictions, and configuration. No automatic retry was made.",
+      error: deadline.timedOut
+        ? `Request timed out after ${defaultProviderRequestTimeoutMs / 1000} seconds. A remote request may still be billable.`
+        : request.signal?.aborted ? "Request cancelled." : "Request could not complete. Check network, browser restrictions, and configuration. No automatic retry was made.",
       ms: performance.now() - start,
     };
   } finally {
-    clearTimeout(timer);
+    deadline.close();
   }
 }
 

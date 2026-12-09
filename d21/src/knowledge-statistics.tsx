@@ -648,9 +648,9 @@ export function HistoryOverview({
               borderRadius: "50%",
               display: "grid",
               placeItems: "center",
-              background: total
-                ? `conic-gradient(#1976d2 ${pc}%, #9e9e9e 0)`
-                : "conic-gradient(#ddd 100%,#ddd 0)",
+              background: theme => total
+                ? `conic-gradient(${theme.palette.primary.main} ${pc}%, ${theme.palette.action.disabled} 0)`
+                : theme.palette.action.disabledBackground,
             }}
           >
             <Box

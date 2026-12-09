@@ -70,7 +70,9 @@ export function UploadDocuments({
   close,
   generateMissing,
   batches,
+  visible = true,
 }: DialogProps & {
+  visible?: boolean;
   generateMissing: (
     ids: string[],
     strategies: readonly Strategy[],
@@ -142,7 +144,7 @@ export function UploadDocuments({
   }
   return (
     <Dialog
-      open
+      open={visible}
       fullWidth
       maxWidth="sm"
       onClose={() => {
@@ -470,9 +472,10 @@ export function DocumentManager({
   batches,
   docs,
   refresh,
-  close,
   index,
-}: DialogProps & { batches: ChunkBatch[]; index: IndexState }) {
+  visible: panelVisible = true,
+  onAdd,
+}: Omit<DialogProps, "close"> & { batches: ChunkBatch[]; index: IndexState; visible?: boolean; onAdd: () => void }) {
   const [expanded, setExpanded] = useState(""),
     [confirm, setConfirm] = useState<DocumentRecord>(),
     [busy, setBusy] = useState(false),
@@ -497,195 +500,190 @@ export function DocumentManager({
       setBusy(false);
     }
   }
+  const content = (
+    <Stack spacing={1.5}>
+      {error && <Alert severity="error">{error}</Alert>}
+      {!docs.length && (
+        <Typography>
+          No documents. Add files to start your collection.
+        </Typography>
+      )}
+      <Stack direction={{ xs: "column", sm: "row" }} gap={1}>
+        <TextField
+          fullWidth
+          size="small"
+          label="Search documents"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <TextField
+          select
+          size="small"
+          sx={{ minWidth: 170 }}
+          label="File type"
+          value={type || "all"}
+          onChange={(e) =>
+            setType(e.target.value === "all" ? "" : e.target.value)
+          }
+        >
+          <MenuItem value="all">All types</MenuItem>
+          {[...new Set(docs.map(fileType))].sort().map((t) => (
+            <MenuItem key={t} value={t}>
+              {t}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+      {(query || type) && (
+        <Typography variant="caption">
+          {visible.length} of {docs.length} documents
+        </Typography>
+      )}
+      {visible.map((d) => {
+        const open = expanded === d.document_id;
+        const states = strategies.map((s) =>
+          lifecycle(d, s, batches, index),
+        );
+        return (
+          <Box key={d.document_id} sx={{ position: "relative" }}>
+            <Accordion
+              variant="outlined"
+              disableGutters
+              expanded={open}
+              onChange={(_, v) => setExpanded(v ? d.document_id : "")}
+              sx={{ borderRadius: 1, "&:before": { display: "none" } }}
+            >
+              <AccordionSummary
+                aria-controls={"details-" + d.document_id}
+                id={"summary-" + d.document_id}
+                sx={{
+                  "& .MuiAccordionSummary-content": {
+                    display: "block",
+                    my: 1,
+                  },
+                }}
+              >
+                <Stack gap={0.5}>
+                  <Stack
+                    direction="row"
+                    gap={1}
+                    alignItems="center"
+                    sx={{ pr: 4 }}
+                  >
+                    <FileIcon doc={d} />
+                    <Box>
+                      <Typography
+                        variant="subtitle2"
+                        sx={{ overflowWrap: "anywhere" }}
+                      >
+                        {d.file_name}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                      >
+                        {fileType(d)} · {fileSize(d.file_size)} ·{" "}
+                        {new Date(d.created_at).toLocaleString()}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                  <Stack
+                    direction="row"
+                    gap={0.5}
+                    flexWrap="wrap"
+                    alignItems="center"
+                  >
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={"Preparation · " + d.processing_status}
+                      color={
+                        d.processing_status === "Failed"
+                          ? "error"
+                          : "default"
+                      }
+                    />
+                    {strategies.map((s, i) => (
+                      <Chip
+                        key={s}
+                        size="small"
+                        label={s + " · " + states[i].state}
+                        color={
+                          states[i].available ? "success" : "default"
+                        }
+                      />
+                    ))}
+                  </Stack>
+                  <ExpandMore
+                    fontSize="small"
+                    sx={{
+                      alignSelf: "center",
+                      transform: open ? "rotate(180deg)" : "none",
+                    }}
+                  />
+                </Stack>
+              </AccordionSummary>
+              {open && (
+                <AccordionDetails>
+                  <Stack spacing={1}>
+                    <Typography variant="body2">
+                      Preparation · {d.processing_status} · Preflight ·{" "}
+                      {d.validation}
+                    </Typography>
+                    {states.map(({ state, batch, lastIndexedAt, error }, i) => (
+                      <Box key={strategies[i]}>
+                        <Typography variant="body2">
+                          {strategies[i]} · {batch?.summary?.count ?? 0}{" "}
+                          chunks · {batch?.status ?? "No active batch"} ·{" "}
+                          {state}
+                          {lastIndexedAt &&
+                            " · Last indexed " +
+                              new Date(lastIndexedAt).toLocaleString()}
+                        </Typography>
+                        {error && error !== d.error && (
+                          <Alert severity="error">{error}</Alert>
+                        )}
+                      </Box>
+                    ))}
+                    {d.error && <Alert severity="error">{d.error}</Alert>}
+                    {d.processing_status === "Failed" && (
+                      <Button
+                        disabled={busy}
+                        onClick={() => void action(d.document_id, true)}
+                      >
+                        Retry processing
+                      </Button>
+                    )}
+                    <DocumentPreview record={d} />
+                  </Stack>
+                </AccordionDetails>
+              )}
+            </Accordion>
+            <IconButton
+              aria-label={"Delete " + d.file_name}
+              color="error"
+              size="small"
+              disabled={busy || isProcessing(d.processing_status)}
+              sx={{ position: "absolute", top: 6, right: 8 }}
+              onClick={() => setConfirm(d)}
+            >
+              <DeleteOutline fontSize="small" />
+            </IconButton>
+          </Box>
+        );
+      })}
+    </Stack>
+  );
   return (
     <>
-      <Dialog
-        open
-        fullWidth
-        maxWidth="md"
-        onClose={close}
-        aria-labelledby="kb-docs-title"
-      >
-        <DialogTitle id="kb-docs-title">Documents ({docs.length})</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={1.5}>
-            {error && <Alert severity="error">{error}</Alert>}
-            {!docs.length && (
-              <Typography>
-                No documents. Add files to start your collection.
-              </Typography>
-            )}
-            <Stack direction={{ xs: "column", sm: "row" }} gap={1}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Search documents"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <TextField
-                select
-                size="small"
-                sx={{ minWidth: 170 }}
-                label="File type"
-                value={type || "all"}
-                onChange={(e) =>
-                  setType(e.target.value === "all" ? "" : e.target.value)
-                }
-              >
-                <MenuItem value="all">All types</MenuItem>
-                {[...new Set(docs.map(fileType))].sort().map((t) => (
-                  <MenuItem key={t} value={t}>
-                    {t}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Stack>
-            {(query || type) && (
-              <Typography variant="caption">
-                {visible.length} of {docs.length} documents
-              </Typography>
-            )}
-            {visible.map((d) => {
-              const open = expanded === d.document_id;
-              const states = strategies.map((s) =>
-                lifecycle(d, s, batches, index),
-              );
-              return (
-                <Box key={d.document_id} sx={{ position: "relative" }}>
-                  <Accordion
-                    variant="outlined"
-                    disableGutters
-                    expanded={open}
-                    onChange={(_, v) => setExpanded(v ? d.document_id : "")}
-                    sx={{ borderRadius: 1, "&:before": { display: "none" } }}
-                  >
-                    <AccordionSummary
-                      aria-controls={"details-" + d.document_id}
-                      id={"summary-" + d.document_id}
-                      sx={{
-                        "& .MuiAccordionSummary-content": {
-                          display: "block",
-                          my: 1,
-                        },
-                      }}
-                    >
-                      <Stack gap={0.5}>
-                        <Stack
-                          direction="row"
-                          gap={1}
-                          alignItems="center"
-                          sx={{ pr: 4 }}
-                        >
-                          <FileIcon doc={d} />
-                          <Box>
-                            <Typography
-                              variant="subtitle2"
-                              sx={{ overflowWrap: "anywhere" }}
-                            >
-                              {d.file_name}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {fileType(d)} · {fileSize(d.file_size)} ·{" "}
-                              {new Date(d.created_at).toLocaleString()}
-                            </Typography>
-                          </Box>
-                        </Stack>
-                        <Stack
-                          direction="row"
-                          gap={0.5}
-                          flexWrap="wrap"
-                          alignItems="center"
-                        >
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            label={"Preparation · " + d.processing_status}
-                            color={
-                              d.processing_status === "Failed"
-                                ? "error"
-                                : "default"
-                            }
-                          />
-                          {strategies.map((s, i) => (
-                            <Chip
-                              key={s}
-                              size="small"
-                              label={s + " · " + states[i].state}
-                              color={
-                                states[i].available ? "success" : "default"
-                              }
-                            />
-                          ))}
-                        </Stack>
-                        <ExpandMore
-                          fontSize="small"
-                          sx={{
-                            alignSelf: "center",
-                            transform: open ? "rotate(180deg)" : "none",
-                          }}
-                        />
-                      </Stack>
-                    </AccordionSummary>
-                    {open && (
-                      <AccordionDetails>
-                        <Stack spacing={1}>
-                          <Typography variant="body2">
-                            Preparation · {d.processing_status} · Preflight ·{" "}
-                            {d.validation}
-                          </Typography>
-                          {states.map(({ state, batch, lastIndexedAt, error }, i) => (
-                            <Box key={strategies[i]}>
-                              <Typography variant="body2">
-                                {strategies[i]} · {batch?.summary?.count ?? 0}{" "}
-                                chunks · {batch?.status ?? "No active batch"} ·{" "}
-                                {state}
-                                {lastIndexedAt &&
-                                  " · Last indexed " +
-                                    new Date(lastIndexedAt).toLocaleString()}
-                              </Typography>
-                              {error && error !== d.error && (
-                                <Alert severity="error">{error}</Alert>
-                              )}
-                            </Box>
-                          ))}
-                          {d.error && <Alert severity="error">{d.error}</Alert>}
-                          {d.processing_status === "Failed" && (
-                            <Button
-                              disabled={busy}
-                              onClick={() => void action(d.document_id, true)}
-                            >
-                              Retry processing
-                            </Button>
-                          )}
-                          <DocumentPreview record={d} />
-                        </Stack>
-                      </AccordionDetails>
-                    )}
-                  </Accordion>
-                  <IconButton
-                    aria-label={"Delete " + d.file_name}
-                    color="error"
-                    size="small"
-                    disabled={busy || isProcessing(d.processing_status)}
-                    sx={{ position: "absolute", top: 6, right: 8 }}
-                    onClick={() => setConfirm(d)}
-                  >
-                    <DeleteOutline fontSize="small" />
-                  </IconButton>
-                </Box>
-              );
-            })}
+      <Paper variant="outlined" sx={{ p: 2 }}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={2}>
+            <Typography component="h3" variant="h6">Documents ({docs.length})</Typography>
+            <Button variant="contained" onClick={onAdd}>Upload documents</Button>
           </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close}>Close</Button>
-        </DialogActions>
-      </Dialog>
-      {confirm && (
+          {content}
+        </Paper>
+      {panelVisible && confirm && (
         <Dialog
           open
           onClose={() => {

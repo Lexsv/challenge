@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { respond } from "./openai";
 import { createProviderRegistry, ProviderRegistry } from "./provider-registry";
 import { type Expert } from "./models";
@@ -12,7 +12,10 @@ import { ParticipantDetails } from "./results";
 // Snapshot serialization fixture: this mock explicitly declares these options valid.
 const provider = createProviderRegistry().get("openai")!;
 const registry = new ProviderRegistry([
-  { ...provider, validate: provider.validateHistorical! },
+  { ...provider, validate: provider.validateHistorical!, capabilities(model) {
+    const known = provider.capabilities(model);
+    return known && {...known, supportedParameters:{temperature:true,top_p:true}};
+  } },
 ]);
 const parameter = (key: string, value: string, enabled = true) => ({
   id: key,
@@ -30,10 +33,7 @@ const makeExpert = (id: string, temp: number): Expert => ({
   parameters: [
     parameter("max_output_tokens", "8000"),
     parameter("temperature", String(temp)),
-    parameter(
-      "custom_option",
-      '{"items":[1,true,"example"],"nested":{"count":2}}',
-    ),
+    parameter("top_p", "0.75"),
     parameter("disabled", "55", false),
   ],
 });
@@ -98,20 +98,15 @@ describe("execution parameter snapshots", () => {
       expect(snapshot.temperature).toBe(temperature);
       expect(snapshot.max_output_tokens).toBe(8000);
       expect(snapshot.reasoning).toEqual({ effort: "low" });
-      expect(snapshot.custom_option).toEqual({
-        items: [1, true, "example"],
-        nested: { count: 2 },
-      });
+      expect(snapshot.top_p).toBe(0.75);
       expect(snapshot).not.toHaveProperty("disabled");
       expect(snapshot).not.toHaveProperty("input");
       expect(Object.isFrozen(snapshot)).toBe(true);
-      expect(Object.isFrozen(snapshot.custom_option)).toBe(true);
       const html = renderToStaticMarkup(
         <ExecutionParametersReport parameters={snapshot} />,
       );
       expect(html).toContain(`>${temperature}<`);
-      expect(html).toContain("custom_option");
-      expect(html).toContain("&quot;count&quot;: 2");
+      expect(html).toContain("top_p");
     },
   );
   it("preserves distinct snapshots after expert edits, with no invented legacy data", async () => {

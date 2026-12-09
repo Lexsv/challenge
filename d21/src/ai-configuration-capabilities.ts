@@ -1,16 +1,17 @@
+import { validateModelConfiguration } from "./provider-registry.ts";
 import {
   aiComponents,
   type AiComponentId,
   type AiModelAssignment,
 } from "./ai-configuration-contract.ts";
-import { managerContextBudget } from "./manager-llm-adapter.ts";
+import { managerContextBudget, managerParameterProblem } from "./manager-llm-adapter.ts";
 import type { ProviderRegistry } from "./provider-registry.ts";
 
 /** Checks the requirements inherent to the component. Request-specific checks still run at dispatch. */
 export function aiAssignmentProblem(
   registry: ProviderRegistry,
   id: AiComponentId,
-  { providerId, modelId }: AiModelAssignment,
+  { providerId, modelId, parameters }: AiModelAssignment,
 ): string | undefined {
   const component = aiComponents[id];
   const provider = registry.get(providerId);
@@ -18,6 +19,7 @@ export function aiAssignmentProblem(
     return "This provider is unavailable for execution.";
 
   if (component.kind === "embedding") {
+    if (parameters?.length) return "Embedding models have no configurable overrides.";
     if (!provider.embeddingCatalog?.().includes(modelId))
       return "This model has no supported embedding execution path.";
     return;
@@ -35,6 +37,10 @@ export function aiAssignmentProblem(
     return "This model has no compatible completion capability.";
   if (component.kind === "structured" && !capabilities.structuredOutput)
     return "This component requires structured output.";
+  const parameterProblem = ["architect", "experimentEvaluator"].includes(id)
+    ? parameters && validateModelConfiguration(provider, { provider: providerId, model: modelId, maxTokens: Math.min(4096, capabilities.maxOutputTokens), parameters })
+    : managerParameterProblem({ providerId, model: modelId, registry, parameters });
+  if (parameterProblem) return parameterProblem;
   if (
     component.kind === "rag" ||
     component.kind === "chat" ||
@@ -46,7 +52,7 @@ export function aiAssignmentProblem(
     const { inputBudget } = managerContextBudget({
       providerId,
       model: modelId,
-      registry,
+      registry, parameters,
     });
     if (inputBudget === undefined || inputBudget <= 0)
       return "This component requires a known context budget.";

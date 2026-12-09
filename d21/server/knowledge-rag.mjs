@@ -1,3 +1,5 @@
+import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
+import { readParameterRows } from "../src/api-parameters.ts";
 import { isActiveProvider } from "../src/active-providers.ts";
 import {
   analyzeQuestion,
@@ -13,7 +15,7 @@ import { inputTokens } from "./knowledge-embeddings.mjs";
 import { strategies } from "../src/knowledge-chunk-config.ts";
 import {
   createManagerLlmAdapter,
-  managerContextBudget,
+  managerContextBudget, managerParameterProblem, managerOutputFields,
   estimateManagerRequest,
   ManagerProviderError,
 } from "../src/manager-llm-adapter.ts";
@@ -50,14 +52,16 @@ export function conversationalAdapter(
         400,
       );
   };
-  const validateSettings = (providerId, model) => {
+  const validateSettings = (providerId, model, parameters) => {
     selection(providerId, model);
     const config = {
       providerId,
       model,
       registry,
-      maxOutputTokens: ragConfig.maxOutputTokens,
+      maxOutputTokens: ragConfig.maxOutputTokens, parameters,
     };
+    const problem = managerParameterProblem(config);
+    if (problem) throw new DocumentProblem(problem, 422);
     const { replyTokens, inputBudget } = managerContextBudget(config);
     if (!inputBudget)
       throw new DocumentProblem(
@@ -66,7 +70,7 @@ export function conversationalAdapter(
     return { config, replyTokens };
   };
   const preparing = new Map();
-  const prepare = async (provider, model) => {
+  const prepare = async (provider, model, parameters) => {
     selection(provider, model, provider === "openai"); // Unknown catalog entries may be resolved by public discovery; invalid provider/input never is.
     const metadata = registry.capabilitiesFor(provider, model);
     const budget = managerContextBudget({
@@ -93,10 +97,10 @@ export function conversationalAdapter(
         if (preparing.get(key) === pending) preparing.delete(key);
       }
     }
-    return validateSettings(provider, model);
+    return validateSettings(provider, model, parameters);
   };
   const factory = async (providerId, model, diagnostics, purpose = {}) => {
-    await prepare(providerId, model);
+    const { config, replyTokens } = await prepare(providerId, model, purpose.parameters);
     if (
       purpose.analysis &&
       registry.capabilitiesFor(providerId, model)?.structuredOutput !== true
@@ -105,17 +109,14 @@ export function conversationalAdapter(
         "Query Analysis requires a model with known structured-output support.",
         422,
       );
-    const { config, replyTokens } = validateSettings(providerId, model);
     const adapter = createManagerLlmAdapter({
       ...config,
       apiKey: "",
+      signal: purpose.signal,
       transportSupportsDispatchGuard: options.guardedTransport === true,
       transport: (id, body, guard) => {
         const { tools, tool_choice, ...request } = body; // Single-turn text only.
-        const bound =
-          id === "openai"
-            ? { max_output_tokens: replyTokens }
-            : id === "ollama" ? {options:{...request.options,num_predict:replyTokens}} : { max_completion_tokens: replyTokens };
+        const bound = managerOutputFields(id, request, replyTokens);
         const format = purpose.analysis
           ? id === "openai"
             ? {
@@ -134,7 +135,7 @@ export function conversationalAdapter(
           id,
           { ...request, ...bound, ...format },
           undefined,
-          undefined,
+          purpose.signal && AbortSignal.any([purpose.signal, AbortSignal.timeout(defaultProviderRequestTimeoutMs)]),
           guard,
           diagnostics,
         );
@@ -148,8 +149,8 @@ export function conversationalAdapter(
   return Object.assign(factory, {
     validate: validateSettings,
     prepare,
-    async analysisSettings(provider, model, question = "") {
-      await prepare(provider, model);
+    async analysisSettings(provider, model, question = "", parameters) {
+      const { config } = await prepare(provider, model, parameters);
       const capability = registry.capabilitiesFor(provider, model);
       const unavailable = () => new DocumentProblem(
         "Query Analysis requires the selected model to support structured output and a sufficient context/output budget. Select a compatible model or disable Query Analysis; no alternative model will be used.",
@@ -158,7 +159,6 @@ export function conversationalAdapter(
       if (capability?.structuredOutput !== true ||
           !Number.isSafeInteger(capability.maxOutputTokens) ||
           capability.maxOutputTokens < ragConfig.maxOutputTokens) throw unavailable();
-      const { config } = validateSettings(provider, model);
       const estimate = await estimateManagerRequest({...config, messages: analysisMessages(question), tools: []});
       const schema = await estimateContextInput(model, analysisSchema);
       if (estimate.replyTokens < ragConfig.maxOutputTokens ||
@@ -237,7 +237,7 @@ export class RagService {
     Object.assign(this, { retrieval, adapter, context, history, lexical });
     this.hybrid = lexical ? new HybridRetrievalService(retrieval, lexical) : null;
   }
-  async ask(input) {
+  async ask(input, signal) {
     validate(input);
     const q={...input,retrievalInputs:undefined,queryAnalysis:input.enabled && input.queryAnalysis===true,documentIds:Array.isArray(input.documentIds)?[...input.documentIds]:input.documentIds,retrievalMode:input.retrievalMode??"vector",...(input.retrievalMode==="lexical"?{threshold:null}:{})};
     if (q.retrievalMode === "hybrid") Object.assign(q, { vectorTopK:q.vectorTopK??ragConfig.vectorTopK, lexicalTopK:q.lexicalTopK??ragConfig.lexicalTopK, finalTopK:q.finalTopK??ragConfig.finalTopK, topK:q.finalTopK??ragConfig.finalTopK });
@@ -270,7 +270,7 @@ export class RagService {
     };
     const requestKey = JSON.stringify([
       q.provider,
-      q.model,
+      q.model, q.parameters,
       q.question.trim(), q.queryAnalysis,
       q.enabled ? [q.retrievalMode, q.strategy, q.topK, q.vectorTopK, q.lexicalTopK, q.finalTopK, q.threshold, Array.isArray(q.documentIds)?[...q.documentIds].sort():q.documentIds??null] : false,
     ]);
@@ -298,18 +298,18 @@ export class RagService {
         else retrieval.scope?.(q,{});
       }
       if (q.enabled && (q.retrievalMode === "hybrid" || q.queryAnalysis)) {
-        await this.adapter.prepare?.(q.provider,q.model);
-        this.adapter.validate?.(q.provider,q.model);
+        await this.adapter.prepare?.(q.provider,q.model,q.parameters);
+        this.adapter.validate?.(q.provider,q.model,q.parameters);
       }
       let adapter;
       if (!q.enabled || q.retrievalMode !== "hybrid") {
-        adapter = await this.adapter(q.provider, q.model, diagnostics);
+        adapter = await this.adapter(q.provider, q.model, diagnostics, { parameters: q.parameters, ...(signal && {signal}) });
         stats.generationParameters=adapter.generationParameters??null;
       }
       let search=q;
       if(q.queryAnalysis) {
         stage="analysis";
-        await analyzeQuestion(q,this.adapter,analysis,progress);
+        await analyzeQuestion(q,this.adapter,analysis,progress,signal);
         search=q.retrievalMode==="hybrid" ? {...q,retrievalInputs:analysis.retrievalInputs} : {...q,question:analysis.retrievalInputs[q.retrievalMode==="lexical"?"lexical":"vector"]};
       }
       if (q.enabled) {
@@ -337,7 +337,7 @@ export class RagService {
           };
       }
       if (!adapter) {
-        adapter = await this.adapter(q.provider, q.model, diagnostics);
+        adapter = await this.adapter(q.provider, q.model, diagnostics, { parameters: q.parameters, ...(signal && {signal}) });
         stats.generationParameters=adapter.generationParameters??null;
       }
       let messages;
@@ -472,7 +472,7 @@ export class RagService {
   }
 }
 export function ragRoutes(service, options = {}) {
-  return async (req, path, reply) => {
+  return async (req, path, reply, interactiveSignal) => {
     if (path !== ragRoute) return false;
     if (req.method !== "POST" || !localUiRequest(req, "knowledge")) {
       reply(req.method === "POST" ? 403 : 405, {
@@ -495,8 +495,15 @@ export function ragRoutes(service, options = {}) {
         if (problem) throw new DocumentProblem(problem, 422);
         input.provider = assignment.providerId;
         input.model = assignment.modelId;
+        input.parameters = assignment.parameters;
       }
-      const { status, body } = await service.ask(input);
+      if (input?.parameters !== undefined) {
+        const parameters = readParameterRows(input.parameters);
+        if (!parameters) throw new DocumentProblem("Invalid model parameter overrides.", 400);
+        input.parameters = parameters;
+      }
+      const signal = interactiveSignal?.();
+      const { status, body } = await service.ask(input, signal);
       reply(status, body);
     } catch (e) {
       reply(e.status ?? 500, {

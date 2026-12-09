@@ -9,13 +9,13 @@ import { ManagerAgent } from './manager-agent';
 import { createManagerLlmAdapter, managerContextBudget } from './manager-llm-adapter';
 import { createBuiltInToolRegistry } from './tool-runtime';
 import { createProviderRegistry } from './provider-registry';
-import { emptySession } from './session-api';
+import { emptySession } from './week3-session-api';
 import { restoreHistory, type HistoryEvent } from './conversation-history';
 import { aggregateSessionStats, sessionContextReduction } from './session-stats';
 import { SessionStatsContent } from './session-stats-panel';
 import { estimateContextInput } from './token-meter';
 import { sessionLimitOnClose } from './session-limit';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
 
 it('saves only valid on-close limits', () => {
  for(const draft of ['', ' ', '-1', '1.1', 'NaN', 'Infinity']) expect(sessionLimitOnClose(draft,1000)).toBe(1000);
@@ -35,7 +35,7 @@ it('runs real Manager compaction under 1,000 tokens, persists answer metrics, re
  };
  const stop=()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
  const api=async(path='',method='GET',body?:unknown)=>{
-  const response=await fetch(base+'/api/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await fetch(base+'/api/week3/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
   expect(response.ok).toBe(true);return response.json();
  };
  try {
@@ -121,7 +121,7 @@ for (const mode of ['fits', 'large-recent-turns', 'hard-budget'] as const) it(`C
  const address=server.address(); if(!address || typeof address==='string')throw Error('No port');
  const base=`http://127.0.0.1:${address.port}`;
  const api=async(path='',method='GET',body?:unknown)=>{
-  const response=await fetch(base+'/api/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await fetch(base+'/api/week3/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
   expect(response.ok).toBe(true); return response.json();
  };
  try {
@@ -178,7 +178,7 @@ it('persists a completed answer longer than the input limit and compacts it befo
  let server:ReturnType<typeof createSessionServer>;let base='';
  const start=async()=>{server=createSessionServer(join(folder,'sessions.sqlite'),{credentialStore:{status:async()=>false,read:async()=>{throw Error('Empty fake store')},save:async()=>{},forget:async()=>{}}});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();if(!addr||typeof addr==='string')throw Error('No address');base=`http://127.0.0.1:${addr.port}`;};
  const stop=()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
- const api=async(path='',method='GET',body?:unknown)=>{const r=await fetch(base+'/api/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});expect(r.ok).toBe(true);return r.json()};
+ const api=async(path='',method='GET',body?:unknown)=>{const r=await fetch(base+'/api/week3/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});expect(r.ok).toBe(true);return r.json()};
  try{
   await start();const session=await api('','POST');const state=emptySession(session);
   const {ToolRegistry}=await import('./tool-runtime');const tools=new ToolRegistry();const bodies:any[]=[];
@@ -194,7 +194,7 @@ it('persists a completed answer longer than the input limit and compacts it befo
   expect(aggregateSessionStats(restored).lastAnswer?.sentInputTokens).toBe(firstEstimate);expect(aggregateSessionStats(restored).output.knownTokens).toBe(1500);
   const statsHtml=renderToStaticMarkup(createElement(SessionStatsContent,{stats:aggregateSessionStats(restored),context:managerContextBudget(config)}));
   expect(statsHtml).toMatch(new RegExp(`Last request</dt><dd[^>]*>≈${firstEstimate}<`));expect(statsHtml).toMatch(/Output<\/dt><dd[^>]*>1,500/);
-  const {ChatRunLog}=await import('./chat-run-log');const chatHtml=renderToStaticMarkup(createElement(ChatRunLog,{events:buildWeek2Timeline(restored,tools)}));expect(chatHtml).toContain(longAnswer.trim());
+  const {ChatRunLog}=await import('./chat-run-log');const chatHtml=renderToStaticMarkup(createElement(ChatRunLog,{events:buildConversationTimeline(restored,tools)}));expect(chatHtml).toContain(longAnswer.trim());
   const dialogue=await estimateContextInput(config.model,restored.messages.map(m=>({role:m.role,content:m.text})));expect(dialogue.estimatedInputTokens).toBeGreaterThan(200);
   const follow=await manager.run({state:restored,userText:'Continue.',onEvent});expect(follow.error).toBeUndefined();
   expect(bodies.some(b=>b.input.some((m:any)=>m.role==='system'))).toBe(false);
@@ -217,7 +217,7 @@ it('sends above the custom target when the model budget allows it',async()=>{
 it('shortens only dispatched current input and keeps the original in SQLite',async()=>{
  const folder=await mkdtemp(join(tmpdir(),'d8-short-input-'));const server=createSessionServer(join(folder,'sessions.sqlite'),{credentialStore:{status:async()=>false,read:async()=>{throw Error('Empty fake store')},save:async()=>{},forget:async()=>{}}});
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();if(!addr||typeof addr==='string')throw Error('No address');const base=`http://127.0.0.1:${addr.port}`;
- const api=async(path='',method='GET',body?:unknown)=>{const r=await fetch(base+'/api/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});expect(r.ok).toBe(true);return r.json()};
+ const api=async(path='',method='GET',body?:unknown)=>{const r=await fetch(base+'/api/week3/sessions'+path,{method,headers:{Origin:base,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});expect(r.ok).toBe(true);return r.json()};
  try{
   const session=await api('','POST');const state=emptySession(session);const tools=createBuiltInToolRegistry();const registry=createProviderRegistry();registry.get('opencode-console')!.limits=()=>({contextWindow:6000,maxOutputTokens:4096});const requests:any[]=[];
   const fetcher=vi.fn(async(_url:unknown,init?:RequestInit)=>{requests.push(JSON.parse(String(init?.body)));return new Response(JSON.stringify({choices:[{message:{content:'Complete.'},finish_reason:'stop'}],usage:{prompt_tokens:30,completion_tokens:10}}))}) as typeof fetch;

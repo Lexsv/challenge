@@ -1,3 +1,5 @@
+import { ModelParametersEditor } from "./model-parameters-editor";
+import type { ProviderRegistry } from "./provider-registry";
 import {
   embeddingConnection,
   verifyEmbeddingConnection,
@@ -212,6 +214,7 @@ export function IndexPanel({
   selectedModel,
   onModelChange,
   systemAssigned = false,
+  registry,
 }: {
   batches: ChunkBatch[];
   docIds: string[];
@@ -220,6 +223,7 @@ export function IndexPanel({
   selectedModel?: EmbeddingModel;
   onModelChange?: (model: EmbeddingModel) => void;
   systemAssigned?: boolean;
+  registry?: ProviderRegistry;
 }) {
   const local = !!selectedModel && embeddingProfile(selectedModel)?.provider === "ollama";
   const configuration = local ? localProviderConfiguration : providerConfiguration;
@@ -820,6 +824,8 @@ export function IndexPanel({
               </MenuItem>
             ))}
           </TextField>
+          {registry && <ModelParametersEditor registry={registry} embedding
+            settings={{ provider: configuration.provider, model: embeddingProfile(model)?.modelId ?? model }} />}
           <Tooltip title={generateHint} describeChild>
             <span
               style={{ display: "block" }}

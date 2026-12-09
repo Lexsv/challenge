@@ -1,3 +1,4 @@
+import type { ApiParameter } from "./api-parameters";
 export type Permission = { connectionId: string; toolId: string };
 export type ToolChoice = Permission & {
   server: string;
@@ -17,6 +18,7 @@ export type Task = {
 
   provider: string;
   model: string;
+  parameters?: ApiParameter[];
   instructions: string;
   timezone: string;
   schedule: Schedule;

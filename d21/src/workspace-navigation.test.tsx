@@ -1,4 +1,3 @@
-import { appConfig, laboratoryWeeks } from "./app-config.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
@@ -22,8 +21,7 @@ it.each(pages)("names the $label workspace and exposes the bell only in Labs", (
     </WorkspaceShell>
   );
   const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
-  expect(header.indexOf(appConfig.dayLabel)).toBeGreaterThan(header.indexOf("</h1>"));
-  expect(header).not.toContain("Week 5 · Day 21");
+  expect(header).not.toMatch(/(?:Week|Day) \d/);
   expect(header).not.toContain("Scheduler &amp; Background Tasks");
   expect(header).toMatch(new RegExp("<h1[^>]*>" + label + "</h1>"));
   expect(header.includes('aria-label="Notifications, 0 unread"')).toBe(id === "lab");
@@ -44,10 +42,4 @@ it("sidebar control invokes its toggle and saves the chosen mode",()=>{
  const onToggle=vi.fn();const element=SidebarToggle({expanded:false,onToggle});
  const button=element.props.children as {props:{onClick:()=>void}};button.props.onClick();expect(onToggle).toHaveBeenCalledOnce();
  const setItem=vi.fn();try{vi.stubGlobal("localStorage",{setItem});persistSidebarPreference(true);persistSidebarPreference(false);expect(setItem.mock.calls).toEqual([["workspace.sidebar.expanded","true"],["workspace.sidebar.expanded","false"]]);}finally{vi.unstubAllGlobals();}
-});
-
-it.each(laboratoryWeeks)("renders the configured subtitle for $label",({dayLabel})=>{
- const html=renderToStaticMarkup(<WorkspaceShell pages={pages} selected="lab" dayLabel={dayLabel} providerProblem={false} onSelect={()=>{}}><p>Laboratory</p></WorkspaceShell>);
- const header=html.slice(html.indexOf("<header"),html.indexOf("</header>"));
- expect(header).toContain(dayLabel);expect(header).not.toContain("Day 21–22");
 });

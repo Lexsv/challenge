@@ -1,12 +1,8 @@
 import type { HistoryEvent } from "./conversation-history";
 import type { ManagerConversationState } from './manager-agent';
-import type { KeyFact } from './fact-extractor';
-import type { MemoryEntry } from './key-value-memory';
 import type { MemorySnapshot } from './session-memory';
 
 export type PersonalizationSnapshot = Readonly<{sessionId:string;profileId:string;profileRevision:number;habits:string}>;
-export type TurnIdentifiers = Readonly<{runId:string;messageId:string}>;
-export type PreparedInstructionTurn = Readonly<{token:string;snapshot:PersonalizationSnapshot}>;
 export type InstructionChange = {action:'ADD';after:string}|{action:'UPDATE';before:string;after:string}|{action:'REMOVE';before:string};
 export type InstructionTurnOutcome = {status:'confirmation_required';proposalId:string;expiresInMs:number;changes:InstructionChange[]}|{status:'applied'|'unchanged';revision:number}|{status:'general_skipped'|'invalid_token'|'mismatch'|'missing_message'|'ambiguous_message'|'incomplete_run'|'detector_failure'|'conflict'|'clarification_required'|'persistence_failure'|'unknown_commit'|'archive_failure'};
 export type InstructionDecisionOutcome = {status:'applied'|'unchanged';revision:number}|{status:'rejected'|'invalid_proposal'|'expired_proposal'|'conflict'|'clarification_required'|'persistence_failure'|'unknown_commit'|'mismatch'};
@@ -31,25 +27,6 @@ export async function loadPersonalizationSnapshot(sessionId:string):Promise<Pers
   const data=value.data;
   if (!data || data.sessionId!==sessionId || typeof data.profileId!=='string' || !data.profileId.trim() || data.profileId!==data.profileId.trim() || !Number.isSafeInteger(data.profileRevision) || data.profileRevision!<1 || typeof data.habits!=='string' || (data.profileId==='general' && data.habits!=='')) throw new PersonalizationError('invalid_association');
   return Object.freeze({sessionId:data.sessionId,profileId:data.profileId,profileRevision:data.profileRevision!,habits:data.habits});
-}
-
-export async function prepareInstructionTurn(sessionId:string,ids:TurnIdentifiers):Promise<PreparedInstructionTurn> {
-  const value=await request(`/${encodeURIComponent(sessionId)}/turn-context`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(ids)}) as {token?:unknown;snapshot?:Partial<PersonalizationSnapshot>};
-  const data=value?.snapshot;
-  if(typeof value?.token!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || !data || data.sessionId!==sessionId || typeof data.profileId!=='string' || !data.profileId.trim() || data.profileId!==data.profileId.trim() || !Number.isSafeInteger(data.profileRevision) || data.profileRevision!<1 || typeof data.habits!=='string' || (data.profileId==='general' && data.habits!==''))throw new Error('Invalid turn context.');
-  return Object.freeze({token:value.token,snapshot:Object.freeze({sessionId:data.sessionId,profileId:data.profileId,profileRevision:data.profileRevision!,habits:data.habits})});
-}
-
-export async function completeInstructionTurn(sessionId:string,ids:TurnIdentifiers,token:string):Promise<InstructionTurnOutcome> {
-  const value=await request(`/${encodeURIComponent(sessionId)}/turn-completion`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...ids,turnToken:token})}) as {status?:unknown;revision?:unknown;proposalId?:unknown;expiresInMs?:unknown;changes?:unknown};
-  if(value?.status==='confirmation_required'){
-    const changes=value.changes;
-    if(typeof value.proposalId!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(value.proposalId) || !Number.isSafeInteger(value.expiresInMs) || (value.expiresInMs as number)<1 || !Array.isArray(changes) || !changes.length || changes.length>16 || !changes.every(change=>change && typeof change==='object' && (change.action==='ADD' ? Object.keys(change).length===2 && typeof change.after==='string' : change.action==='UPDATE' ? Object.keys(change).length===3 && typeof change.before==='string' && typeof change.after==='string' : change.action==='REMOVE' && Object.keys(change).length===2 && typeof change.before==='string')))throw new Error('Invalid confirmation response.');
-    return value as InstructionTurnOutcome;
-  }
-  const statuses=['applied','unchanged','general_skipped','invalid_token','mismatch','missing_message','ambiguous_message','incomplete_run','detector_failure','conflict','clarification_required','persistence_failure','unknown_commit','archive_failure'];
-  if(!value || typeof value.status!=='string' || !statuses.includes(value.status) || (['applied','unchanged'].includes(value.status) && (!Number.isSafeInteger(value.revision) || (value.revision as number)<1)))throw new Error('Invalid turn completion response.');
-  return value as InstructionTurnOutcome;
 }
 
 /** Explicit, proposal-specific decision; the server owns the actual change and revision. */
@@ -98,18 +75,6 @@ export async function listSessions(): Promise<SessionMetadata[]> {
 export async function createSession(profileId?:string): Promise<SessionMetadata> {
   return metadata(await request('', { method: 'POST', ...(profileId===undefined ? {} : {headers:{'Content-Type':'application/json'},body:JSON.stringify({profileId})}) }));
 }
-export type Checkpoint = { id: string; name: string };
-export async function listCheckpoints(id: string): Promise<Checkpoint[]> {
-  const value = await request(`/${encodeURIComponent(id)}/checkpoints`);
-  if (!Array.isArray(value)) throw new Error('Invalid checkpoint list.');
-  return value as Checkpoint[];
-}
-export async function createCheckpoint(id: string, name: string): Promise<void> {
-  await request(`/${encodeURIComponent(id)}/checkpoints`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
-}
-export async function createBranch(id: string, checkpointId: string, name: string): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}/branches`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkpointId,name})}));
-}
 export async function renameSession(id: string, title: string): Promise<SessionMetadata> {
   return metadata(await request(`/${encodeURIComponent(id)}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
@@ -118,46 +83,6 @@ export async function renameSession(id: string, title: string): Promise<SessionM
 export function emptySession(item: SessionMetadata): ManagerConversationState {
   return { conversation: { id: item.id, title: item.title, startedAt: item.createdAt, requestTokenLimit: item.requestTokenLimit ?? 0, contextStrategy: item.contextStrategy ?? 'token-budget', recentMessages: item.recentMessages ?? 10, ...(item.fullContext ? {fullContext: true} : {}), ...(item.slidingSelected ? {slidingSelected: true} : {}), ...(item.stickySelected ? {stickySelected: true} : {}), ...(item.memorySelected ? {memorySelected:true} : {}), messageIds: [], runIds: [] }, messages: [], runs: [], toolExecutions: [] };
 }
-export async function openMemorySession(id:string):Promise<SessionMetadata>{return metadata(await request(`/${encodeURIComponent(id)}/memory-session`,{method:'POST'}));}
-export async function selectMemorySession(id:string,selected:boolean):Promise<SessionMetadata>{return metadata(await request(`/${encodeURIComponent(id)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({memorySelected:selected?1:0})}));}
-export type SavedMemory={revision:number;entries:MemoryEntry[]};
-export async function loadMemory(id:string):Promise<SavedMemory>{const value=await request(`/${encodeURIComponent(id)}/memory`) as SavedMemory;if(!value || !Number.isSafeInteger(value.revision) || !Array.isArray(value.entries))throw new Error('Invalid memory response.');return value;}
-export async function saveMemory(id:string,value:SavedMemory):Promise<SavedMemory>{return await request(`/${encodeURIComponent(id)}/memory`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}) as SavedMemory;}
-
-export async function openStickySession(id: string): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}/sticky`, {method:'POST'}));
-}
-export async function selectStickySession(id: string, selected: boolean): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({stickySelected:selected ? 1 : 0})}));
-}
-
-export async function openSlidingSession(id: string): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}/sliding`, {method:'POST'}));
-}
-export async function selectSlidingSession(id: string, selected: boolean): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({slidingSelected:selected ? 1 : 0})}));
-}
-
-export async function saveFullContext(id: string, fullContext: boolean): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fullContext:fullContext ? 1 : 0})}));
-}
-
-export async function saveSessionContextSetting(id: string, setting: { contextStrategy: 'token-budget' | 'key-facts' } | { recentMessages: number }): Promise<SessionMetadata> {
-  return metadata(await request(`/${encodeURIComponent(id)}`, {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(setting),
-  }));
-}
-
-export type SavedFacts = { facts: KeyFact[]; coveredMessageId: string | null };
-export async function loadSessionFacts(id: string): Promise<SavedFacts> {
-  const value = await request(`/${encodeURIComponent(id)}/facts`) as SavedFacts;
-  if (!value || !Array.isArray(value.facts) || !(value.coveredMessageId === null || typeof value.coveredMessageId === 'string')) throw new Error('Invalid saved facts.');
-  return value;
-}
-export async function saveSessionFacts(id: string, value: {facts: KeyFact[]; coveredMessageId: string; expectedCoveredMessageId: string | null}): Promise<void> {
-  await request(`/${encodeURIComponent(id)}/facts`, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
-}
-
 export async function loadHistory(id: string): Promise<HistoryEvent[]> {
   const events = await request(`/${encodeURIComponent(id)}/events`);
   if (!Array.isArray(events) || events.some((event) => event.sessionId !== id || !Number.isInteger(event.sequence) || !['message', 'run', 'tool-call', 'tool-result', 'metering', 'context'].includes(event.type))) {

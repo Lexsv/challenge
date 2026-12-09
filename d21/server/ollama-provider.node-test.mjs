@@ -425,7 +425,7 @@ test("HTTP proxy enforces local UI access and preserves timing meters across res
     ).status,
     404,
   );
-  const session = await (await api("/api/sessions", "POST", {})).json();
+  const session = await (await api("/api/week3/sessions", "POST", {})).json();
   const run = {
     id: "fixture-run-event",
     sessionId: session.id,
@@ -441,7 +441,7 @@ test("HTTP proxy enforces local UI access and preserves timing meters across res
     },
   };
   assert.equal(
-    (await api("/api/sessions/" + session.id + "/events", "POST", run)).status,
+    (await api("/api/week3/sessions/" + session.id + "/events", "POST", run)).status,
     201,
   );
   const meter = {
@@ -467,7 +467,7 @@ test("HTTP proxy enforces local UI access and preserves timing meters across res
     payload: meter,
   };
   const written = await api(
-    "/api/sessions/" + session.id + "/events",
+    "/api/week3/sessions/" + session.id + "/events",
     "POST",
     event,
   );
@@ -476,7 +476,7 @@ test("HTTP proxy enforces local UI access and preserves timing meters across res
   await stop();
   await start();
   const events = await (
-    await api("/api/sessions/" + session.id + "/events")
+    await api("/api/week3/sessions/" + session.id + "/events")
   ).json();
   assert.equal(
     events.find((e) => e.type === "metering").payload.actualTotalTokens,

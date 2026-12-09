@@ -430,7 +430,10 @@ test("the mounted HTTP API guards revisions, rejects invalid payloads, and perfo
       });
       assert.equal(saved.status, 200);
       const before = await saved.json();
-      const architect = { providerId: "openai", modelId: "gpt-6.1-terra" };
+      const architect = {
+        providerId: "openai", modelId: "gpt-6.1-terra",
+        parameters: [{id:"budget", key:"max_output_tokens", value:"1024", enabled:true}],
+      };
       const path = "/components/architect";
       assert.equal(
         (
@@ -459,6 +462,13 @@ test("the mounted HTTP API guards revisions, rejects invalid payloads, and perfo
       );
       assert.deepEqual(await (await get()).json(), before);
 
+      const overrideFailure = await change(path, {
+        expectedRevision: before.revision,
+        assignment: { ...architect, parameters: [{...architect.parameters[0], key:"input"}] },
+      });
+      assert.equal(overrideFailure.status, 422);
+      assert.deepEqual(await (await get()).json(), before);
+
       const applied = await change(path, {
         expectedRevision: before.revision,
         assignment: architect,
@@ -467,6 +477,9 @@ test("the mounted HTTP API guards revisions, rejects invalid payloads, and perfo
       const after = await applied.json();
       assert.equal(after.revision, before.revision + 1);
       assert.equal(after.activeRevision, after.revision);
+      await stop();
+      await start();
+      assert.deepEqual(await (await get()).json(), after);
       assert.deepEqual(after.assignments, { ...before.assignments, architect });
       assert.deepEqual(after.draft.assignments, {
         ...before.draft.assignments,

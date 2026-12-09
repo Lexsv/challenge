@@ -3,8 +3,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { providerInfo } from "./provider-registry";
 import { historicalContext } from "./context-compaction";
 import { factHistory, factMessage, selectFactLayers } from './key-facts-context';
-import { loadHistory, loadSessionFacts } from './session-api';
-import { restoreHistory } from './conversation-history';
+import type { KeyFact } from './fact-extractor';
 import { verifiedEncoding, DEFAULT_CONTEXT_ENCODING, estimateContextInput } from "./token-meter";
 import ExpandMore from "@mui/icons-material/ExpandMore";
 import { Accordion, AccordionDetails, AccordionSummary, Box, Paper, Typography } from "@mui/material";
@@ -34,7 +33,7 @@ const duration = (ms: number) =>
     : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 
 export type ContextBreakdown = {dialogue:number; facts:number; buffer:number; recent:number; bufferCount:number; window:number};
-export async function estimateContextBreakdown(state: ManagerConversationState, saved: Awaited<ReturnType<typeof loadSessionFacts>>, window: number, model: string): Promise<ContextBreakdown> {
+export async function estimateContextBreakdown(state: ManagerConversationState, saved: {facts: KeyFact[]; coveredMessageId: string | null}, window: number, model: string): Promise<ContextBreakdown> {
   const history = factHistory(state);
   const layers = selectFactLayers(history, saved.coveredMessageId, window);
   const estimate = async (messages: ReturnType<typeof factMessage>) => messages.length ? (await estimateContextInput(model, messages)).estimatedInputTokens : 0;
@@ -246,17 +245,12 @@ export function SessionStatsContent({
 
 export function SessionStatsPanel({
   state,
-  draft,
   request,
-  tools,
   active,
   loaded,
   running,
   usageUrl,
   dialogueCounts,
-  contextStrategy,
-  recentMessages,
-  factsRevision,
   fullContext,
   compact,
   children,
@@ -270,9 +264,6 @@ export function SessionStatsPanel({
   running: boolean;
   usageUrl: string;
   dialogueCounts?: Partial<Record<'o200k_base' | 'cl100k_base',number>>;
-  contextStrategy?: 'token-budget'|'key-facts';
-  recentMessages?: number;
-  factsRevision?: number;
   fullContext?: boolean;
   compact?: CompactStats;
   children?: ReactNode;
@@ -293,15 +284,6 @@ export function SessionStatsPanel({
   const stats = snapshot?.url === usageUrl ? snapshot.stats : undefined;
   const budget = managerContextBudget(request);
   const [dialogue, setDialogue] = useState<{state: ManagerConversationState; model: string; tokens?: number}>();
-  const [breakdown, setBreakdown] = useState<ContextBreakdown>();
-  useEffect(() => {
-    let current=true;
-    if (!active || !loaded || contextStrategy !== 'key-facts') { setBreakdown(undefined); return; }
-    void Promise.all([loadHistory(state.conversation.id), loadSessionFacts(state.conversation.id)])
-      .then(([events,saved])=>estimateContextBreakdown(restoreHistory(state,events),saved,recentMessages ?? 10,request.model))
-      .then(value=>{if(current)setBreakdown(value);}).catch(()=>{if(current)setBreakdown(undefined);});
-    return ()=>{current=false;};
-  },[active,loaded,contextStrategy,recentMessages,state,request.model,factsRevision]);
   useEffect(() => {
     let current = true;
     if (!active || !loaded) return;
@@ -319,7 +301,7 @@ export function SessionStatsPanel({
     <SessionStatsFrame>
       <SessionStatsContent compact={compact} stats={loaded ? stats : undefined}
         context={{ ...budget, dialogueTokens: pending ? undefined : dialogue?.tokens }} contextPending={pending}
-        showBreakdown={contextStrategy==='key-facts'} breakdown={breakdown} fullContext={fullContext} />
+        fullContext={fullContext} />
       {usageError && <Typography color="error" variant="caption">{usageError}</Typography>}
       {children}
     </SessionStatsFrame>

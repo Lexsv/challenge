@@ -6,7 +6,7 @@ import {
   parseParameterValue,
   validateParameters,
 } from "./api-parameters";
-import { createRun } from "./legacy-engine";
+import { createRun } from "./experiment-execution";
 import { duplicateExpert } from "./duplicate-expert";
 import { type Expert } from "./models";
 import { resolveExpert, settings } from "./openai-model-compat";

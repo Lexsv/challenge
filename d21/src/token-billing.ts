@@ -312,3 +312,16 @@ export function tokenCost(
     1_000_000
   );
 }
+
+/** One provider response contributes at most one usage and cost receipt. */
+export function responseBilling(provider: string, payload: unknown, official = true, credential?: string) {
+  const data = object(payload);
+  const usage = billingUsage(provider, data.usage, data.service_tier);
+  if (usage && !official) usage.billingIncomplete = true;
+  return {
+    usage: usage && Object.values(usage).some(value => value !== undefined) ? usage : undefined,
+    cost: official ? providerCost(provider, data.usage) : undefined,
+    actualModel: typeof data.model === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(data.model) &&
+      (!credential || !data.model.includes(credential)) ? data.model : undefined,
+  };
+}

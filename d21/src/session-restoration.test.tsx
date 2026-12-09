@@ -2,7 +2,6 @@ import { isActiveProvider } from "./active-providers";
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { restoreSessionModelPair } from "./session-model-selection";
-import { SessionContextCache } from "./session-context-cache";
 import { SessionStatsContent } from "./session-stats-panel";
 import { createManagerConversation } from "./manager-agent";
 import { restoreHistory, type HistoryEvent } from "./conversation-history";
@@ -148,43 +147,14 @@ it("uses request creation order rather than late completion snapshots and makes 
   });
 });
 
-it("keeps matching estimates during updates and rejects late results from earlier models, sessions, and drafts", () => {
-  const cache = new SessionContextCache();
-  const a = "session-a/openai/model",
-    b = "session-b/console/deepseek";
-  const first = {
-    estimatedInputTokens: 299,
-    inputBudget: 8000,
-    replyTokens: 1024,
-    uncertaintyTokens: 1024,
-  };
-  expect(cache.complete(cache.begin(a), a, first)).toBe(true);
-  const pending = cache.begin(a);
-  expect(cache.get(a)).toEqual(first);
-  const html = renderToStaticMarkup(
-    <SessionStatsContent context={cache.get(a)} contextPending />,
-  );
+it("keeps the last measured input available while session statistics update", () => {
+  const context = { estimatedInputTokens: 299, inputBudget: 8000, replyTokens: 1024, uncertaintyTokens: 1024 };
+  const html = renderToStaticMarkup(<SessionStatsContent context={context} contextPending />);
   expect(html).toContain("Last request");
   expect(html).not.toContain("Reduction");
   expect(html).toContain("Updating…");
   expect(html).not.toContain(">Unavailable</div>");
-  const switched = cache.begin(b);
-  expect(cache.get(b)).toBeUndefined();
-  expect(
-    cache.complete(pending, a, { ...first, estimatedInputTokens: 999 }),
-  ).toBe(false);
-  const newDraft = cache.begin(b);
-  expect(cache.complete(switched, b, first)).toBe(false);
-  expect(
-    cache.complete(newDraft, b, { ...first, estimatedInputTokens: 400 }),
-  ).toBe(true);
-  expect(cache.get(a)).toEqual(first);
-  cache.cancel(newDraft);
-  expect(cache.complete(newDraft, b, first)).toBe(false);
-  const noPrevious = renderToStaticMarkup(
-    <SessionStatsContent contextPending />,
-  );
+  const noPrevious = renderToStaticMarkup(<SessionStatsContent contextPending />);
   expect(noPrevious).toContain("Updating…");
-  // Current context is the last row; unrelated cost remains unavailable.
   expect(noPrevious).toMatch(/Last request<\/dt><dd[^>]*>—/);
 });

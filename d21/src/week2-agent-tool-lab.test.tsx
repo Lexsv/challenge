@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProviderRegistry } from "./provider-registry";
 import {
-  Week2AgentToolLab,
+  KnowledgeChatWorkspace,
   SessionChat,
-  buildWeek2Timeline,
+  buildConversationTimeline,
   technicalEventMaxWidth,
   timelineToolCategoryLabel,
-} from "./week2-agent-tool-lab";
+} from "./knowledge-chat-workspace";
 import { createManagerConversation } from "./manager-agent";
 import type { ManagerConversationState } from "./manager-agent";
 import { createBuiltInToolRegistry } from "./tool-runtime";
@@ -86,9 +86,8 @@ function useIdenticalTimestamps(state: ManagerConversationState): void {
 describe("week 2 agent tool lab", () => {
   it("keeps the chat blank while the session list is loading", () => {
     const html = renderToStaticMarkup(
-      <Week2AgentToolLab toolRegistry={toolRegistry} registry={new ProviderRegistry()}
-        openAIModel="gpt-5.6-terra" onOpenAIModelChange={() => {}} openAIKey=""
-        openCodeKeys={{ "opencode-console": "" }} />,
+      <KnowledgeChatWorkspace toolRegistry={toolRegistry} registry={new ProviderRegistry()}
+        openAIModel="gpt-5.6-terra" />,
     );
     expect(html).toContain('aria-label="Session list"');
     expect(html.indexOf('aria-label="Sessions"')).toBeLessThan(html.indexOf('aria-label="Empty chat"'));
@@ -108,16 +107,13 @@ describe("week 2 agent tool lab", () => {
         toolRegistry={toolRegistry}
         registry={new ProviderRegistry()}
         openAIModel="gpt-5.6-terra"
-        onOpenAIModelChange={() => {}}
-        openAIKey=""
-        openCodeKeys={{ "opencode-console": "" }}
       />,
     );
     expect(html).toContain("Agent Tool Lab");
-    expect(html).toContain("Start a conversation with OpenAI · gpt-5.6-terra");
+    expect(html).toContain("Start a conversation.");
     expect(html).toContain("Open chat settings");
     expect(html.indexOf('aria-label="Session stats"')).toBeGreaterThan(html.indexOf('aria-label="Open chat settings"'));
-    expect(html).not.toContain('aria-haspopup="dialog"');
+    expect(html).toContain('aria-label="Open chat settings" aria-haspopup="dialog"');
     expect(html).toContain('minmax(0, 1fr) 430px');
     expect(html).toContain("managed in Providers");
     expect(html).not.toContain("Saved key: present");
@@ -141,7 +137,7 @@ describe("week 2 agent tool lab", () => {
   });
 
   it("builds a unified timeline in causal timestamp order", () => {
-    const timeline = buildWeek2Timeline(timelineFixture(), toolRegistry);
+    const timeline = buildConversationTimeline(timelineFixture(), toolRegistry);
     expect(timeline.map((entry) => entry.id)).toEqual([
       "m1",
       "r1:start",
@@ -160,7 +156,7 @@ describe("week 2 agent tool lab", () => {
   });
 
   it("shows execution-type badge labels for tool timeline events", () => {
-    const timeline = buildWeek2Timeline(timelineFixture(), toolRegistry);
+    const timeline = buildConversationTimeline(timelineFixture(), toolRegistry);
     const toolEvent = timeline.find((entry) => entry.kind === "tool");
     if (!toolEvent || toolEvent.kind !== "tool") throw new Error("expected tool event");
 
@@ -174,7 +170,7 @@ describe("week 2 agent tool lab", () => {
     const state = timelineFixture();
     state.toolExecutions[0].toolId = "builtin.unknown";
 
-    const tool = buildWeek2Timeline(state, toolRegistry).find((entry) => entry.kind === "tool");
+    const tool = buildConversationTimeline(state, toolRegistry).find((entry) => entry.kind === "tool");
 
     expect(tool).toMatchObject({
       toolId: "builtin.unknown",
@@ -186,8 +182,8 @@ describe("week 2 agent tool lab", () => {
     const state = timelineFixture();
     useIdenticalTimestamps(state);
 
-    const first = buildWeek2Timeline(state, toolRegistry);
-    const second = buildWeek2Timeline(state, toolRegistry);
+    const first = buildConversationTimeline(state, toolRegistry);
+    const second = buildConversationTimeline(state, toolRegistry);
 
     expect(first.map((entry) => entry.id)).toEqual([
       "m1",
@@ -247,7 +243,7 @@ describe("week 2 agent tool lab", () => {
     });
     useIdenticalTimestamps(state);
 
-    expect(buildWeek2Timeline(state, toolRegistry).map((entry) => entry.id)).toEqual([
+    expect(buildConversationTimeline(state, toolRegistry).map((entry) => entry.id)).toEqual([
       "m1",
       "r1:start",
       "t1",
@@ -269,9 +265,7 @@ it("omits the session-title credential caption even when a saved key is present"
     await credentials.verify('openai');
     const html = renderToStaticMarkup(<SessionChat
       initialConversation={createManagerConversation()} title="Saved session"
-      toolRegistry={toolRegistry} registry={new ProviderRegistry()} openAIModel="gpt-5.6-terra"
-      onOpenAIModelChange={() => {}} openAIKey=""
-      openCodeKeys={{ 'opencode-console': '' }} />);
+      toolRegistry={toolRegistry} registry={new ProviderRegistry()} openAIModel="gpt-5.6-terra" />);
     expect(html).toContain('Saved session');
     expect(html).not.toContain('Saved key: present');
     expect(html).not.toContain('Verification:');

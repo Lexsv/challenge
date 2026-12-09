@@ -1,6 +1,5 @@
 import { discloseDiagnostics } from "./invariant-disclosure.mjs";
 import { localUiRequest } from "./mcp-routes.mjs";
-import { randomUUID } from "node:crypto";
 import { InvariantError } from "./invariant-turn.mjs";
 import {
   redactLiterals,
@@ -27,14 +26,6 @@ async function readBody(req) {
   throw new InvariantError(400, "Invalid JSON object.");
 }
 export function createInvariantRoutes(db, store, compatibility, commands) {
-  // Unrestricted browser turns hold a short renewable lease. Settings changes
-  // wait until those turns finish; a closed tab cannot lock settings forever.
-  const leases = new Map();
-  function pending(key) {
-    for (const [id, lease] of leases)
-      if (lease.expires <= Date.now()) leases.delete(id);
-    return [...leases.values()].some((l) => l.key === key);
-  }
   async function route(req, path, reply) {
     const review = path.match(/^\/api\/week4\/sessions\/([\w-]+)\/mcp-review\/([a-f0-9-]{36})$/);
     if (review) {
@@ -50,14 +41,14 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
       return true;
     }
     const match = path.match(
-      /^\/api\/(week[34]\/)?sessions\/([\w-]+)\/(invariants|invariant-turn)(?:\/([\w-]+))?$/,
+      /^\/api\/(week[34])\/sessions\/([\w-]+)\/(invariants|invariant-turn)(?:\/([\w-]+))?$/,
     );
     if (!match) return false;
     const [, week, id, resource, item] = match;
-    if (week === 'week4/' && resource !== 'invariant-turn') return false;
+    if ((week === 'week4') !== (resource === 'invariant-turn')) return false;
     let s, trace;
     try {
-      s = store.scope(!!week, id);
+      s = store.scope(true, id);
       if (!s) throw new InvariantError(404, "Chat session not found.");
       if (resource === "invariants") {
         if (req.method === "GET" && !item) {
@@ -107,7 +98,7 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
         )
           throw new InvariantError(400, "Enter a rule of 1–1000 characters.");
         if (value?.text) value.text = value.text.trim();
-        if (pending(s.key) || commands.holdsSettings(s.key))
+        if (commands.holdsSettings(s.key))
           throw new InvariantError(
             409,
             "A chat turn is running. Try again when it finishes.",
@@ -130,30 +121,13 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
         reply(create ? 201 : 200, store.list(s));
         return true;
       }
-      if (item && ["DELETE", "PATCH"].includes(req.method)) {
-        const lease = leases.get(item);
-        if (lease?.key !== s.key || lease.expires <= Date.now())
-          throw new InvariantError(409, "Turn expired.");
-        if (req.method === "DELETE") leases.delete(item);
-        else lease.expires = Date.now() + 300000;
-        reply(200, { ok: true });
-        return true;
-      }
       if (item || req.method !== "POST")
         throw new InvariantError(405, "Method not allowed.");
       const input = await readBody(req);
-      trace = s.week3 ? {} : undefined;
-      const interactive = week === "week4/" && ["execute", "review"].includes(req.headers["x-day18-ui"]) &&
+      trace = {};
+      const interactive = ["execute", "review"].includes(req.headers["x-day18-ui"]) &&
         localUiRequest(req, req.headers["x-day18-ui"]);
-      const result = await commands.submit(s, input, {
-        week4: week === "week4/", interactive, trace,
-        issueLease() {
-          pending(s.key);
-          const token = randomUUID();
-          leases.set(token, { key: s.key, expires: Date.now() + 300000 });
-          return {status: "unrestricted", token};
-        },
-      });
+      const result = await commands.submit(s, input, { interactive, requireExecution: true, trace });
       reply(200, result);
     } catch (e) {
       const status = e instanceof InvariantError ? e.status : 503;
@@ -175,17 +149,17 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
   }
   function guard(req, path) {
     const m = path.match(
-      /^\/api\/(week3\/)?sessions\/([\w-]+)\/(events|facts|memory|segments|turn-completion)(?:$)/,
+      /^\/api\/week3\/sessions\/([\w-]+)\/(events|memory|segments)$/,
     );
     if (!m) return;
-    const s = store.scope(!!m[1], m[2]);
+    const s = store.scope(true, m[1]);
     if (!s) return;
     if (req.method !== "GET") {
       if (store.active(s).length)
         throw new InvariantError(409, "This chat requires a protected turn.");
       return;
     }
-    if (m[3] === "events") {
+    if (m[2] === "events") {
       return (value) => {
         const view = store.historyView(s);
         const events = (rows) => rows.map(view);
@@ -207,35 +181,17 @@ export function createInvariantRoutes(db, store, compatibility, commands) {
       if (!rules.length) return value;
       if (
         store.approved(s, rules, {
-          type: m[3],
-          id: m[3] + "/" + s.id,
+          type: m[2],
+          id: m[2] + "/" + s.id,
           payload: value,
         })
       )
         return value;
-      const safe = contextualRules(s.week3 && m[3] === "memory" ? memoryRules(rules) : rules).length
+      const safe = contextualRules(m[2] === "memory" ? memoryRules(rules) : rules).length
         ? undefined
         : redactMemory(value, rules);
-      return (
-        safe ??
-        (m[3] === "facts"
-          ? { facts: [], coveredMessageId: null }
-          : s.week3
-            ? { revision: value.revision, data: null }
-            : { revision: value.revision, entries: [] })
-      );
+      return safe ?? { revision: value.revision, data: null };
     };
   }
-  return {
-    route,
-    guard,
-    historyView(id) { return store.historyView(store.scope(false, id)); },
-    sealCopiedHistory(id) { store.sealCopiedHistory(store.scope(false, id)); },
-    copyRules(source, target) {
-      const from = store.scope(false, source),
-        to = store.scope(false, target);
-      for (const r of store.list(from))
-        store.change(to, null, { text: r.text, enabled: r.enabled });
-    },
-  };
+  return { route, guard };
 }

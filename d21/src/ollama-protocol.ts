@@ -30,14 +30,19 @@ export type OllamaModel = {
   thinking: boolean[];
   thinkingDefault?: boolean;
 };
-export const ollamaParameterNames: readonly string[] = [
-  "temperature",
-  "top_p",
-  "top_k",
-  "num_ctx",
-  "seed",
-  "think",
-];
+export const ollamaNumericOptions = (metadata: OllamaModel) => [
+  ["temperature", 0, 2, false],
+  ["top_p", 0, 1, false],
+  ["top_k", 0, 100000, true],
+  ["seed", 0, 2147483647, true],
+  ["num_ctx", 512, metadata.maxContextWindow, true],
+  ["repeat_last_n", -1, metadata.maxContextWindow, true],
+  ["repeat_penalty", 0, Infinity, false],
+] as const;
+export function validOllamaStopSequences(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length >= 1 && value.length <= 8 &&
+    value.every(item => typeof item === "string" && item.length > 0 && item.length <= 64);
+}
 export class OllamaValidationError extends Error {}
 export const ollamaRoute = "/api/providers/ollama";
 export const validOllamaModel = (value: unknown): value is string =>
@@ -129,11 +134,12 @@ export function ollamaOptions(config: Settings, metadata: OllamaModel) {
   } catch {
     throw new OllamaValidationError("Invalid native Ollama parameters.");
   }
-  if (Object.keys(params).some((key) => !ollamaParameterNames.includes(key)))
+  const numeric = ollamaNumericOptions(metadata);
+  if (Object.keys(params).some((key) => key !== "think" && key !== "stop" && key !== "max_output_tokens" && !numeric.some(([name]) => name === key)))
     throw new OllamaValidationError(
       "Unsupported Ollama parameter. Use the native parameter controls.",
     );
-  const { think, ...options } = params;
+  const { think, max_output_tokens: maxTokens = config.maxTokens, ...options } = params;
   if (
     think !== undefined &&
     (typeof think !== "boolean" || !metadata.thinking.includes(think))
@@ -141,13 +147,7 @@ export function ollamaOptions(config: Settings, metadata: OllamaModel) {
     throw new OllamaValidationError(
       "This model does not support the selected Thinking value.",
     );
-  for (const [key, min, max, integer] of [
-    ["temperature", 0, 2, false],
-    ["top_p", 0, 1, false],
-    ["top_k", 0, 100000, true],
-    ["seed", 0, 2147483647, true],
-    ["num_ctx", 512, metadata.maxContextWindow, true],
-  ] as const) {
+  for (const [key, min, max, integer] of numeric) {
     const value = options[key];
     if (
       value !== undefined &&
@@ -159,18 +159,21 @@ export function ollamaOptions(config: Settings, metadata: OllamaModel) {
     )
       throw new OllamaValidationError("Invalid Ollama parameter: " + key);
   }
+  if (options.stop !== undefined && !validOllamaStopSequences(options.stop))
+    throw new OllamaValidationError("stop must be a JSON array of 1–8 nonempty strings.");
   const context = options.num_ctx ?? metadata.contextWindow;
   if (
-    !Number.isSafeInteger(config.maxTokens) ||
-    config.maxTokens < 1 ||
-    config.maxTokens > metadata.maxOutputTokens ||
-    config.maxTokens >= Number(context)
+    typeof maxTokens !== "number" ||
+    !Number.isSafeInteger(maxTokens) ||
+    maxTokens < 1 ||
+    maxTokens > metadata.maxOutputTokens ||
+    maxTokens >= Number(context)
   )
     throw new OllamaValidationError(
       "Maximum output tokens must fit the selected model and be smaller than context length.",
     );
   return {
-    options: { ...options, num_ctx: context, num_predict: config.maxTokens },
+    options: { ...options, num_ctx: context, num_predict: maxTokens },
     ...(think === undefined ? {} : { think }),
   };
 }

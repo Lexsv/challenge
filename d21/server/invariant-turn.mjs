@@ -42,94 +42,31 @@ const fingerprint = (value) =>
 const parsed = (row) => ({ ...row, payload: JSON.parse(row.payload) });
 
 // Keep memory changes provisional until both validation stages have finished.
-function turnMemory(db, s, metadata, adapter, model, beforeCompress, observeMemory) {
-  const mode = s.week3
-    ? "summary"
-    : (["sliding", "sticky", "memory"].find((m) =>
-        db
-          .prepare("SELECT 1 FROM " + m + "_sessions WHERE childId=?")
-          .get(s.id),
-      ) ??
-      (!metadata.fullContext && metadata.contextStrategy === "key-facts"
-        ? "sticky"
-        : null));
-  const kind =
-    mode === "summary"
-      ? "week3_session_memory"
-      : mode === "sticky"
-        ? "session_facts"
-        : mode === "memory"
-          ? "session_memory"
-          : null;
-  if (!kind)
-    return {
-      options:
-        mode === "sliding"
-          ? { contextMode: "sliding", windowSize: metadata.recentMessages }
-          : metadata.fullContext
-            ? { contextMode: "full" }
-            : {},
-      async validate() {},
-      commit() {},
-    };
-  const read = () =>
-    db.prepare("SELECT * FROM " + kind + " WHERE sessionId=?").get(s.id) ??
-    null;
+function turnMemory(db, s, adapter, model, beforeCompress, observeMemory) {
+  const read = () => db.prepare("SELECT * FROM week3_session_memory WHERE sessionId=?").get(s.id) ?? null;
   const before = read();
   let value;
-  let options;
-  if (mode === "summary") {
-    let snapshot = {
-      revision: before?.revision ?? 0,
-      data: before ? JSON.parse(before.data) : null,
-    };
-    const sessionMemory = new SessionMemory(
-      {
-        load: async () => snapshot,
-        save: async (next) => {
-          if (next.revision !== snapshot.revision) throw Error("Stale memory");
-          value = next.data;
-          snapshot = { revision: snapshot.revision + 1, data: value };
-          return snapshot;
-        },
+  let snapshot = {
+    revision: before?.revision ?? 0,
+    data: before ? JSON.parse(before.data) : null,
+  };
+  const sessionMemory = new SessionMemory(
+    {
+      load: async () => snapshot,
+      save: async next => {
+        if (next.revision !== snapshot.revision) throw Error("Stale memory");
+        value = next.data;
+        snapshot = {revision: snapshot.revision + 1, data: value};
+        return snapshot;
       },
-      new MemoryProcessor(adapter, observeMemory),
-      model, undefined, beforeCompress,
-    );
-    options = { sessionMemory };
-  } else if (mode === "sticky") {
-    let facts = {
-      facts: before ? JSON.parse(before.facts) : [],
-      coveredMessageId: before?.coveredMessageId ?? null,
-    };
-    options = {
-      keyFacts: {
-        recentMessages: metadata.recentMessages,
-        load: async () => facts,
-        save: async (next) => {
-          if (next.expectedCoveredMessageId !== facts.coveredMessageId)
-            throw Error("Stale facts");
-          value = facts = {
-            facts: next.facts,
-            coveredMessageId: next.coveredMessageId,
-          };
-        },
-      },
-    };
-  } else {
-    options = {
-      keyValue: {
-        load: async () => value ?? (before ? JSON.parse(before.entries) : []),
-        save: async (entries) => {
-          value = entries;
-        },
-      },
-    };
-  }
+    },
+    new MemoryProcessor(adapter, observeMemory),
+    model, undefined, beforeCompress,
+  );
   return {
-    options,
+    options: {sessionMemory},
     outcome() {
-      if (mode!=="summary" || value===undefined) return "unchanged";
+      if (value===undefined) return "unchanged";
       const prior=before ? JSON.parse(before.data) : null;
       if (!isDeepStrictEqual(value.catalog?.cards ?? [],prior?.catalog?.cards ?? []) ||
           !isDeepStrictEqual(value.facts ?? [],prior?.facts ?? [])) return "committed";
@@ -137,8 +74,8 @@ function turnMemory(db, s, metadata, adapter, model, beforeCompress, observeMemo
     },
     async validate(rules, context, reviewer) {
       if (value === undefined) return;
-      const priorCatalog=mode==="summary" && before ? JSON.parse(before.data).catalog : undefined;
-      const receiptCards = mode==="summary" && value.catalog && !isDeepStrictEqual(value.catalog.cards,priorCatalog?.cards)
+      const priorCatalog=before ? JSON.parse(before.data).catalog : undefined;
+      const receiptCards = value.catalog && !isDeepStrictEqual(value.catalog.cards,priorCatalog?.cards)
         ? value.catalog.cards : undefined;
       value = redactMemory(value, rules);
       // Existing memory remains intact if the derived update cannot be disclosed.
@@ -163,32 +100,11 @@ function turnMemory(db, s, metadata, adapter, model, beforeCompress, observeMemo
           "Memory changed. Reload the session and retry.",
         );
       if (value === undefined) return;
-      if (mode === "sticky")
-        db.prepare(
-          "INSERT INTO session_facts(sessionId,facts,coveredMessageId) VALUES(?,?,?) ON CONFLICT(sessionId) DO UPDATE SET facts=excluded.facts,coveredMessageId=excluded.coveredMessageId",
-        ).run(s.id, JSON.stringify(value.facts), value.coveredMessageId);
-      else {
-        const col = mode === "summary" ? "data" : "entries";
-        db.prepare(
-          "INSERT INTO " +
-            kind +
-            "(sessionId,revision," +
-            col +
-            ") VALUES(?,?,?) ON CONFLICT(sessionId) DO UPDATE SET revision=excluded.revision," +
-            col +
-            "=excluded." +
-            col,
-        ).run(s.id, (before?.revision ?? 0) + 1, JSON.stringify(value));
-      }
-      const type = mode === "sticky" ? "facts" : "memory";
-      const payload =
-        mode === "sticky"
-          ? value
-          : {
-              revision: (before?.revision ?? 0) + 1,
-              [mode === "summary" ? "data" : "entries"]: value,
-            };
-      return { type, id: type + "/" + s.id, payload };
+      const revision = (before?.revision ?? 0) + 1;
+      db.prepare(
+        "INSERT INTO week3_session_memory(sessionId,revision,data) VALUES(?,?,?) ON CONFLICT(sessionId) DO UPDATE SET revision=excluded.revision,data=excluded.data",
+      ).run(s.id, revision, JSON.stringify(value));
+      return {type: "memory", id: "memory/" + s.id, payload: {revision, data: value}};
     },
   };
 }
@@ -205,8 +121,8 @@ export async function executeChatTurn(
   trace,
   durable,
 ) {
-  const table = s.week3 ? "week3_history_events" : "history_events";
-  const sessions = s.week3 ? "week3_sessions" : "sessions";
+  const table = "week3_history_events";
+  const sessions = "week3_sessions";
   function block(rule) {
     const createdAt = Date.now();
     const message = {
@@ -245,13 +161,13 @@ export async function executeChatTurn(
         "SELECT MAX(id) AS n FROM invariant_audit_log WHERE session_id=?",
       )
       .get(s.key).n;
-  const readMemoryRevision = () => s.week3 ? db.prepare("SELECT revision FROM week3_session_memory WHERE sessionId=?").get(s.id)?.revision ?? 0 : 0;
+  const readMemoryRevision = () => db.prepare("SELECT revision FROM week3_session_memory WHERE sessionId=?").get(s.id)?.revision ?? 0;
   const initialMemoryRevision = readMemoryRevision();
   const initialRules = ruleRevision();
   const ensureCurrent = () => {
     if (durable?.taskCurrent && !durable.taskCurrent()) throw new InvariantError(403, "Scheduled task authorization was revoked.");
     if (
-      !store.scope(s.week3, s.id) ||
+      !store.scope(true, s.id) ||
       ruleRevision() !== initialRules || readMemoryRevision() !== initialMemoryRevision ||
       fingerprint(store.active(s)) !== fingerprint(rules) ||
       db
@@ -267,8 +183,8 @@ export async function executeChatTurn(
   if (durable) durable.ctx.current = () => {
     try { ensureCurrent(); return true; } catch { return false; }
   };
-  const profile = s.week3 ? resolveSessionPersonalization(db, s.id) : null;
-  if (profile && !profile.ok) throw new InvariantError(503, "The chat profile could not be loaded.");
+  const profile = resolveSessionPersonalization(db, s.id);
+  if (!profile.ok) throw new InvariantError(503, "The chat profile could not be loaded.");
   if (trace) trace.stage = "provider_setup";
   const budget = await compatibility(s, input.provider, input.model);
   if (budget && (!budget.maintenanceOnly || !/[?？]/u.test(input.question)))
@@ -282,13 +198,14 @@ export async function executeChatTurn(
   // Transport retries and adapter receipts share the same accounting collector
   // before any response/error snapshot is frozen.
   if (durable) durable.ctx.onUsageMeter = meter => conversationalRag?.recordMeter(meter);
-  const baseAdapter = s.week3 && !rules.length && week3Options.mockAdapter ? week3Options.mockAdapter(input.model) : await makeAdapter(
+  const baseAdapter = !rules.length && week3Options.mockAdapter ? week3Options.mockAdapter(input.model) : await makeAdapter(
     input.provider,
     input.model,
     metadata.requestTokenLimit,
     conversationalRag?.diagnostics,
+    input.parameters,
   );
-  const instrument = durable && (week3Options.instrumentAdapter || (s.week3 && !rules.length && week3Options.mockAdapter));
+  const instrument = durable && (week3Options.instrumentAdapter || (!rules.length && week3Options.mockAdapter));
   const instrumented = instrument ? {...baseAdapter,
     complete: args=>durable.model(input.provider,()=>baseAdapter.complete(args)),
     context:baseAdapter.context && {...baseAdapter.context,
@@ -316,7 +233,7 @@ export async function executeChatTurn(
       }, ...rest)},
   };
   if (trace) trace.stage = "input_validation";
-  const boundary = s.week3 && db.prepare("SELECT json_extract(data, '$.catalog.boundary') AS run FROM week3_session_memory WHERE sessionId=?").get(s.id)?.run;
+  const boundary = db.prepare("SELECT json_extract(data, '$.catalog.boundary') AS run FROM week3_session_memory WHERE sessionId=?").get(s.id)?.run;
   const boundaryIndex = boundary ? history.findLastIndex(e => e.payload.runId === boundary || (e.type === "run" && e.payload.id === boundary)) : -1;
   const context = (boundary ? (boundaryIndex < 0 ? [] : history.slice(boundaryIndex+1)) : history)
     .filter((e) => e.type === "message" && !e.payload.blocked)
@@ -364,7 +281,7 @@ export async function executeChatTurn(
     };
   }
   const guarded = instructed(rules);
-  const derivedRules = s.week3 ? memoryRules(rules) : rules;
+  const derivedRules = memoryRules(rules);
   if (trace) trace.stage = "manager_initialization";
   const tools = createBuiltInToolRegistry();
   const functions = db.prepare("SELECT * FROM custom_functions").all();
@@ -377,7 +294,7 @@ export async function executeChatTurn(
   });
   const state = restoreHistory(base, history);
   const evicted = new Set();
-  const memory = turnMemory(db, s, metadata, s.week3 ? instructed(derivedRules) : guarded, input.model,
+  const memory = turnMemory(db, s, instructed(derivedRules), input.model,
     week3Options.processSegments && !rules.length ? async groups => { for (const group of groups) evicted.add(group.id); } : undefined, entry => {
       // Replay payloads belong to Day 25's conversational diagnostics. Ordinary
       // durable chat retains its content-free error contract (reason and usage).
@@ -396,7 +313,7 @@ export async function executeChatTurn(
   const result = await new ManagerAgent(guarded, tools).run({
     state,
     userText: input.question,
-    turnIds: { runId: input.turnId, messageId: s.week3 ? "user-"+input.turnId : randomUUID() },
+    turnIds: { runId: input.turnId, messageId: "user-"+input.turnId },
     ...memory.options,
     ...(conversationalRag && {answerRequest:(request,invoke)=>conversationalRag.complete(request,invoke,adapter)}),
     onRoute: route => { if (durable?.ctx.turnDiagnostics) durable.ctx.turnDiagnostics.route = route; },
@@ -417,7 +334,7 @@ export async function executeChatTurn(
       staged.push(structuredClone(event));
     },
   });
-  const reason = s.week3 && memoryValidationReason(result.error);
+  const reason = memoryValidationReason(result.error);
   if (reason) {
     if (durable?.ctx.turnDiagnostics) {
       durable.ctx.turnDiagnostics.validationReason = reason;
@@ -509,7 +426,7 @@ export async function executeChatTurn(
       messages.map((m) => ({ role: m.role, content: m.text })),
     );
   }
-  await memory.validate(derivedRules, context, s.week3 ? adapter : guarded);
+  await memory.validate(derivedRules, context, adapter);
   if (conversationalRag) {
     const accounting = safeAccounting(conversationalRag.snapshot(true).result.stats);
     for (const event of staged) {
@@ -567,7 +484,7 @@ export async function executeChatTurn(
       store.record(s, input, enforced, suppressed ? "withheld" : "redacted");
     }
     durable?.committed(result.usedJournalFallback);
-    if (s.week3) commitProposalReceipt(db,s.id,input,!!enforced);
+    commitProposalReceipt(db,s.id,input,!!enforced);
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");

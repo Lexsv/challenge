@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CredentialFeedback, CredentialIndicator } from './credential-indicator';
-import { ProviderStatus } from './provider-status';
 import { expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,9 +11,9 @@ import { ProviderRegistry } from './provider-registry';
 import { CredentialController, credentialLabel, type SavedCredentialStatus, type SavedProvider } from './saved-credentials';
 import { ManagerAgent } from './manager-agent';
 import { createBuiltInToolRegistry } from './tool-runtime';
-import { emptySession } from './session-api';
+import { emptySession } from './week3-session-api';
 import { restoreHistory, type HistoryEvent } from './conversation-history';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
 
 async function fixture(run: (ctx: {
   call: (provider?: string, action?: string, method?: string, body?: unknown, headers?: Record<string, string>) => Promise<Response>;
@@ -99,7 +98,7 @@ it('publishes the same successful OpenAI Verify result to header and dialog afte
     expect(result).toEqual({ saved: true, verification: 'verified' });
     expect(store.save).toHaveBeenCalledTimes(1);
     const status = controller.getSnapshot().openai!;
-    const header = renderToStaticMarkup(createElement(ProviderStatus, { verification: 'unverified', savedStatus: status }));
+    const header = renderToStaticMarkup(createElement(CredentialIndicator, { provider: 'OpenAI', status }));
     const dialog = renderToStaticMarkup(createElement(CredentialIndicator, { status, showProvider: false }));
     expect(header).toContain('OpenAI · Verified');
     expect(dialog).toContain('>Verified<');
@@ -189,28 +188,28 @@ it('Forget all preserves a calculation session and full chat/Timeline after back
   await fixture(async ({ api, call, restart, values }) => {
     await call('openai', '/verify', 'POST', { key: 'placeholder-openai' });
     await call('opencode-console', '/verify', 'POST', { key: 'placeholder-console', model: 'deepseek-v4.1-flash' });
-    const session = await (await api('sessions', 'POST')).json();
+    const session = await (await api('week3/sessions', 'POST')).json();
     const tools = createBuiltInToolRegistry();
     const execute = vi.spyOn(tools, 'executeById');
     const llm = { complete: vi.fn().mockResolvedValueOnce({ toolCalls: [{ id: 'calc-call', toolId: 'builtin.tax_calculator', arguments: { amount: 100, taxRate: 15 } }] }).mockResolvedValueOnce({ text: 'Total: 115' }) };
     await new ManagerAgent(llm, tools).run({ state: emptySession(session), userText: 'Calculate tax', onEvent: async (event) => {
-      expect((await api(`sessions/${session.id}/events`, 'POST', event)).ok).toBe(true);
+      expect((await api(`week3/sessions/${session.id}/events`, 'POST', event)).ok).toBe(true);
     } });
-    const before: HistoryEvent[] = await (await api(`sessions/${session.id}/events`)).json();
+    const before: HistoryEvent[] = await (await api(`week3/sessions/${session.id}/events`)).json();
     expect(before.find((event) => event.type === 'tool-result')?.payload).toMatchObject({ output: { total: 115 } });
     expect(await (await call('openai', '', 'DELETE')).json()).toEqual({ saved: false, verification: 'unchecked' });
-    expect(await (await api(`sessions/${session.id}/events`)).json()).toEqual(before);
+    expect(await (await api(`week3/sessions/${session.id}/events`)).json()).toEqual(before);
     await call('openai', '/verify', 'POST', { key: 'placeholder-openai-again' });
     expect((await (await call('', '', 'DELETE')).json()).failed).toEqual([]);
     expect(values.size).toBe(0);
     await restart();
     expect(await (await call('openai', '/verify', 'POST', {})).json()).toEqual({ saved: false, verification: 'unchecked' });
-    expect(await (await api('sessions')).json()).toContainEqual(expect.objectContaining({...session, updatedAt: expect.any(Number)}));
-    const after = await (await api(`sessions/${session.id}/events`)).json();
+    expect(await (await api('week3/sessions')).json()).toContainEqual(expect.objectContaining({...session, updatedAt: expect.any(Number)}));
+    const after = await (await api(`week3/sessions/${session.id}/events`)).json();
     expect(after).toEqual(before);
     const restored = restoreHistory(emptySession(session), after);
     expect(restored.messages.map((message) => message.text)).toEqual(['Calculate tax', 'Total: 115']);
-    expect(buildWeek2Timeline(restored, tools).find((event) => event.kind === 'tool')).toMatchObject({ status: 'completed', output: { total: 115 } });
+    expect(buildConversationTimeline(restored, tools).find((event) => event.kind === 'tool')).toMatchObject({ status: 'completed', output: { total: 115 } });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 });
@@ -428,7 +427,8 @@ it('refreshes the saved OpenAI account catalog and exposes only unique model IDs
   });
 });
 
-it.each(['sessions','week3/sessions'])('restores server-side usage after switching providers and back in %s',async base=>{
+it('restores server-side usage after switching providers and back in Conversations',async ()=>{
+  const base = 'week3/sessions';
   await fixture(async ({api,restart})=>{
     const {id}=await (await api(base,'POST',{})).json();
     const session=base+'/'+id;

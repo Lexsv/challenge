@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SessionListRequests } from './session-list-requests';
-import { SessionListErrorNotice } from './week2-agent-tool-lab';
+import { SessionListErrorNotice } from './knowledge-chat-workspace';
 
 function deferred<T>() {
   let resolve!: (value:T)=>void, reject!: (reason:Error)=>void;

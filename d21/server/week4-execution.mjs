@@ -24,7 +24,7 @@ function issueKey(issue) {
     issue.schemaSide, issue.schemaPath, issue.diagnostic]);
 }
 
-// Both interactive and backend Week 4 commands use this execution context.
+// Interactive turns and scheduled commands share this durable execution context.
 export function createWeek4Execution(db, options = {}) {
   const local = new AsyncLocalStorage();
   const registry = createBuiltInToolRegistry();

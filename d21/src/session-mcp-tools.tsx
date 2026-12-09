@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   Button,
   Checkbox,
+  IconButton,
+  Tooltip,
   Chip,
   Menu,
   MenuItem,
@@ -21,9 +23,11 @@ type ConnectionOption = {
 export function SessionMcpTools({
   sessionId,
   visible,
+  header,
 }: {
   sessionId: string;
   visible: boolean;
+  header: (addTools: ReactNode) => ReactNode;
 }) {
   const base =
     "/api/week4/sessions/" + encodeURIComponent(sessionId) + "/mcp-connections";
@@ -93,39 +97,28 @@ export function SessionMcpTools({
     }
   }
 
-  if (!visible) return null;
+  if (!visible) return <>{header(null)}</>;
   const busy = loading || saving;
+  const selected = options.filter(option => option.selected);
+  const addTools = (
+    <Tooltip title="Add Tools">
+      <IconButton size="small" aria-label="Add Tools" aria-haspopup="menu"
+        aria-expanded={!!anchor} aria-controls={anchor ? menuId : undefined}
+        onClick={event => {
+          setAnchor(event.currentTarget);
+          setRefresh(value => value + 1);
+        }}>
+        <Add fontSize="small" />
+      </IconButton>
+    </Tooltip>
+  );
   return (
-    <Stack
-      spacing={0.5}
-      role="group"
-      aria-label="Session MCP connections"
-      aria-busy={busy}
-    >
-      <Stack
-        direction="row"
-        alignItems="center"
-        spacing={1}
-        useFlexGap
-        flexWrap="wrap"
-      >
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<Add />}
-          aria-haspopup="menu"
-          aria-expanded={!!anchor}
-          aria-controls={anchor ? menuId : undefined}
-          onClick={(event) => {
-            setAnchor(event.currentTarget);
-            setRefresh((value) => value + 1);
-          }}
-        >
-          Add Tools
-        </Button>
-        {options
-          .filter((option) => option.selected)
-          .map((option) => (
+    <>
+      {header(addTools)}
+      {selected.length > 0 && (
+        <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap"
+          role="group" aria-label="Session MCP connections" aria-busy={busy}>
+          {selected.map((option) => (
             <Chip
               key={option.id}
               label={option.name}
@@ -139,7 +132,8 @@ export function SessionMcpTools({
               }}
             />
           ))}
-      </Stack>
+        </Stack>
+      )}
       <Menu
         anchorEl={anchor}
         open={!!anchor}
@@ -194,6 +188,6 @@ export function SessionMcpTools({
           Could not load the saved MCP selection.
         </Alert>
       )}
-    </Stack>
+    </>
   );
 }

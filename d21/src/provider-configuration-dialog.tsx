@@ -2,19 +2,22 @@ import {CatalogModelField} from "./model-field";
 import { CredentialFeedback, CredentialIndicator, credentialStatusFromText } from "./credential-indicator";
 import { revealSavedKey, savedProviders, type SavedCredentialStatus } from "./saved-credentials";
 import { useEffect, useRef, useState } from "react";
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputAdornment, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputAdornment, Stack, TextField, Typography } from "@mui/material";
 import Close from "@mui/icons-material/Close";
 import ExpandMore from "@mui/icons-material/ExpandMore";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
-import { ParameterEditor } from "./parameter-editor";
-import { validateParameters, type ApiParameter } from "./api-parameters";
+import { ModelParametersEditor } from "./model-parameters-editor";
+import { modelParameterDefinitions, modelParameterRowsProblem } from "./model-parameters";
+import type { ApiParameter } from "./api-parameters";
+import type { ProviderRegistry } from "./provider-registry";
 import { validateEndpoint, consoleConfiguredEndpoint, type BuiltinEndpointId } from "./provider-endpoints";
 
 export type ProviderDraft = { id: string; name: string; endpoint: string; key: string; model: string; models: string[]; parameters: ApiParameter[]; builtin: boolean };
 
-export function ProviderConfigurationDialog({ draft, onChange, onClose, onSave, onDelete, onVerify, status, onDiscover, isVerifying = false, hasSavedKey = false, credentialStatus }: {
+export function ProviderConfigurationDialog({ registry, draft, onChange, onClose, onSave, onDelete, onVerify, status, onDiscover, isVerifying = false, hasSavedKey = false, credentialStatus }: {
+  registry: ProviderRegistry;
   draft: ProviderDraft; onChange: (draft: ProviderDraft) => void; onClose: () => void; onSave: () => void;
   onDelete?: () => void; onVerify?: () => void; status: string; onDiscover?: () => void; isVerifying?: boolean; hasSavedKey?: boolean; credentialStatus?: SavedCredentialStatus;
 }) {
@@ -58,7 +61,7 @@ export function ProviderConfigurationDialog({ draft, onChange, onClose, onSave, 
   try { endpointError = draft.builtin ? validateEndpoint(draft.id as BuiltinEndpointId, draft.id === "opencode-console" ? consoleConfiguredEndpoint(draft.endpoint) : draft.endpoint) : undefined; }
   catch { endpointError = "Use a valid HTTPS base URL with the path /inference."; }
   if (endpointError) validEndpoint = false;
-  const error = validateParameters(draft.parameters);
+  const error = modelParameterRowsProblem(modelParameterDefinitions(registry.get(draft.id), draft.model), draft.parameters);
   const displayedStatus = isVerifying ? { saved: hasSavedKey, verification: 'checking' as const } : credentialStatus ?? credentialStatusFromText(status, hasSavedKey);
 
   return <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper" slotProps={{ paper: { sx: { borderRadius: "16px" } } }}>
@@ -95,7 +98,12 @@ export function ProviderConfigurationDialog({ draft, onChange, onClose, onSave, 
           </Stack>
           {!draft.builtin && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}><TextField size="small" fullWidth label="Model ID" value={modelInput} onChange={(e) => setModelInput(e.target.value)} /><Button disabled={!modelInput.trim() || draft.models.includes(modelInput.trim())} onClick={() => { const id = modelInput.trim(); onChange({ ...draft, model: id, models: [...draft.models, id] }); setModelInput(""); }}>Add Model</Button></Stack>}
           {draft.id !== "opencode-console" && onDiscover && <Box><Button onClick={onDiscover}>Discover capabilities</Button></Box>}
-          <Box sx={{ minWidth: 0 }}><Typography variant="h6">Parameter templates</Typography><Typography variant="body2">Optional templates for the selected model. Templates are not sent or copied to experts. Configure experimental parameters on each expert.</Typography><ParameterEditor parameters={draft.parameters} onChange={(parameters) => onChange({ ...draft, parameters })} />{!draft.model && draft.parameters.length > 0 && <Alert severity="info">Select a model before saving a template.</Alert>}</Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h6">Parameter templates</Typography>
+            <Typography variant="body2">Templates are saved separately from agent and generation settings.</Typography>
+            <ModelParametersEditor editingTemplate registry={registry} settings={{provider:draft.id,model:draft.model,parameters:draft.parameters}}
+              onChange={draft.model ? ({ parameters }) => onChange({ ...draft, parameters }) : undefined} />
+          </Box>
         </Stack></AccordionDetails>
       </Accordion>
     </Stack></DialogContent>

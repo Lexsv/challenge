@@ -136,7 +136,7 @@ export function ConversationExecution({
               />
               <Typography variant="caption">
                 Historical vector visualization unavailable: vector coordinates
-                were not captured. The Week 5 3D Explorer remains available for
+                were not captured. The Knowledge Base Explorer remains available for
                 the current index.
               </Typography>
             </Stack>

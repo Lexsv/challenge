@@ -4,7 +4,7 @@ import { ChatDisclosure, chatStatusColor, chatTypeColor } from "./chat-disclosur
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import type {SecurityEvent} from "./chat-invariants";
 import { Box, Stack, Typography } from "@mui/material";
-import type { TimelineEvent } from "./week2-agent-tool-lab";
+import type { TimelineEvent } from "./knowledge-chat-workspace";
 import { AnswerMarkdown } from "./answer-markdown";
 import { RequestMeterCard } from "./request-meter-card";
 import { toolExecutionTypeMeta } from "./tool-execution-type";

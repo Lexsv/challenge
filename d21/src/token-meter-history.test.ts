@@ -8,9 +8,9 @@ import { createManagerLlmAdapter } from './manager-llm-adapter';
 import { ManagerAgent } from './manager-agent';
 import { ProviderRegistry } from './provider-registry';
 import { createBuiltInToolRegistry } from './tool-runtime';
-import { emptySession } from './session-api';
+import { emptySession } from './week3-session-api';
 import { restoreHistory, type HistoryEvent } from './conversation-history';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
 
 it('migrates old history safely, saves one Library item per request, and restores usage/cost without replaying calls', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'd7-token-history-'));
@@ -30,10 +30,17 @@ it('migrates old history safely, saves one Library item per request, and restore
     base = `http://127.0.0.1:${address.port}`;
   };
   const stop = () => new Promise<void>((resolve, reject) => server!.close((error) => error ? reject(error) : resolve()));
-  const api = (suffix = '', method = 'GET', body?: unknown) => fetch(`${base}/api/sessions${suffix}`, { method, headers: { Origin: base, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const api = (suffix = '', method = 'GET', body?: unknown) => fetch(`${base}/api/week3/sessions${suffix}`, { method, headers: { Origin: base, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const checkLegacyHistory = () => {
+    const db = new DatabaseSync(path,{readOnly:true});
+    const row = db.prepare("SELECT payload,sequence FROM history_events WHERE id='legacy-event'").get();
+    expect(row?.sequence).toBe(1);
+    expect(JSON.parse(String(row?.payload))).toEqual(oldMessage);
+    db.close();
+  };
   try {
     await start();
-    expect(await (await api('/legacy/events')).json()).toMatchObject([{ id: 'legacy-event', payload: oldMessage, sequence: 1 }]);
+    checkLegacyHistory();
     const session = await (await api('', 'POST')).json();
     const other = await (await api('', 'POST')).json();
     const tools = createBuiltInToolRegistry();
@@ -94,10 +101,10 @@ it('migrates old history safely, saves one Library item per request, and restore
     expect(billedHistory.requestMeters).toHaveLength(1);
     expect(billedHistory.requestMeters![0]).toMatchObject({cacheWriteTokens:2,cachedInputTokens:0,providerRequestCost:0.000075,
       providerCostEstimated:false,estimatedRequestCost:0.000075,actualPricing:{cacheWritePerMillion:12.5}});
-    expect(await (await api('/legacy/events')).json()).toMatchObject([{ id: 'legacy-event', payload: oldMessage, sequence: 1 }]);
+    checkLegacyHistory();
     const restored = restoreHistory(emptySession(session), await (await api(`/${session.id}/events`)).json());
     expect(restored.requestMeters).toEqual(result.state.requestMeters!.map((meter) => JSON.parse(JSON.stringify(meter))));
-    expect(buildWeek2Timeline(restored, tools).filter((event) => event.kind === 'metering')).toHaveLength(2);
+    expect(buildConversationTimeline(restored, tools).filter((event) => event.kind === 'metering')).toHaveLength(2);
     expect(restored.requestMeters![1]).toMatchObject({cachedInputTokens:12,cacheWriteTokens:0});
     expect(restored.requestMeters![0].estimatedRequestCost).toBeGreaterThan(0);
     const tied = structuredClone(restored);
@@ -105,7 +112,7 @@ it('migrates old history safely, saves one Library item per request, and restore
     for (const run of tied.runs) { run.startedAt = 100; run.endedAt = 100; }
     for (const tool of tied.toolExecutions) { tool.startedAt = 100; tool.endedAt = 100; }
     for (const meter of tied.requestMeters!) meter.startedAt = 100;
-    expect(buildWeek2Timeline(tied, tools).filter((event) => event.kind === 'metering' || event.kind === 'tool').map((event) => event.kind)).toEqual(['metering', 'tool', 'metering']);
+    expect(buildConversationTimeline(tied, tools).filter((event) => event.kind === 'metering' || event.kind === 'tool').map((event) => event.kind)).toEqual(['metering', 'tool', 'metering']);
     expect(restored.toolExecutions[0].output).toMatchObject({ total: 115 });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(await (await api(`/${other.id}/events`)).json()).toEqual([]);

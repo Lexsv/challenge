@@ -12,11 +12,11 @@ export const chatTypeColor = {
 
 export const chatStatusColor = (status: string) =>
   status === "completed"
-    ? "#17602F"
+    ? "success.dark"
     : status === "failed"
       ? "error.main"
       : status === "running"
-        ? "#48515A"
+        ? "text.secondary"
         : status === "error"
           ? "warning.main"
           : "text.primary";

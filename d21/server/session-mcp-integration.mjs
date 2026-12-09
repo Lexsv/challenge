@@ -114,7 +114,8 @@ test("only existing chat and MCP UUIDs are accepted, and failed writes leave the
   const f = await fixture(t),
     s = await f.chat(),
     c = await f.connection("Alpha");
-  const legacy = (await f.api("/api/sessions", "POST", {})).data.id;
+  const legacy = randomUUID();
+  f.db.prepare("INSERT INTO sessions(id,title,createdAt) VALUES(?,?,?)").run(legacy,"Legacy session",1);
   for (const [sessionId, connectionId, status] of [
     ["bad", c, 400],
     [s, "bad", 400],

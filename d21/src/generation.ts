@@ -1,6 +1,6 @@
 import { requiresProviderKey, isCredentialProvider } from "./active-providers";
 import { type Attempt, type Expert, type Settings } from "./models";
-import type { ProviderRegistry } from './provider-registry';
+import { validateModelConfiguration, type ProviderRegistry } from './provider-registry';
 import { executeWithSavedProvider } from './saved-provider-execution';
 
 export function generationReadiness(registry: ProviderRegistry, config: Settings, hasCredential: boolean): string | undefined {
@@ -9,7 +9,7 @@ export function generationReadiness(registry: ProviderRegistry, config: Settings
   if (!config.model.trim()) return 'Select a default model for agent generation.';
   const provider = registry.get(config.provider)!;
   if (provider.capabilities(config.model)?.structuredOutput !== true) return 'The selected default model does not support Structured Output.';
-  return provider.validate(config);
+  return validateModelConfiguration(provider, config);
 }
 export type GeneratedExpertDefinition = Pick<
   Expert,
@@ -92,17 +92,18 @@ export async function generateWithProvider(
   input: string,
   single: boolean,
   useSavedKey = false,
+  signal?: AbortSignal,
 ): Promise<Omit<Attempt, 'id'>> {
   const id = config.provider;
   if (!id) throw new Error("Generation provider is required.");
   const provider = registry.get(id);
   if (!provider) throw new Error("Unsupported generation provider.");
-  const error = provider.validate(config);
+  const error = validateModelConfiguration(provider, config);
   if (error) throw new Error(error);
   if (provider.capabilities(config.model)?.structuredOutput !== true)
     throw new Error("Structured output support is unknown or unsupported.");
   if (useSavedKey && isCredentialProvider(id)) {
-    return executeWithSavedProvider(id,config,architectInstructions(single),input,expertSchema);
+    return executeWithSavedProvider(id,config,architectInstructions(single),input,expertSchema,signal);
   }
   const key = requiresProviderKey(id) ? credential(id) : '';
   if (requiresProviderKey(id) && !key.trim())
@@ -112,5 +113,6 @@ export async function generateWithProvider(
     instructions: architectInstructions(single),
     input,
     schema: expertSchema,
+    signal,
   });
 }

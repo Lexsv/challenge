@@ -20,7 +20,9 @@ test('persists Function CRUD and exact pseudocode across restart on an existing 
   assert.equal((await api('/api/functions','POST',first)).status,409);
   assert.equal((await api('/api/functions','POST',{...first,id:'bad',name:' '})).status,400);
   await stop();await start();assert.deepEqual(await (await api('/api/functions')).json(),[first]);
-  assert.equal((await (await api('/api/sessions')).json())[0].id,'existing');
+  const preserved=new DatabaseSync(path,{readOnly:true});
+  assert.equal(preserved.prepare('SELECT id FROM sessions').get().id,'existing');
+  preserved.close();
   const edited={...first,name:'Discount revised',description:'Updated.',pseudocode:' raw \n\treturn 42\n'};
   assert.equal((await api('/api/functions/function-1','PUT',edited)).status,200);
   assert.deepEqual(await (await api('/api/functions')).json(),[edited]);

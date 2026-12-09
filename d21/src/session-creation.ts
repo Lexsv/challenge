@@ -1,10 +1,10 @@
-import type { SessionMetadata } from './session-api';
+import type { SessionMetadata } from './week3-session-api';
 
-export async function createAndSelectSession(options: {
+export async function createAndSelectSession<Session extends SessionMetadata>(options: {
   lock: { current: boolean };
   ready: boolean;
-  create: () => Promise<SessionMetadata>;
-  onCreated: (session: SessionMetadata) => void;
+  create: () => Promise<Session>;
+  onCreated: (session: Session) => void;
   onPending: (pending: boolean) => void;
   onError: (message: string) => void;
 }): Promise<void> {

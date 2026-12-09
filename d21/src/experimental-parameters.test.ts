@@ -6,123 +6,52 @@ import { parameterSupport } from "./provider-registry";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("experimental OpenAI parameters", () => {
-  it("forwards experimental reasoning and temperature without capability substitutions", async () => {
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: "completed", output: [{ content: [{ type: "output_text", text: "ok" }] }] }), { status: 200 }));
-    vi.stubGlobal("fetch", fetcher);
-    const registry = createProviderRegistry();
-    const config = { ...settings("gpt-5.6-terra"), reasoning: undefined };
-    const parameters = [
-      { id: "r", enabled: true, key: "reasoning_effort", value: "experimental" },
-      { id: "t", enabled: true, key: "temperature", value: "2.5" },
-      { id: "d", enabled: false, key: "unused", value: "unchanged" },
-    ];
-    const expert = { ...config, id: "x", name: "x", description: "d", rolePrompt: "role", parameters };
-    const run = createRun("question", "", [expert], config.model, "openai", registry, config, "current-v1");
+  it("rejects unconfirmed sampling and invalid reasoning before dispatch", () => {
+    const registry=createProviderRegistry();
+    const config=settings("gpt-5.6-terra");
+    const expert={...config,reasoning:undefined,id:"x",name:"X",description:"D",rolePrompt:"R",parameters:[
+      {id:"t",enabled:true,key:"temperature",value:"0.7"},
+    ]};
+    const run=()=>createRun("Question","",[expert],config.model,"openai",registry,config,"current-v1");
+    expect(run).toThrow(/temperature/);
+    expert.parameters=[{id:"r",enabled:true,key:"reasoning_effort",value:"experimental"}];
+    expect(run).toThrow(/Reasoning effort/);
+    expert.parameters[0].enabled=false;
+    expect(run().snapshot.experts[0].parameters).toEqual(expert.parameters);
+    expect(parameterSupport(registry.capabilitiesFor("openai",config.model)?.supportedParameters,"temperature")).toBe("unknown");
+  });
+  it("sends supported reasoning and output limit and omits disabled sampling", async () => {
+    const fetcher=vi.fn().mockResolvedValue(Response.json({status:"completed",output:[{content:[{type:"output_text",text:"ok"}]}]}));
+    vi.stubGlobal("fetch",fetcher);
+    const registry=createProviderRegistry();
+    const config=settings("gpt-5.6-terra");
+    const expert={...config,reasoning:undefined,id:"x",name:"X",description:"D",rolePrompt:"R",parameters:[
+      {id:"r",enabled:true,key:"reasoning_effort",value:"high"},
+      {id:"m",enabled:true,key:"max_output_tokens",value:"512"},
+      {id:"t",enabled:false,key:"temperature",value:"0.7"},
+    ]};
+    const run=createRun("Question","",[expert],config.model,"openai",registry,config,"current-v1");
     await new Engine(() => {}, registry).execute(run, () => "dummy");
-    const body = JSON.parse(fetcher.mock.calls[0][1].body);
-    expect(body.reasoning).toEqual({ effort: "experimental" });
-    expect(body.temperature).toBe(2.5);
-    expect(body).not.toHaveProperty("unused");
-    expect(run.snapshot.experts[0].parameters).toEqual(parameters);
+    const body=JSON.parse(fetcher.mock.calls[0][1].body);
+    expect(body).toMatchObject({reasoning:{effort:"high"},max_output_tokens:512});
+    expect(body).not.toHaveProperty("temperature");
+    expect(run.snapshot.experts[0].parameters).toEqual(expert.parameters);
   });
-  it("sends enabled temperature without changing reasoning, model, or disabled values", async () => {
-    const fetcher = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "completed",
-          model: "gpt-5.6-terra",
-          output: [{ content: [{ type: "output_text", text: "answer" }] }],
-        }),
-        { status: 200 },
-      ),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    const registry = createProviderRegistry();
-    const expert = {
-      ...settings("gpt-5.6-terra"),
-      id: "x",
-      name: "x",
-      description: "d",
-      rolePrompt: "role",
-      parameters: [
-        { id: "t", enabled: true, key: "temperature", value: "0.7" },
-        { id: "d", enabled: false, key: "top_p", value: "0.4" },
-      ],
-    };
-    const evaluator = { ...settings("gpt-5.6-terra"), provider: "openai" };
-    const run = createRun(
-      "question",
-      "",
-      [expert],
-      evaluator.model,
-      "openai",
-      registry,
-      evaluator,
-      "current-v1",
-    );
-    await new Engine(() => {}, registry).execute(run, (id) =>
-      id === "openai" ? "dummy-key" : "",
-    );
-    const body = JSON.parse(fetcher.mock.calls[0][1].body);
-    expect(body).toMatchObject({
-      model: "gpt-5.6-terra",
-      temperature: 0.7,
-      reasoning: { effort: "low" },
-    });
-    expect(body).not.toHaveProperty("top_p");
-    expect(run.snapshot.experts[0].provider).toBe("openai");
-    expect(run.results[0].attempts[0].status).toBe("succeeded");
-    expect(
-      parameterSupport(
-        registry.get("openai")!.capabilities(evaluator.model)
-          ?.supportedParameters,
-        "temperature",
-      ),
-    ).toBe("unknown");
-  });
-  it("surfaces a sanitized provider rejection in the result without retrying", async () => {
-    const fetcher = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: { message: "temperature rejected for dummy-key" },
-        }),
-        { status: 400 },
-      ),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    const registry = createProviderRegistry();
-    const config = { ...settings("gpt-5.6-terra"), provider: "openai" };
-    const expert = {
-      ...config,
-      id: "x",
-      name: "x",
-      description: "d",
-      rolePrompt: "role",
-      parameters: [
-        { id: "t", enabled: true, key: "temperature", value: "0.7" },
-      ],
-    };
-    const run = createRun(
-      "question",
-      "",
-      [expert],
-      config.model,
-      "openai",
-      registry,
-      config,
-      "current-v1",
-    );
-    await new Engine(() => {}, registry).execute(run, () => "dummy-key");
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(run.results[0].attempts[0].status).toBe("failed");
-    expect(run.results[0].attempts[0].error).toContain("temperature rejected");
-    expect(run.results[0].attempts[0].error).not.toContain("dummy-key");
+  it("omits a disabled output override through the saved OpenAI proxy", async () => {
+    const { executeWithSavedProvider } = await import("./saved-provider-execution");
+    const fetcher = vi.fn().mockResolvedValue(Response.json({status:"completed",output:[{content:[{type:"output_text",text:"ok"}]}]}));
+    vi.stubGlobal("fetch",fetcher);
+    const legacy = { ...settings("gpt-5.6-terra"), reasoning:undefined };
+    await executeWithSavedProvider("openai", { ...legacy, parameters:[
+      {id:"m",enabled:false,key:"max_output_tokens",value:"512"},
+    ] }, "Instructions", "Question");
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty("max_output_tokens");
+    await executeWithSavedProvider("openai", legacy, "Instructions", "Question");
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toHaveProperty("max_output_tokens",legacy.maxTokens);
   });
 });
 
 it("hides unspecified reasoning when the adapter omits it despite a catalog default", async () => {
-  const { expertConfigurationLabels } =
-    await import("./expert-configuration-chips");
   const fetcher = vi
     .fn()
     .mockResolvedValue(
@@ -144,9 +73,6 @@ it("hides unspecified reasoning when the adapter omits it despite a catalog defa
     description: "d",
     rolePrompt: "r",
   };
-  expect(
-    expertConfigurationLabels(expert, config.model, registry, "openai"),
-  ).toEqual([`Model: ${config.model}`]);
   const run = createRun(
     "q",
     "",

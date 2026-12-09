@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createProviderRegistry } from "./provider-registry";
 import { ollamaAdapter } from "./ollama-adapter";
 import { ollamaModel, ollamaOptions } from "./ollama-protocol";
-import { OllamaParameters } from "./ollama-parameters";
+import { ModelParametersEditor } from "./model-parameters-editor";
+import { modelParameterDefinitions } from "./model-parameters";
 import { generationReadiness } from "./generation";
 import {
   createManagerLlmAdapter,
@@ -99,24 +100,18 @@ it.each([
     expect(fetcher).not.toHaveBeenCalled();
   },
 );
-it("shows only native supported thinking choices, never reasoning levels", () => {
+it("shows native Ollama controls in the shared table without offering foreign reasoning levels", async () => {
+  const providers = await registry();
   const html = renderToStaticMarkup(
-    <OllamaParameters
-      model={{ ...model, thinking: [true] }}
-      settings={settings}
-      onChange={() => {}}
-    />,
+    <ModelParametersEditor registry={providers}
+      settings={{...settings,parameters:[{id:"t",key:"think",enabled:true,value:"true"}]}}
+      onChange={() => {}} />,
   );
-  for (const label of [
-    "Thinking",
-    "Temperature",
-    "Top P",
-    "Top K",
-    "Context length",
-    "Maximum output tokens",
-    "Seed",
-  ])
-    expect(html).toContain(label);
+  expect(html).toContain('aria-label="Model parameters"');
+  expect(html).toContain('aria-label="Enable think"');
+  expect(html).toContain('aria-label="Delete think"');
+  expect(modelParameterDefinitions(providers.get("ollama"), model.id).map(row => row.label))
+    .toEqual(["Thinking","Temperature","Top P","Top K","Context length","Repetition window","Repetition penalty","Seed","Stop sequences","Maximum output tokens"]);
   expect(html).not.toContain("Reasoning effort");
   expect(() =>
     ollamaOptions(
@@ -127,6 +122,25 @@ it("shows only native supported thinking choices, never reasoning levels", () =>
       { ...model, thinking: [true] },
     ),
   ).toThrow("Thinking");
+});
+it("uses explicit Ollama output and context overrides only while enabled", () => {
+  const rows = [
+    { id: "output", key: "max_output_tokens", value: "1024", enabled: true },
+    { id: "context", key: "num_ctx", value: "2048", enabled: true },
+    { id: "think", key: "think", value: "false", enabled: true },
+    { id: "seed", key: "seed", value: "7", enabled: false },
+  ];
+  expect(ollamaOptions({ ...settings, parameters: rows }, model)).toEqual({
+    options: { num_ctx: 2048, num_predict: 1024 }, think: false,
+  });
+  expect(ollamaOptions({ ...settings, parameters: rows.map(row => ({ ...row, enabled: false })) }, model)).toEqual({
+    options: { num_ctx: model.contextWindow, num_predict: settings.maxTokens },
+  });
+  expect(() => ollamaOptions({ ...settings, parameters: [
+    ...rows, { id: "too-small", key: "num_ctx", value: "1024", enabled: true },
+  ] }, model)).toThrow("Invalid native Ollama parameters");
+  const narrow = rows.map(row => row.key === "num_ctx" ? { ...row, value: "1024" } : row);
+  expect(() => ollamaOptions({ ...settings, parameters: narrow }, model)).toThrow("smaller than context length");
 });
 it("preserves authorized pair across selection changes and auxiliary calls without fallback", async () => {
   const r = await registry();

@@ -42,7 +42,7 @@ vi.mock("react", async (original) => ({
 import { isValidElement, cloneElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, Dialog } from "@mui/material";
-import { HistoryTable, SimpleQueryHistory } from "./knowledge-history-simple";
+import { HistoryTable, QueryHistoryView } from "./knowledge-query-history-view";
 import {
   HistoryExecutionDetails,
   SnapshotJson,
@@ -183,29 +183,29 @@ const button = (tree: ReturnType<typeof nodes>, label: string) =>
     .filter((n) => n.type === Button)
     .find((n) => text(n.props.children) === label)!;
 it("canceling clear keeps persistent records and sends no mutation", async () => {
-  render(() => SimpleQueryHistory());
+  render(() => QueryHistoryView());
   await flush();
-  let tree = render(() => SimpleQueryHistory());
+  let tree = render(() => QueryHistoryView());
   button(tree, "Clear History").props.onClick();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   expect(tree.find((n) => n.type === Dialog)!.props.open).toBe(true);
   button(tree, "Cancel").props.onClick();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   expect(tree.find((n) => n.type === Dialog)!.props.open).toBe(false);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 it("clears once, resets expansion and pagination and refreshes statistics", async () => {
-  render(() => SimpleQueryHistory());
+  render(() => QueryHistoryView());
   await flush();
-  let tree = render(() => SimpleQueryHistory());
+  let tree = render(() => QueryHistoryView());
   button(tree, "Next page").props.onClick();
   await flush();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   tree.find((n) => n.type === HistoryTable)!.props.onToggle("one");
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   expect(tree.find((n) => n.type === HistoryTable)!.props.expanded).toBe("one");
   button(tree, "Clear History").props.onClick();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   let release!: () => void;
   fetcher.mockImplementation(async (_url: string, options: any) => {
     if (options?.method === "DELETE")
@@ -222,13 +222,13 @@ it("clears once, resets expansion and pagination and refreshes statistics", asyn
   ).toHaveLength(1);
   expect(
     button(
-      render(() => SimpleQueryHistory()),
+      render(() => QueryHistoryView()),
       "Clearing…",
     ).props.disabled,
   ).toBe(true);
   release();
   await flush();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   expect(tree.find((n) => n.type === HistoryTable)).toBeUndefined();
   expect(button(tree, "Previous page").props.disabled).toBe(true);
   expect(text(tree)).toContain("0 executions");
@@ -237,18 +237,18 @@ it("clears once, resets expansion and pagination and refreshes statistics", asyn
   expect(fetcher.mock.calls.at(-1)![0]).toContain("offset=0");
 });
 it("a failed clear preserves the displayed records and reports an actionable error", async () => {
-  render(() => SimpleQueryHistory());
+  render(() => QueryHistoryView());
   await flush();
-  let tree = render(() => SimpleQueryHistory());
+  let tree = render(() => QueryHistoryView());
   button(tree, "Clear History").props.onClick();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   fetcher.mockResolvedValue({ ok: false });
   button(
     nodes(tree.find((n) => n.type === Dialog)),
     "Clear History",
   ).props.onClick();
   await flush();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   expect(tree.find((n) => n.type === HistoryTable)!.props.rows).toEqual([
     record,
   ]);

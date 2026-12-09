@@ -280,13 +280,13 @@ export function validateAnalysis(text, question, mode = "vector") {
     semantic_query: result.semantic_query.trim(),
   };
 }
-export async function analyzeQuestion(q, factory, snapshot, update) {
+export async function analyzeQuestion(q, factory, snapshot, update, signal) {
   const start = performance.now();
   try {
     const selected = (await factory.analysisSettings?.(
       q.provider,
       q.model,
-      q.question,
+      q.question, q.parameters,
     )) ?? {
       provider: q.provider,
       model: q.model,
@@ -307,7 +307,7 @@ export async function analyzeQuestion(q, factory, snapshot, update) {
       selected.provider,
       selected.model,
       diagnostics,
-      { analysis: true },
+      { parameters: q.parameters, analysis: true, ...(signal && {signal}) },
     );
     const messages = analysisMessages(q.question);
     const budget = await adapter.context.assess(messages, []);

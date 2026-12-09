@@ -16,9 +16,10 @@ import { ProviderConfigurationDialog, type ProviderDraft } from "./provider-conf
 import { createProviderRegistry, type ProviderRegistry } from "./provider-registry";
 
 import type { Adapter } from "./provider-contract";
-import { validateParameters, type ApiParameter } from "./api-parameters";
-import { ParameterEditor } from "./parameter-editor";
-import { openTemplates, saveTemplates, switchTemplateModel } from "./provider-template-state";
+import type { ApiParameter } from "./api-parameters";
+import { ModelParametersEditor } from "./model-parameters-editor";
+import { modelParameterDefinitions, modelParameterRowsProblem } from "./model-parameters";
+import { switchTemplateModel } from "./provider-template-state";
 import { DEFAULT_ENDPOINTS, consoleBaseEndpoint, consoleConfiguredEndpoint } from "./provider-endpoints";
 import { consoleVerificationPlan } from "./opencode-console-verification";
 
@@ -33,7 +34,9 @@ function readProviders(): CustomProvider[] {
     return data.filter((p) => p && typeof p.id === "string" && typeof p.name === "string" && typeof p.endpoint === "string" && Array.isArray(p.models)).map((p) => ({ ...p, key: "" }));
   } catch { return []; }
 }
-function ProviderParameterSettings({ models, selectedModel, templates, onSave }: {
+function ProviderParameterSettings({ registry, provider, models, selectedModel, templates, onSave }: {
+  registry: ProviderRegistry;
+  provider: string;
   models: readonly string[];
   selectedModel: string;
   templates: Record<string, ApiParameter[]>;
@@ -44,6 +47,7 @@ function ProviderParameterSettings({ models, selectedModel, templates, onSave }:
   const model = modelOverride ?? selectedModel;
   const rows = draftRows ?? templates[model] ?? [];
   const options = model && !models.includes(model) ? [model, ...models] : models;
+  const issue = modelParameterRowsProblem(modelParameterDefinitions(registry.get(provider), model), rows);
 
   return (
     <Stack spacing={1.5} sx={{ minWidth: 0 }}>
@@ -61,23 +65,24 @@ function ProviderParameterSettings({ models, selectedModel, templates, onSave }:
         <MenuItem value="" disabled>Select a model</MenuItem>
         {options.map((id) => <MenuItem key={id} value={id}>{id}</MenuItem>)}
       </TextField>
-      {model ? (
+      <ModelParametersEditor editingTemplate registry={registry} settings={{ provider, model, parameters: rows }}
+        onChange={model ? ({ parameters }) => setDraftRows(parameters) : undefined} />
+      {model && (
         <>
-          <ParameterEditor parameters={rows} onChange={setDraftRows} />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
             <Button disabled={!draftRows} onClick={() => setDraftRows(null)}>Cancel</Button>
-            <Button variant="contained" disabled={!draftRows || !!validateParameters(rows)} onClick={() => {
+            <Button variant="contained" disabled={!draftRows || !!issue} onClick={() => {
               onSave(model, rows);
               setDraftRows(null);
             }}>Save parameters</Button>
           </Stack>
         </>
-      ) : <Typography color="text.secondary">Select a model to edit its parameter template.</Typography>}
+      )}
     </Stack>
   );
 }
 
-export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeSettings: _oldOpenCodeSettings, registry: suppliedRegistry, keys, onSaveBuiltin, adapter, referencedProviders = [], onDiscovery }: {
+export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeSettings: _oldOpenCodeSettings, registry: suppliedRegistry, keys, onSaveBuiltin, adapter, onDiscovery }: {
   model: string; openAISettings?: ReactNode; openCodeSettings?: ReactNode; openAIKeyPresent?: boolean;
   registry?: ProviderRegistry; keys?: Partial<Record<BuiltinId, string>>; onSaveBuiltin?: (id: BuiltinId, key: string, model: string, verified: boolean) => void;
   adapter?: Adapter; referencedProviders?: string[]; onDiscovery?: () => void;
@@ -98,7 +103,6 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
   const [view, setView] = useState<ModelView | "settings">("models");
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [parameterMap, setParameterMap] = useState<Record<string, ApiParameter[]>>({});
-  const [savedParameters, setSavedParameters] = useState<Record<string, Record<string, ApiParameter[]>>>({});
   const [savedModels, setSavedModels] = useState<Record<string, string>>({});
   const [candidateCheck, setCandidateCheck] = useState<SavedCredentialStatus>();
   const [status, setStatus] = useState("Not verified");
@@ -122,7 +126,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     const provider = builtins.find((p) => p.id === id)!;
     const savedModel = id === "openai" ? model : (savedModels[id] ?? "");
     const chosen = requestedModel ?? savedModel;
-    const params = openTemplates(savedParameters, id);
+    const params = structuredClone(registry.templatesFor(id));
     setParameterMap(params);
     setDraft({ ...provider, endpoint: id === "opencode-console" ? consoleBaseEndpoint(registry.endpointFor(id) ?? provider.endpoint) : registry.endpointFor(id) ?? provider.endpoint, builtin: true, key: credentialStates[id as SavedProvider]?.saved ? "" : (keys?.[id] ?? ""), model: chosen, models: [...registry.modelOptionsFor(id)], parameters: params[chosen] ?? [] });
     setCandidateCheck(undefined);
@@ -164,7 +168,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     }
     const params = { ...parameterMap, [draft.model]: structuredClone(draft.parameters) };
     if (draft.builtin) {
-      setSavedParameters((current) => saveTemplates(current, draft.id, parameterMap, draft.model, draft.parameters));
+      registry.saveParameterTemplates(draft.id, params);
       setSavedModels((current) => ({ ...current, [draft.id]: draft.model }));
       onSaveBuiltin?.(draft.id as BuiltinId, draft.key, draft.model, status === "Verified");
     } else {
@@ -263,7 +267,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
     : configuredUrl;
   const templates = selectedCustom
     ? Object.fromEntries(selectedCustom.models.map(({ id, parameters }) => [id, parameters]))
-    : savedParameters[selectedId] ?? {};
+    : registry.templatesFor(selectedId);
   const saveParameterTemplate = (modelId: string, rows: ApiParameter[]) => {
     if (selectedCustom) {
       saveCustomProvider({
@@ -273,9 +277,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
         ),
       });
     } else if (selectedBuiltin) {
-      setSavedParameters((current) =>
-        saveTemplates(current, selectedId, current[selectedId] ?? {}, modelId, rows),
-      );
+      registry.saveParameterTemplates(selectedId, { ...registry.templatesFor(selectedId), [modelId]: structuredClone(rows) });
     }
   };
 
@@ -342,6 +344,8 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
             {view === "settings" ? (
               <ProviderParameterSettings
                 key={selectedId}
+                registry={registry}
+                provider={selectedId}
                 models={selectedId === "ollama" ? registry.modelOptionsFor(selectedId) : modelIds}
                 selectedModel={selectedModel}
                 templates={templates}
@@ -353,7 +357,7 @@ export function Providers({ model, openAISettings: _oldOpenAISettings, openCodeS
       </Stack>
     </Box>
     {draft?.id === 'ollama' && <Dialog open onClose={close} fullWidth><DialogTitle>Ollama</DialogTitle><DialogContent><Stack spacing={2} sx={{pt:1}}><Typography>No API key required. Configure OLLAMA_BASE_URL on the backend and restart it to change the server.</Typography><TextField label="Base URL" value={registry.get('ollama')?.baseUrl?.()??'Configured on backend'} slotProps={{input:{readOnly:true}}}/><Typography>{localStatus}</Typography><Button disabled={localBusy} onClick={()=>void refreshLocal()}>Refresh installed models</Button></Stack></DialogContent><DialogActions><Button onClick={close}>Close</Button></DialogActions></Dialog>}
-    {draft && draft.id !== 'ollama' && <ProviderConfigurationDialog key={draft.id} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && registry.catalogStatus(draft.id).state !== 'refreshing' ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
+    {draft && draft.id !== 'ollama' && <ProviderConfigurationDialog key={draft.id} registry={registry} draft={draft} onChange={changeDraft} onClose={close} onSave={() => save()} hasSavedKey={!!credentialStates[draft.id as SavedProvider]?.saved} status={draft.builtin && !["openai", "opencode-console"].includes(draft.id) && configuredEndpoint(draft.id, draft.endpoint) !== registry.endpointFor(draft.id) ? "Save the endpoint before verification or discovery." : status} onDelete={draft.builtin || providers.some((p) => p.id === draft.id) ? () => setConfirmDelete(true) : undefined} isVerifying={isVerifying} credentialStatus={draftCredential} onVerify={draft.builtin && draft.id !== "gemini" && !forgetting && registry.catalogStatus(draft.id).state !== 'refreshing' ? requestVerify : undefined} onDiscover={(draft.id === "opencode-console") && configuredEndpoint(draft.id, draft.endpoint) === registry.endpointFor(draft.id) ? () => void discover() : undefined} />}
     <Dialog open={confirmEndpoint} onClose={() => setConfirmEndpoint(false)}><DialogTitle>Confirm custom endpoint</DialogTitle><DialogContent><Typography>Requests for {draft?.name} will send its API credential to {draft?.endpoint}. Confirm only if you trust this destination.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmEndpoint(false)}>Cancel</Button><Button onClick={() => save(true)}>Confirm endpoint</Button></DialogActions></Dialog>
     <Dialog open={confirmDelete} onClose={() => { if (!forgetting) setConfirmDelete(false); }}><DialogTitle>Forget key?</DialogTitle><DialogContent><Typography>This clears the saved key and temporary credential. Provider settings and all conversation history are preserved.</Typography>{forgetError && <Alert severity="error">{forgetError}</Alert>}</DialogContent><DialogActions><Button disabled={forgetting} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button disabled={forgetting} color="error" onClick={() => void remove()}>Forget key</Button></DialogActions></Dialog>
     <Dialog open={confirmForgetAll} onClose={() => setConfirmForgetAll(false)}><DialogTitle>Forget all keys?</DialogTitle><DialogContent><Typography>Clear all saved provider keys and temporary credentials? Provider settings, sessions, messages, and Timeline entries will be preserved.</Typography></DialogContent><DialogActions><Button onClick={() => setConfirmForgetAll(false)}>Cancel</Button><Button color="error" onClick={() => void forgetAll()}>Forget all keys</Button></DialogActions></Dialog>

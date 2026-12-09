@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createSessionServer } from './sessions.mjs';
 
 test('two sessions and rename survive backend restart and fresh list load', async () => {
@@ -11,7 +12,7 @@ test('two sessions and rename survive backend restart and fresh list load', asyn
   async function start() {
     server = createSessionServer(join(folder, 'sessions.sqlite'));
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return `http://127.0.0.1:${server.address().port}/api/sessions`;
+    return `http://127.0.0.1:${server.address().port}/api/week3/sessions`;
   }
   async function stop() { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
   try {
@@ -38,43 +39,29 @@ test('two sessions and rename survive backend restart and fresh list load', asyn
     for (const value of [-1, 1.5, '1000', null]) {
       assert.equal((await fetch(`${url}/${first.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({requestTokenLimit:value}) })).status,400);
     }
-    for (const setting of [{contextStrategy:'key-facts'}, {recentMessages:7}, {contextStrategy:'token-budget'}, {fullContext:1}]) {
-      const response = await fetch(`${url}/${first.id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(setting) });
-      assert.equal(response.status, 200);
-      Object.assign(renamed, await response.json());
-    }
-    for (const recentMessages of [0, -1, 1.5, '10']) {
-      assert.equal((await fetch(`${url}/${first.id}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({recentMessages})})).status, 400);
-    }
     const message = {id:'message-1',sessionId:first.id,type:'message',payload:{id:'m1',conversationId:first.id,runId:'r1',createdAt:1,role:'user',type:'text',text:'Original dialogue'}};
     assert.equal((await fetch(`${url}/${first.id}/events`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(message)})).status,201);
-    const facts = {facts:[{subject:'Project',attribute:'budget',value:'$100'}],coveredMessageId:'m1',expectedCoveredMessageId:null};
-    const put = () => fetch(`${url}/${first.id}/facts`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(facts)});
-    assert.equal((await put()).status,200);
-    assert.equal((await put()).status,409);
-    assert.equal((await fetch(`${url}/${first.id}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({contextStrategy:'key-facts'})})).status,200);
-    assert.equal((await fetch(`${url}/${first.id}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullContext:0})})).status,200);
-    const sticky = await (await fetch(`${url}/${first.id}/sticky`, {method:'POST'})).json();
-    assert.notEqual(sticky.id,first.id);
-    assert.equal(sticky.recentMessages,7);
-    assert.equal((await (await fetch(`${url}/${sticky.id}/events`)).json())[0].payload.text,'Original dialogue');
-    assert.deepEqual(await (await fetch(`${url}/${sticky.id}/facts`)).json(),{facts:facts.facts,coveredMessageId:'m1'});
-    const memory = await (await fetch(`${url}/${first.id}/memory-session`, {method:'POST'})).json();
-    const entries=[{id:'topic-1',key:'Synthetic picnic',value:'Nora brings cucumbers.'}];
-    const writeMemory=()=>fetch(`${url}/${memory.id}/memory`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,entries})});
-    assert.equal((await writeMemory()).status,200);
-    assert.equal((await writeMemory()).status,409);
-    Object.assign(renamed, await (await fetch(`${url}/${first.id}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({contextStrategy:'token-budget'})})).json());
+    const legacy = url.replace('/week3/', '/');
+    assert.equal((await fetch(legacy)).status, 404);
+    assert.equal((await fetch(legacy, {method: 'POST'})).status, 404);
+    assert.equal((await fetch(`${url}/${first.id}/invariant-turn`, {method: 'POST'})).status, 404);
+    for (const resource of ['turn-context', 'turn-completion']) {
+      assert.equal((await fetch(`${url}/${first.id}/${resource}`, {method: 'POST'})).status, 404);
+    }
+    const db = new DatabaseSync(join(folder, 'sessions.sqlite'));
+    db.prepare('INSERT INTO sessions(id,title,createdAt) VALUES(?,?,?)').run('legacy-fixture','Retired session',1);
+    db.close();
     await stop();
     url = await start();
-    assert.deepEqual(await (await fetch(`${url}/${first.id}/facts`)).json(),{facts:facts.facts,coveredMessageId:'m1'});
-    assert.deepEqual(await (await fetch(`${url}/${sticky.id}/facts`)).json(),{facts:facts.facts,coveredMessageId:'m1'});
-    assert.deepEqual(await (await fetch(`${url}/${memory.id}/memory`)).json(),{revision:1,entries});
+    const dbAfterRestart = new DatabaseSync(join(folder, 'sessions.sqlite'), {readOnly: true});
+    assert.equal(dbAfterRestart.prepare('SELECT title FROM sessions WHERE id=?').get('legacy-fixture').title, 'Retired session');
+    dbAfterRestart.close();
     assert.equal((await (await fetch(`${url}/${first.id}/events`)).json())[0].payload.text,'Original dialogue');
     const restored = await (await fetch(url)).json();
-    assert.deepEqual(restored.map(({updatedAt, ...item}) => item), [renamed, second]);
+    const metadata = ({updatedAt, ...item}) => item;
+    assert.deepEqual(restored.map(metadata), [metadata(renamed), metadata(second)]);
     assert.ok(restored[0].updatedAt >= restored[0].createdAt);
-    assert.deepEqual(Object.keys(restored[0]).sort(), ['contextStrategy', 'createdAt', 'fullContext', 'id', 'memorySelected', 'recentMessages', 'requestTokenLimit', 'slidingSelected', 'stickySelected', 'title', 'updatedAt']);
+    assert.deepEqual(Object.keys(restored[0]).sort(), ['createdAt', 'fullContext', 'id', 'profileId', 'requestTokenLimit', 'title', 'updatedAt']);
   } finally {
     if (server?.listening) await stop();
     await rm(folder, { recursive: true, force: true });

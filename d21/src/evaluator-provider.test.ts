@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import { createProviderRegistry, ProviderRegistry } from "./provider-registry";

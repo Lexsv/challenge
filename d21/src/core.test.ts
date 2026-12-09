@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { validateExperts } from "./generation";
 import { validateEvaluation } from "./evaluation";
 import { last, totals, type Expert } from "./models";

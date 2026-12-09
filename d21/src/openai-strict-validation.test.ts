@@ -61,8 +61,8 @@ it("enforces current policy and explicitly imports historical snapshots without 
   const parameter = {
     id: "p",
     enabled: true,
-    key: "custom_option",
-    value: "3",
+    key: "max_output_tokens",
+    value: "256",
   };
   const expert = {
     ...settings("gpt-5.6-terra"),

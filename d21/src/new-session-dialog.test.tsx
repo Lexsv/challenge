@@ -3,7 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { canCreateSession, NewSessionFields, SessionTypeFields } from './new-session-dialog';
 import { demoWorkers } from './worker-ui';
-import { sampleUsers, updateMockUser } from './users-page';
+import type { MockUser } from './users-page';
+
+const sampleUsers: readonly MockUser[] = [
+  { id: "general", name: "General", habits: "", sessions: ["Welcome session"], system: true },
+  { id: "alex", name: "Alex", habits: "Prefers detailed technical explanations", sessions: ["Architecture discussion", "Learning TypeScript"] },
+  { id: "developer", name: "Developer", habits: "Prefers short answers with code examples", sessions: ["Code review"] },
+];
+function updateMockUser(users: readonly MockUser[], draft: MockUser): MockUser[] {
+  if (!draft.name.trim() || users.some(user => user.id === draft.id && user.system)) return [...users];
+  const clean = { ...draft, name: draft.name.trim(), habits: draft.habits.trim(), system: false };
+  return users.some(user => user.id === draft.id) ? users.map(user => user.id === draft.id ? clean : user) : [...users, clean];
+}
+
+
 
 describe('new session dialog',()=>{
   it('orders the fields and only shows the worker selector for Worker sessions',()=>{

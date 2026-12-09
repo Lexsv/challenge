@@ -1,3 +1,4 @@
+import type { ApiParameter } from "./api-parameters";
 import type { Strategy } from "./knowledge-chunk-config.ts";
 export const ragRoute = "/api/knowledge/answer";
 export type RetrievalMode = "vector" | "lexical" | "hybrid";
@@ -71,6 +72,7 @@ export interface QueryAnalysisSnapshot {
   error: string | null;
 }
 export interface RagQuestion {
+  parameters?: ApiParameter[];
   queryAnalysis?: boolean;
   executionId?: string;
   retrievalMode?: RetrievalMode;

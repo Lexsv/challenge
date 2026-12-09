@@ -1,3 +1,5 @@
+import { ModelParametersEditor } from "./model-parameters-editor";
+import { managerParameterProblem } from "./manager-llm-adapter";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -49,6 +51,8 @@ export function SchedulerForm({
   const first = availableProviders[0]?.id ?? "";
   const [provider, setProvider] = useState(task?.provider ?? first),
     [model, setModel] = useState(task?.model ?? "");
+  const [parameters, setParameters] = useState(task?.parameters);
+  const parameterProblem = managerParameterProblem({ providerId: provider, model, registry, parameters });
   const [kind, setKind] = useState(task?.schedule.kind ?? "once");
   const original = task?.schedule;
   const [zone, setZone] = useState(task?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -94,6 +98,7 @@ export function SchedulerForm({
   const every = Number(quantity) * intervalUnits[unit] * 1000;
   const stale = permissions.filter((p) => !choices.some((c) => c.toolId === p.toolId && c.eligible));
   const valid =
+    !parameterProblem &&
     name.trim() &&
     instructions.trim() &&
     registry.modelOptionsFor(provider).includes(model) &&
@@ -117,6 +122,7 @@ export function SchedulerForm({
           instructions: instructions.trim(),
           provider,
           model: model.trim(),
+          ...(parameters && { parameters }),
           timezone: zone,
           schedule: kind === "once" ? { kind, at: ms } : { kind, startAt: ms, everyMs: every },
           enabled: false,
@@ -178,6 +184,7 @@ export function SchedulerForm({
               onChange={(next) => {
                 setProvider(next);
                 setModel("");
+                setParameters(undefined);
               }}
             />
             <ModelField
@@ -187,9 +194,12 @@ export function SchedulerForm({
               providerId={provider}
               label="Model"
               value={model}
-              onChange={setModel}
+              onChange={next => { setModel(next); setParameters(undefined); }}
             />
           </Box>
+          {parameterProblem && <Alert severity="warning">{parameterProblem}</Alert>}
+          <ModelParametersEditor registry={registry} settings={{ provider, model, parameters }}
+            onChange={settings => setParameters(settings.parameters)} />
           <Box sx={pair}>
             <TextField
               select

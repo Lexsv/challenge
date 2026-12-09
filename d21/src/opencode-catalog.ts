@@ -163,7 +163,13 @@ export function parseModels(value: unknown): DiscoveredModel[] {
       "temperature",
       "top_p",
       "top_k",
+      "frequency_penalty",
+      "presence_penalty",
+      "seed",
+      "num_ctx",
+      "reasoning_effort",
       "max_completion_tokens",
+      "max_output_tokens",
     ]) {
       if (typeof obj.capabilities?.[name] === "boolean")
         parameterSupport[name] = obj.capabilities[name];

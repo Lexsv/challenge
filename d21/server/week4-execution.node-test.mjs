@@ -497,7 +497,7 @@ test("MCP classifications use the same safe error contract without executing too
   );
 });
 
-test("real Week 4 HTTP turn records independent operations; Week 3 never enters the journal", async (t) => {
+test("real Week 4 HTTP turn records independent operations; the retired turn endpoint is unavailable", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "d18-turn-")),
     path = join(dir, "db.sqlite");
   const mock = createDevManagerMock("fixture");
@@ -590,7 +590,7 @@ test("real Week 4 HTTP turn records independent operations; Week 3 never enters 
   assert.equal(answers, 1);
   assert.equal(
     (await turn("week3", { ...input, turnId: randomUUID() })).status,
-    200,
+    404,
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM week4_runs").get().n, 1);
   input.turnId = randomUUID();

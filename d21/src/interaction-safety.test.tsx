@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expertEditDraft, generationModelFor, retryCredentialReason } from "./interaction-safety";
 import { ParticipantDetails, RunView } from "./results";
-import { createRun } from "./legacy-engine";
+import { createRun } from "./experiment-execution";
 import { settings } from "./openai-model-compat";
 import type { Expert } from "./models";
 import { generateWithProvider, validateExperts } from "./generation";
@@ -83,7 +83,7 @@ describe("OpenAI Settings model selection", () => {
     const registry = new ProviderRegistry([{
       id: "opencode-console",
       catalog: () => ["go-model"],
-      capabilities: () => ({ structuredOutput: true, maxOutputTokens: 1000, supportedParameters: {} }),
+      capabilities: () => ({ structuredOutput: true, maxOutputTokens: 1000, supportedParameters: { temperature:true } }),
       validate: () => undefined,
       execute,
     }]);
@@ -151,6 +151,7 @@ it("retries a captured OpenCode participant with only its own credential", async
     ...expert,
     provider: "opencode-console",
     model: "model",
+    reasoning: undefined,
     maxTokens: 100,
   };
   const run = createCoreRun(

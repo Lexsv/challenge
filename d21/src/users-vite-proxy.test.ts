@@ -37,7 +37,7 @@ it('proxies profiles and existing session routes through Vite', async () => {
     const users=await fetch(`${base}/api/users`);expect(users.status).toBe(200);expect(await users.json()).toMatchObject([{id:'general',name:'General'}]);
     const workers=await fetch(`${base}/api/worker-templates`);expect(workers.status).toBe(200);expect((await workers.json()).map((item:{name:string})=>item.name)).toEqual(expect.arrayContaining(['Programming Quiz','Chocolate Production']));
     expect((await fetch(`${base}/api/worker-sessions`)).status).toBe(200);
-    for(const path of ['/api/sessions','/api/week3/sessions']) {const response=await fetch(`${base}${path}`);expect(response.status).toBe(200);expect(await response.json()).toEqual([]);}
+    for(const path of ['/api/week3/sessions']) {const response=await fetch(`${base}${path}`);expect(response.status).toBe(200);expect(await response.json()).toEqual([]);}
     const created=await fetch(base+'/api/week3/sessions',{method:'POST'});
     const {id}=await created.json();
     const selection=await fetch(base+'/api/week4/sessions/'+id+'/mcp-connections');

@@ -1,3 +1,4 @@
+import type { ApiParameter } from "./api-parameters";
 import { isActiveProvider } from "./active-providers";
 import type { ManagerConversationState } from "./manager-agent";
 import type { ProviderRegistry } from "./provider-registry";
@@ -6,6 +7,7 @@ export type SessionModelPair = {
   provider: string;
   model: string;
   notice?: string;
+  parameters?: ApiParameter[];
 };
 
 /** Request insertion order is retained when later usage snapshots update a request. */

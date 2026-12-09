@@ -1,7 +1,7 @@
 import VisibilityOutlined from "@mui/icons-material/VisibilityOutlined";
 import CodeOutlined from "@mui/icons-material/CodeOutlined";
 import { WorkspaceHeaderSlot, WorkspaceTabs, WorkspaceTab } from "./workspace-navigation";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/Add";
 import DeleteOutline from "@mui/icons-material/DeleteOutline";
@@ -11,18 +11,7 @@ import { listSessions } from './week3-session-api';
 import { sessionCounts } from './profile-session-utils';
 import { listWorkerSessions } from './worker-api';
 
-// The New Session dialog still uses temporary choices until its separate integration.
 export type MockUser = { id: string; name: string; habits: string; sessions: string[]; system?: boolean };
-export const sampleUsers: readonly MockUser[] = [
-  { id: "general", name: "General", habits: "", sessions: ["Welcome session"], system: true },
-  { id: "alex", name: "Alex", habits: "Prefers detailed technical explanations", sessions: ["Architecture discussion", "Learning TypeScript"] },
-  { id: "developer", name: "Developer", habits: "Prefers short answers with code examples", sessions: ["Code review"] },
-];
-export function updateMockUser(users: readonly MockUser[], draft: MockUser): MockUser[] {
-  if (!draft.name.trim() || users.some(user => user.id === draft.id && user.system)) return [...users];
-  const clean = { ...draft, name: draft.name.trim(), habits: draft.habits.trim(), system: false };
-  return users.some(user => user.id === draft.id) ? users.map(user => user.id === draft.id ? clean : user) : [...users, clean];
-}
 
 export type ContextProfile = { id: string; name: string; habits: string; is_system: 0 | 1; revision: number };
 export type ProfilesState = { status: 'loading' } | { status: 'error' } | { status: 'loaded'; profiles: ContextProfile[] };

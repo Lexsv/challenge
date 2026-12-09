@@ -2,7 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { duplicateExpert } from "./duplicate-expert";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { type Attempt, type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import { respond } from "./openai";

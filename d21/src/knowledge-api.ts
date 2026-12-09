@@ -69,8 +69,8 @@ export function uploadFile(
   });
 }
 
-export async function answerRequest(question: Omit<RagQuestion, "provider" | "model"> & Partial<Pick<RagQuestion, "provider" | "model">>):Promise<RagResult> {
-  const res=await fetch(ragRoute,{method:"POST",headers:{"Content-Type":"application/json","X-Day18-UI":"knowledge"},body:JSON.stringify(question),cache:"no-store"});
+export async function answerRequest(question: Omit<RagQuestion, "provider" | "model"> & Partial<Pick<RagQuestion, "provider" | "model">>, signal?: AbortSignal):Promise<RagResult> {
+  const res=await fetch(ragRoute,{method:"POST",headers:{"Content-Type":"application/json","X-Day18-UI":"knowledge"},body:JSON.stringify(question),cache:"no-store",signal});
   const data=await res.json();
   if(!res.ok && !data?.error) throw Error("Answer service unavailable.");
   return {...data,sources:data.sources??[]};

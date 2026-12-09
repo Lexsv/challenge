@@ -7,7 +7,7 @@ import {
   validateExperts,
 } from "./generation";
 import { ExpertRoleLabel } from "./expert-role-label";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 

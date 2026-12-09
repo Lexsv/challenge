@@ -12,7 +12,7 @@ import { ProviderModelTable, sortedPricingRows } from "./provider-model-table";
 import { ProviderRegistry } from "./provider-registry";
 import { DEFAULT_ENDPOINTS } from "./provider-endpoints";
 import { aggregateSessionStats } from "./session-stats";
-import { emptySession } from "./session-api";
+import { emptySession } from "./week3-session-api";
 
 const consoleId = "opencode-console";
 const endpoint = DEFAULT_ENDPOINTS[consoleId];

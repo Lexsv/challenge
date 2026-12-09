@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EmptySessionChat, SessionCreateButton } from './session-empty-state';
 import { createAndSelectSession } from './session-creation';
-import type { SessionMetadata } from './session-api';
+import type { SessionMetadata } from './week3-session-api';
 
 it('shows the action only for a successfully loaded, empty session list', () => {
   const props = { onCreate: () => {}, pending: false, disabled: false };

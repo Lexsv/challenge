@@ -6,10 +6,10 @@ import { toolExecutionTypeMeta } from "./tool-execution-type";
 import { getContrastRatio, ThemeProvider } from "@mui/material/styles";
 import { theme } from "./theme";
 import { RequestMeterCard } from "./request-meter-card";
-import type { TimelineEvent } from "./week2-agent-tool-lab";
+import type { TimelineEvent } from "./knowledge-chat-workspace";
 import { createManagerConversation } from "./manager-agent";
 import { restoreHistory, type HistoryEvent } from "./conversation-history";
-import { buildWeek2Timeline } from "./week2-agent-tool-lab";
+import { buildConversationTimeline } from "./knowledge-chat-workspace";
 import { createBuiltInToolRegistry } from "./tool-runtime";
 
 it("displays only valid Week 3 message timestamps, formatted in local time", () => {
@@ -155,8 +155,8 @@ it("uses initially closed independent disclosures, text labels and retained metr
   expect(html).not.toContain(">User<");
   expect(html).toContain("border:1px solid");
   expect(html).toContain("text-align:left");
-  expect(chatStatusColor("completed")).toBe("#17602F");
-  expect(chatStatusColor("running")).toBe("#48515A");
+  expect(chatStatusColor("completed")).toBe("success.dark");
+  expect(chatStatusColor("running")).toBe("text.secondary");
   const timeline = renderToStaticMarkup(<RequestMeterCard meter={meter} />);
   expect(timeline).toContain("MuiChip");
   expect(timeline).toContain("MuiAccordion");
@@ -165,7 +165,7 @@ it("uses initially closed independent disclosures, text labels and retained metr
 it("keeps chat type inks distinct and readable without changing failure/error hues", () => {
   expect(new Set(Object.values(chatTypeColor)).size).toBe(4);
   for (const type of ["library", "http", "function"] as const) expect(chatTypeColor[type]).toBe(toolExecutionTypeMeta[type].color);
-  for (const ink of [...Object.values(chatTypeColor), chatStatusColor('completed'), chatStatusColor('running')])
+  for (const ink of [...Object.values(chatTypeColor), theme.palette.success.dark, theme.palette.text.secondary])
     for (const background of [theme.palette.background.default, theme.palette.background.paper])
       expect(getContrastRatio(ink, background)).toBeGreaterThanOrEqual(4.5);
   expect(chatStatusColor('failed')).toBe('error.main');
@@ -257,7 +257,7 @@ it("builds collapsed Logs from restored history including compaction steps and s
     },
   ];
   const restored = restoreHistory(initial, saved);
-  const timeline = buildWeek2Timeline(restored, createBuiltInToolRegistry());
+  const timeline = buildConversationTimeline(restored, createBuiltInToolRegistry());
   const html = renderToStaticMarkup(<ChatRunLog events={timeline} />);
   expect(html).toContain("Compacting context");
   expect(html).toContain("110");

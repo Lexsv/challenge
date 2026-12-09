@@ -5,7 +5,7 @@ import {
   executionNumber,
   historyPageUrl,
   type HistoryRecord,
-} from "./knowledge-history-simple";
+} from "./knowledge-query-history-view";
 
 const record: HistoryRecord = {
   id: "one",

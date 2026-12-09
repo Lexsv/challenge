@@ -1,26 +1,17 @@
 import { StatisticsViewSelector } from './knowledge-statistics';
-import { SimpleQueryHistory } from './knowledge-history-simple';
+import { QueryHistoryView } from './knowledge-query-history-view';
 import { KnowledgeExplorer } from "./knowledge-explorer";
 import { defaultEmbeddingModel, isEmbeddingModel, ollamaEmbeddingKey, type EmbeddingModel } from "./embedding-config";
 import { ollamaEmbeddingDimensions } from "./ollama-protocol";
-import ScatterPlotOutlined from "@mui/icons-material/ScatterPlotOutlined";
-import FolderOutlined from "@mui/icons-material/FolderOutlined";
-import AddOutlined from "@mui/icons-material/AddOutlined";
 import {
   emptyIndex,
   indexing,
-  pendingChunks,
   type IndexState,
 } from "./knowledge-document-state";
 import { indexRequest } from "./knowledge-api";
-import { strategies } from "./knowledge-chunk-config";
 import { IndexPanel } from "./knowledge-index-panel";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from "@mui/material";
-import ChatBubbleOutline from "@mui/icons-material/ChatBubbleOutline";
-import LayersOutlined from "@mui/icons-material/LayersOutlined";
-import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
-import { WorkspaceHeaderSlot, WorkspaceTab, WorkspaceTabs } from "./workspace-navigation";
+import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import { KnowledgeAnswer } from "./knowledge-base-answer";
 import { DocumentToolbar, ChunkingSettings } from "./knowledge-base-chunks";
 import { DocumentManager, UploadDocuments } from "./knowledge-base-documents";
@@ -33,95 +24,37 @@ import { chunkRequest, documentsRequest } from "./knowledge-api";
 import { isProcessing, type DocumentRecord } from "./knowledge-ingestion";
 import type { ProviderRegistry } from "./provider-registry";
 import type { AiModelAssignment } from "./ai-configuration-contract";
-const tabs = ["Answer", "Chunks", "Statistics", "3D Explorer"] as const;
-const icons = [<ChatBubbleOutline />, <LayersOutlined />, <BarChartOutlined />, <ScatterPlotOutlined />];
-type Tab = (typeof tabs)[number] | "Chat";
+import type { KnowledgeView } from "./labs-navigation";
 export function confirmRegeneration(strategy: Strategy, hasExisting: boolean, confirm: (message: string) => boolean) {
   return !hasExisting || confirm(
     "Regenerate existing " + strategy + " batches in this scope? A successful replacement removes the previous chunks and approval, retires their index, and removes obsolete vectors and unreferenced cached embeddings. If vector cleanup fails, it remains pending for retry. New chunks require review and approval and may require new embedding and indexing costs.",
   );
 }
-export function DocumentHeaderControls({
-  count,
-  add,
-  manage,
-}: {
-  count: number;
-  add: () => void;
-  manage: () => void;
-}) {
-  return (
-    <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mr: 0.5 }}>
-      <Tooltip title="Add document">
-        <IconButton
-          aria-label="Add document"
-          onClick={add}
-          sx={{ width: 40, height: 40 }}
-        >
-          <AddOutlined />
-        </IconButton>
-      </Tooltip>
-      <Tooltip title={`Documents (${count})`}>
-        <IconButton
-          aria-label={`Documents (${count})`}
-          onClick={manage}
-          sx={{ width: 40, height: 40 }}
-        >
-          <Box
-            component="span"
-            aria-hidden="true"
-            sx={{
-              position: "relative",
-              display: "inline-flex",
-              width: 24,
-              height: 24,
-            }}
-          >
-            <FolderOutlined />
-            <Typography
-              component="span"
-              sx={{
-                position: "absolute",
-                left: "50%",
-                top: "58%",
-                transform: "translate(-50%, -50%)",
-                fontSize: 9,
-                fontWeight: 700,
-                lineHeight: 1,
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {count > 99 ? "99+" : count}
-            </Typography>
-          </Box>
-        </IconButton>
-      </Tooltip>
-    </Stack>
-  );
-}
-
 export function KnowledgeBaseWorkspace({
   registry,
   defaultModel,
   answerAssignment,
   embeddingAssignment,
   active = true,
-  chat,
+  view,
 }: {
   registry: ProviderRegistry;
   defaultModel: string;
   answerAssignment?: AiModelAssignment | null;
   embeddingAssignment?: AiModelAssignment | null;
   active?: boolean;
-  chat?: import("react").ReactNode;
+  view: KnowledgeView | null;
 }) {
   const [statsView,setStatsView]=useState<"index"|"history">("index");
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTab] = useState<Tab>(chat ? "Chat" : "Answer");
+  const [chunksOpened, setChunksOpened] = useState(false);
+  useEffect(() => {
+    if (active && view === "chunks") setChunksOpened(true);
+  }, [active, view]);
   const [statsDoc, setStatsDoc] = useState<DocumentRecord | null>(null);
-  const [dialog, setDialog] = useState<"upload" | "manage" | null>(null);
+  const [dialog, setDialog] = useState<"upload" | null>(null);
   const [strategy, setStrategy] = useState<Strategy>("Fixed Size"),
     [settings, setSettings] = useState(defaults);
   const [inspectedDocument, setInspectedDocument] = useState("all");
@@ -135,13 +68,12 @@ export function KnowledgeBaseWorkspace({
   const localAssignedId = embeddingAssignment?.providerId === "ollama" ? embeddingAssignment.modelId : undefined;
   const dimensions = localAssignedId ? ollamaEmbeddingDimensions(ollama?.ollamaModel?.(localAssignedId)) : undefined;
   useEffect(() => {
-    if (active && tab === "Chunks" && localAssignedId)
+    if (active && view === "chunks" && localAssignedId)
       void ollama?.discover?.(true).catch(() => {});
-  }, [active, tab, localAssignedId, ollama]);
+  }, [active, view, localAssignedId, ollama]);
   const embeddingModel = embeddingAssignment === undefined ? localEmbeddingModel :
     embeddingAssignment?.providerId === "openai" && isEmbeddingModel(embeddingAssignment.modelId)
       ? embeddingAssignment.modelId : localAssignedId && dimensions ? ollamaEmbeddingKey(localAssignedId, dimensions) : null;
-  const pendingDocs = pendingChunks(docs, batches);
   const workspace = useRef<HTMLDivElement>(null);
   const request = useRef(0);
   const refresh = useCallback(async () => {
@@ -167,11 +99,12 @@ export function KnowledgeBaseWorkspace({
     }
   }, []);
   useEffect(() => {
+    if (!active) return;
     void refresh();
     return () => {
       request.current++;
     };
-  }, [refresh, tab]);
+  }, [refresh, view, active]);
   const pending =
     docs.some((d) => isProcessing(d.processing_status)) ||
     batches.some((b) => workingBatch(b.status));
@@ -268,7 +201,7 @@ export function KnowledgeBaseWorkspace({
     <Stack
       ref={workspace}
       spacing={1}
-      sx={{ maxWidth: 1480, mx: "auto", width: "100%" }}
+      sx={{ maxWidth: 1480, mx: "auto", width: "100%", ...(view === null && { display: "none" }) }}
     >
       {!loaded && !error && (
         <Typography role="status">Loading documents…</Typography>
@@ -283,140 +216,97 @@ export function KnowledgeBaseWorkspace({
       )}
       {!!index.sync?.pending && <Alert severity={index.sync.failed ? "error" : "warning"}>Vector synchronization {index.sync.failed ? "has failures and will retry" : "is pending"}: {index.sync.pending} chunk(s){index.sync.failed ? ` · ${index.sync.failed} failed` : ""}. SQLite approval remains authoritative.</Alert>}
       {index.sync?.synchronized === false && !index.sync.pending && <Alert severity="warning">Vector synchronization has not completed its latest verification. SQLite approval remains authoritative.</Alert>}
-      {active && <WorkspaceHeaderSlot module="lab" area="actions"><DocumentHeaderControls count={docs.length} add={()=>setDialog("upload")} manage={()=>{setDialog("manage");void refresh();}}/></WorkspaceHeaderSlot>}
-      {active && <WorkspaceHeaderSlot module="lab" area="navigation"><WorkspaceTabs
-        value={tab}
-        onChange={(_, t: Tab) => setTab(t)}
-        aria-label="Knowledge Base views"
-      >
-        {(chat ? ["Chat" as const,...tabs] : tabs).map((t, i) => (
-          <WorkspaceTab
-            key={t}
-            label={
-              t === "Chunks" && pendingDocs.count
-                ? t + " (" + pendingDocs.count + ")"
-                : t === "Answer" ? "Q&A" : t
-            }
-            value={t}
-            icon={t==="Chat"?<ChatBubbleOutline/>:icons[chat?i-1:i]}
-            id={"kb-tab-" + t}
-            aria-controls={"kb-panel-" + t}
-          />
-        ))}
-      </WorkspaceTabs></WorkspaceHeaderSlot>}
-      {tab === "Statistics" && <StatisticsViewSelector value={statsView} onChange={setStatsView}/>}
-      {tab === "Statistics" && statsView === "index" && (
-        <DocumentToolbar
-          docs={docs}
-          id={statsDoc?.document_id ?? "all"}
-          showAllValue
-          select={(value) => setStatsDoc(docs.find((d) => d.document_id === value) ?? null)}
-        />
-      )}
-      <Box
-        role="tabpanel"
-        id={"kb-panel-" + tab}
-        aria-labelledby={"kb-tab-" + tab}
-        sx={tab === "Statistics" ? {"& .MuiTableCell-head":{fontWeight:700,bgcolor:"action.hover"},"& .MuiTableCell-root":{py:.75,borderColor:"divider"},"& .MuiTableContainer-root":{overflowX:"auto"}} : undefined}
-      >
-        {chat && <Box hidden={tab!=="Chat"}>{chat}</Box>}
-        <Box hidden={tab !== "Answer"}>
-          <KnowledgeAnswer
-            registry={registry}
-            docs={docs}
-            batches={batches}
-            index={index}
-            defaultModel={defaultModel}
-            systemAssignment={answerAssignment}
-          />
-        </Box>
-        {tab === "3D Explorer" && <KnowledgeExplorer indexRevision={JSON.stringify(index.eligible)} />}
-        {tab === "Statistics" && statsView === "history" && <SimpleQueryHistory/>}
-        {(tab === "Chunks" || (tab === "Statistics" && statsView === "index")) && (
-          <Stack spacing={2}>
-            {actionError && <Alert severity="error">{actionError}</Alert>}
-            {tab === "Chunks" ? (
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    md: "minmax(270px,.5fr) minmax(0,1.5fr)",
-                  },
-                  gap: 2,
-                  alignItems: "start",
-                }}
-              >
-                <Stack spacing={2}>
-                  <ChunkingSettings
-                    strategy={strategy}
-                    changeStrategy={setStrategy}
-                    value={settings[strategy]}
-                    change={(v) =>
-                      setSettings((p) => ({ ...p, [strategy]: v }))
-                    }
-                    canGenerate={ready.length > 0 && !busy && !generating}
-                    generate={() => void act()}
-                  />
-                  {embeddingModel ? <IndexPanel
-                    key={embeddingModel}
-                    batches={scoped}
-                    docIds={scope.map((d) => d.document_id)}
-                    strategy={strategy}
-                    comparison={false}
-                    selectedModel={embeddingModel}
-                    systemAssigned={embeddingAssignment !== undefined}
-                    onModelChange={setEmbeddingModel}
-                  /> : registry.catalogStatus("ollama").state === "refreshing" && localAssignedId
-                    ? <Alert severity="info">Discovering the assigned Ollama embedding model…</Alert>
-                    : <Alert severity="error">The embedding assignment is unavailable. Check AI Configuration.</Alert>}
-                </Stack>
-                <StoredChunks
-                  batches={batches.filter((b) => b.strategy === strategy)}
-                  documents={docs}
-                  ready={ready.length}
-                  approve={(id) => void act(id)}
-                  retry={(b) => void act(undefined, b)}
-                  busy={busy || generating}
-                  embeddingModel={embeddingModel}
-                  inspectedDocument={inspectedDocument}
-                  onInspectDocument={setInspectedDocument}
-                  revision={batches
-                    .filter((b) => b.active)
-                    .map((b) => b.batch_id)
-                    .join(",") + JSON.stringify(index.jobs.map(j=>[j.batch_id,j.status,j.indexed_at])) + JSON.stringify(index.sync)}
-                />
-              </Box>
-            ) : (
-              <StoredComparison
-                batches={
-                  statsDoc
-                    ? batches.filter(
-                        (b) => b.document_id === statsDoc.document_id,
-                      )
-                    : batches
+      <Box role="tabpanel" id="chat-panel-questions" aria-labelledby="chat-tab-questions" hidden={view !== "questions"}>
+        <KnowledgeAnswer registry={registry} docs={docs} batches={batches} index={index}
+          defaultModel={defaultModel} systemAssignment={answerAssignment} />
+      </Box>
+      <Box role="tabpanel" id="chat-panel-documents" aria-labelledby="chat-tab-documents" hidden={view !== "documents"}>
+        <DocumentManager batches={batches} docs={docs} refresh={refresh} index={index}
+          visible={active && view === "documents"} onAdd={() => setDialog("upload")} />
+      </Box>
+      <Box role="tabpanel" id="chat-panel-chunks" aria-labelledby="chat-tab-chunks" hidden={view !== "chunks"}>
+        {actionError && <Alert severity="error">{actionError}</Alert>}
+        {(chunksOpened || view === "chunks") && (
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "1fr",
+                md: "minmax(270px,.5fr) minmax(0,1.5fr)",
+              },
+              gap: 2,
+              alignItems: "start",
+            }}
+          >
+            <Stack spacing={2}>
+              <ChunkingSettings
+                strategy={strategy}
+                changeStrategy={setStrategy}
+                value={settings[strategy]}
+                change={(v) =>
+                  setSettings((p) => ({ ...p, [strategy]: v }))
                 }
+                canGenerate={ready.length > 0 && !busy && !generating}
+                generate={() => void act()}
               />
-            )}
-          </Stack>
+              {embeddingModel ? <IndexPanel
+                key={embeddingModel}
+                batches={scoped}
+                docIds={scope.map((d) => d.document_id)}
+                strategy={strategy}
+                comparison={false}
+                selectedModel={embeddingModel}
+                systemAssigned={embeddingAssignment !== undefined}
+                registry={registry}
+                onModelChange={setEmbeddingModel}
+              /> : registry.catalogStatus("ollama").state === "refreshing" && localAssignedId
+                ? <Alert severity="info">Discovering the assigned Ollama embedding model…</Alert>
+                : <Alert severity="error">The embedding assignment is unavailable. Check AI Configuration.</Alert>}
+            </Stack>
+            <StoredChunks
+              batches={batches.filter((b) => b.strategy === strategy)}
+              documents={docs}
+              ready={ready.length}
+              approve={(id) => void act(id)}
+              retry={(b) => void act(undefined, b)}
+              busy={busy || generating}
+              embeddingModel={embeddingModel}
+              inspectedDocument={inspectedDocument}
+              onInspectDocument={setInspectedDocument}
+              revision={batches
+                .filter((b) => b.active)
+                .map((b) => b.batch_id)
+                .join(",") + JSON.stringify(index.jobs.map(j=>[j.batch_id,j.status,j.indexed_at])) + JSON.stringify(index.sync)}
+            />
+          </Box>
         )}
+      </Box>
+      <Box role="tabpanel" id="chat-panel-statistics" aria-labelledby="chat-tab-statistics" hidden={view !== "statistics"}
+        sx={{ "& .MuiTableCell-head": { fontWeight: 700, bgcolor: "action.hover" }, "& .MuiTableCell-root": { py: .75, borderColor: "divider" }, "& .MuiTableContainer-root": { overflowX: "auto" } }}>
+        {view === "statistics" && <StatisticsViewSelector value={statsView} onChange={setStatsView}/>}
+        {view === "statistics" && statsView === "index" && (
+          <DocumentToolbar
+            docs={docs}
+            id={statsDoc?.document_id ?? "all"}
+            showAllValue
+            select={(value) => setStatsDoc(docs.find((d) => d.document_id === value) ?? null)}
+          />
+        )}
+        {view === "statistics" && (statsView === "history" ? <QueryHistoryView /> : (
+          <StoredComparison batches={statsDoc ? batches.filter(b => b.document_id === statsDoc.document_id) : batches} />
+        ))}
+      </Box>
+      <Box role="tabpanel" id="chat-panel-explorer" aria-labelledby="chat-tab-explorer" hidden={view !== "explorer"}>
+        {active && view === "explorer" && <KnowledgeExplorer indexRevision={JSON.stringify(index.eligible)} />}
       </Box>
       {dialog === "upload" && (
         <UploadDocuments
+          visible={active && view === "documents"}
           batches={batches}
           generateMissing={generateMissing}
           docs={docs}
           refresh={refresh}
           close={() => setDialog(null)}
-        />
-      )}
-      {dialog === "manage" && (
-        <DocumentManager
-          batches={batches}
-          docs={docs}
-          refresh={refresh}
-          close={() => setDialog(null)}
-          index={index}
         />
       )}
     </Stack>

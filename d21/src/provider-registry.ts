@@ -1,5 +1,5 @@
 import { ollamaAdapter } from "./ollama-adapter.ts";
-import { ollamaRoute, ollamaOptions, ollamaEmbeddingDimensions, publicOllamaModels, type OllamaModel } from "./ollama-protocol.ts";
+import { ollamaRoute, ollamaOptions, ollamaNumericOptions, ollamaEmbeddingDimensions, publicOllamaModels, type OllamaModel } from "./ollama-protocol.ts";
 import { activeProviders, isActiveProvider } from "./active-providers.ts";
 import {embeddingModels,isEmbeddingModel} from "./embedding-config.ts";
 import {browserCatalogStorage, loadModelCatalog, ModelCatalog, publicCatalogModels, type CatalogStatus, type CatalogStorage} from './model-catalog-storage.ts';
@@ -15,6 +15,7 @@ import { respond, respondAtEndpoint } from "./openai.ts";
 import { DEFAULT_ENDPOINTS, discoveryEndpoint, validateEndpoint, type BuiltinEndpointId } from "./provider-endpoints.ts";
 import type { Adapter } from "./provider-contract";
 import { validateParameters, type ApiParameter } from "./api-parameters.ts";
+import { modelParameterDefinitions, modelParameterProblem } from "./model-parameters.ts";
 import { consoleModelSelectable } from "./opencode-console-verification.ts";
 import { openCodeAdapter } from "./opencode-adapter.ts";
 import {
@@ -38,6 +39,7 @@ export type ProviderModelCapabilities = {
   structuredOutput: boolean;
   reasoningEfforts?: readonly string[];
   defaultReasoning?: string;
+  modelReasoningDefault?: string;
   maxOutputTokens: number;
   contextWindow?: number;
   supportedParameters: Readonly<Record<string, boolean>>;
@@ -65,11 +67,10 @@ export type ProviderAdapter = {
   execute: Adapter;
   onEndpointChanged?: () => void;
 };
-/** Expert rows are experiments: validate their structure, not model support. */
-export function validateExpertConfiguration(provider: ProviderAdapter, config: Settings): string | undefined {
+export function validateModelConfiguration(provider: ProviderAdapter, config: Settings): string | undefined {
   const error = validateParameters(config.parameters ?? []);
   if (error) return error;
-  return provider.validate(provider.id === "ollama" ? config : { ...config, parameters: undefined });
+  return provider.validate(config) ?? modelParameterProblem(modelParameterDefinitions(provider, config.model), config);
 }
 export class ProviderRegistry {
   private readonly catalogs = new Map<string, Pick<ModelCatalog, "models" | "status">>();
@@ -92,6 +93,12 @@ export class ProviderRegistry {
       this.startup.add(id);
       try {await provider.discover(false);} catch {/* Status exposes failure; retry is manual. */}
     }));
+  }
+  private parameterTemplates: Record<string, Record<string, ApiParameter[]>> = {};
+  templatesFor = (provider: string) => this.parameterTemplates[provider] ?? {};
+  saveParameterTemplates(provider: string, templates: Record<string, ApiParameter[]>) {
+    this.parameterTemplates = { ...this.parameterTemplates, [provider]: templates };
+    this.catalogChanged();
   }
   private readonly providers = new Map<string, ProviderAdapter>();
   private readonly endpoints: Record<BuiltinEndpointId, string> = { ...DEFAULT_ENDPOINTS };
@@ -188,6 +195,7 @@ export function createProviderRegistry(
             structuredOutput: c.structuredOutput,
             reasoningEfforts: c.reasoningEfforts,
             defaultReasoning: c.defaultReasoning,
+            modelReasoningDefault: c.modelReasoningDefault,
             maxOutputTokens: c.maxOutputTokens,
             supportedParameters: c.parameterSupport ?? {},
           }
@@ -220,12 +228,11 @@ export function createProviderRegistry(
         const data = discovered(model);
         if (
           !data ||
-          data.structuredOutput === undefined ||
           data.maxOutputTokens === undefined
         )
           return undefined;
         return {
-          structuredOutput: data.structuredOutput,
+          structuredOutput: data.structuredOutput === true,
           maxOutputTokens: data.maxOutputTokens,
           supportedParameters: data.parameterSupport ?? {},
         };
@@ -322,7 +329,12 @@ export function createProviderRegistry(
     discover:localCatalog.discover,
     embeddingCatalog:()=>(localCatalog.models??[]).filter(ollamaEmbeddingDimensions).map(model=>model.id),
     modelKinds:model=>{const m=localModel(model);return [...(m?.completion?['conversational']:[]),...(m?.embedding?['embedding']:[])];},
-    capabilities:model=>{const m=localModel(model);return m?.local && m.completion && m.maxOutputTokens > 0 ?{structuredOutput:true,maxOutputTokens:m.maxOutputTokens,contextWindow:m.contextWindow,supportedParameters:{temperature:true,top_p:true,top_k:true,num_ctx:true,seed:true,think:m.thinking.length>0}}:undefined;},
+    capabilities:model=>{
+      const m=localModel(model);
+      if (!m?.local || !m.completion || m.maxOutputTokens <= 0) return undefined;
+      return {structuredOutput:true,maxOutputTokens:m.maxOutputTokens,contextWindow:m.contextWindow,
+        supportedParameters:{...Object.fromEntries(ollamaNumericOptions(m).map(([key])=>[key,true])),think:m.thinking.length>0}};
+    },
     limits:model=>{const m=localModel(model);return m?.contextWindow ? m : undefined;},
     validate:config=>{const m=localModel(config.model);if(!m)return 'Refresh Ollama models; the selected model is unavailable.';try{ollamaOptions(config,m);}catch(e){return e instanceof Error?e.message:'Invalid Ollama settings.';}},
     execute:ollamaAdapter(model=>localModel(model)),

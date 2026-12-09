@@ -1,3 +1,4 @@
+import { readParameterRows, type ApiParameter } from "./api-parameters.ts";
 import { isActiveProvider, type ActiveProviderId } from "./active-providers.ts";
 import { defaultEmbeddingModel } from "./embedding-config.ts";
 
@@ -49,6 +50,7 @@ export function isAiComponentId(value: unknown): value is AiComponentId {
 export type AiModelAssignment = Readonly<{
   providerId: ActiveProviderId;
   modelId: string;
+  parameters?: ApiParameter[];
 }>;
 export type AiAssignments = Readonly<Record<AiComponentId, AiModelAssignment>>;
 export type AiConfiguration = Readonly<{
@@ -84,7 +86,7 @@ export function parseAiModelAssignment(
     !isRecord(value) ||
     !Object.hasOwn(value, "providerId") ||
     !Object.hasOwn(value, "modelId") ||
-    Object.keys(value).length !== 2
+    Object.keys(value).some(key => !["providerId", "modelId", "parameters"].includes(key))
   )
     return;
   const { providerId, modelId } = value;
@@ -97,7 +99,9 @@ export function parseAiModelAssignment(
     /[\p{Cc}]/u.test(modelId)
   )
     return;
-  return Object.freeze({ providerId, modelId });
+  const parameters = readParameterRows(value.parameters);
+  if (value.parameters !== undefined && !parameters) return;
+  return Object.freeze({ providerId, modelId, ...(parameters && { parameters }) });
 }
 
 export function parseAiAssignments(value: unknown): AiAssignments | undefined {

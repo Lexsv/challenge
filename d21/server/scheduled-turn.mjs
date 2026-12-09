@@ -24,7 +24,7 @@ export async function executeScheduledTurn(db, foundation, task, command, makeAd
   durable.ctx.current = durable.taskCurrent;
   try {
     await durable.within(async () => {
-      const base = await makeAdapter(input.provider, input.model, 0);
+      const base = await makeAdapter(input.provider, input.model, 0, undefined, input.parameters);
       const messages = (items) => {
         const incompatible = (durable.ctx.currentResolutionIssues ?? []).filter(issue => issue.code === "unsupported_schema");
         const availability = incompatible.length ? [

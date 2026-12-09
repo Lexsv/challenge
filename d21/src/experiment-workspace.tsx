@@ -45,6 +45,10 @@ export function useExperimentWorkspace(
       /* Selection is convenience only; records remain in SQLite. */
     }
   };
+  const applyRestored = (restored: Awaited<ReturnType<typeof restoreExperimentWorkspace>>) => {
+    apply(restored.current);
+    setHistoricalRuns(restored.history);
+  };
   useEffect(() => {
     let live = true;
     (async () => {
@@ -55,8 +59,7 @@ export function useExperimentWorkspace(
         } catch {}
         const restored = await restoreExperimentWorkspace(current.current, id);
         if (live) {
-          apply(restored.current);
-          setHistoricalRuns(restored.history);
+          applyRestored(restored);
         }
       } catch (e) {
         if (live) setError((e as Error).message);
@@ -92,11 +95,12 @@ export function useExperimentWorkspace(
     )
       return;
     setDirty(true);
+    const assignedWriter = writer.current!;
     const timer = setTimeout(() => {
       const text = JSON.stringify(workspace);
-      void perform(() => writer.current!.saveWorkspace(workspace))
+      void perform(() => assignedWriter.saveWorkspace(workspace))
         .then(() => {
-          savedWorkspace.current = text;
+          if (writer.current === assignedWriter) savedWorkspace.current = text;
         })
         .catch(() => {});
     }, 200);
@@ -164,8 +168,7 @@ export function useExperimentWorkspace(
             current.current,
             id,
           );
-          apply(restored.current);
-          setHistoricalRuns(restored.history);
+          applyRestored(restored);
         }
       }),
     clear: async () => {
@@ -184,7 +187,6 @@ export function useExperimentWorkspace(
     },
   };
 }
-/** Persistence errors remain visible even though workspace selection is no longer a UI feature. */
 export function ExperimentPersistenceNotice({
   state,
 }: {

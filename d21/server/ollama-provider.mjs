@@ -1,3 +1,4 @@
+import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
 import { executionCapture } from "../src/execution-evidence.ts";
 import {
   ollamaUsage,
@@ -34,7 +35,7 @@ export function ollamaBaseUrl(
 export function createOllamaProvider({
   baseUrl,
   fetcher = fetch,
-  timeoutMs = 120000,
+  timeoutMs = defaultProviderRequestTimeoutMs,
 } = {}) {
   let base;
   try {
@@ -51,9 +52,7 @@ export function createOllamaProvider({
       method: body === undefined ? "GET" : "POST",
       headers: { "Content-Type": "application/json" },
       redirect: "error",
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
+      signal: signal ?? AbortSignal.timeout(timeoutMs),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     diagnostics?.response(executionSnapshot({provider:"ollama",model:body?.model,status:response.status,representation:"body-not-captured"}));
@@ -186,6 +185,8 @@ export function createOllamaProvider({
           body: { error: "Ollama request cancelled or superseded." },
         };
       const options = value.options ?? {};
+      if (Object.hasOwn(options, "max_output_tokens"))
+        throw new OllamaValidationError("The native Ollama output option is num_predict.");
       const params = Object.entries({
         ...options,
         ...(value.think === undefined ? {} : { think: value.think }),
@@ -236,7 +237,7 @@ export function createOllamaProvider({
       return { status: 200, body: data };
     } catch (error) {
       const timeout = error?.name === "TimeoutError",
-        cancelled = signal?.aborted;
+        cancelled = signal?.aborted && !timeout;
       const message = timeout
         ? "Ollama timed out. Check the server or retry explicitly."
         : cancelled
@@ -270,7 +271,7 @@ export function createOllamaProvider({
       };
     }
   }
-  async function route(req, path, reply) {
+  async function route(req, path, reply, interactiveSignal) {
     if (!path.startsWith(ollamaRoute + "/")) return false;
     if (!localUiRequest(req, "ollama")) {
       reply(403, { error: "Local UI access required." });
@@ -290,7 +291,7 @@ export function createOllamaProvider({
       }
       if (path === ollamaRoute + "/request" && req.method === "POST") {
         const capture = req.headers["x-experiment-capture"] === "1" ? executionCapture() : undefined;
-        const result = await request(await readConfig(req), undefined, undefined, undefined, capture);
+        const result = await request(await readConfig(req), undefined, AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(interactiveSignal ? [interactiveSignal()] : [])]), undefined, capture);
         reply(result.status, capture ? {...result.body, executionEvidence: capture.evidence} : result.body);
         return true;
       }

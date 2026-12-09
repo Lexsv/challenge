@@ -9,7 +9,8 @@ import {
   type Settings,
   type Attempt,
 } from "./models";
-import { validateExpertConfiguration, type ProviderRegistry } from "./provider-registry";
+import { validateModelConfiguration, type ProviderRegistry } from "./provider-registry";
+import { modelParameterDefinitions, modelParameterProblem } from "./model-parameters";
 import { executeWithSavedProvider } from './saved-provider-execution';
 import {
   evaluationSchema,
@@ -55,7 +56,7 @@ export function configurationProblem(
   if (!provider) return `${context}: unsupported provider.`;
   let invalid: string | undefined;
   try {
-    invalid = role === "Expert" ? validateExpertConfiguration(provider, config) : provider.validate(config);
+    invalid = validateModelConfiguration(provider, config);
   } catch {
     return `${context}: provider validation failed.`;
   }
@@ -154,6 +155,7 @@ export class Engine {
     schema?: object,
     policy?: "current-v1" | "historical-openai-v0",
     recordedEndpoints?: Readonly<Record<string, string>>,
+    signal?: AbortSignal,
   ): Promise<Attempt> {
     try {
       const provider = settings.provider;
@@ -191,7 +193,7 @@ export class Engine {
       const validate =
         policy === "historical-openai-v0"
           ? (providerAdapter!.validateHistorical ?? providerAdapter!.validate)
-          : schema ? providerAdapter!.validate : (config: Settings) => validateExpertConfiguration(providerAdapter!, config);
+          : (config: Settings) => validateModelConfiguration(providerAdapter!, config);
       if (!validate)
         return {
           id: crypto.randomUUID(),
@@ -200,7 +202,10 @@ export class Engine {
           ms: 0,
           error: "Historical provider validation is unavailable.",
         };
-      const invalid = validate(settings);
+      const invalid = validate(settings) ??
+        (policy === "historical-openai-v0" && providerAdapter!.capabilities(settings.model)
+          ? modelParameterProblem(modelParameterDefinitions(providerAdapter!, settings.model), settings)
+          : undefined);
       const structured =
         schema &&
         providerAdapter!.capabilities(settings.model)?.structuredOutput !==
@@ -225,8 +230,8 @@ export class Engine {
           error: "API key missing. Open connection settings before retrying.",
         };
       const outcome = !requiresProviderKey(provider) || currentKey.trim()
-        ? await selectedAdapter(currentKey, { settings, instructions, input, schema })
-        : await executeWithSavedProvider(provider, settings, instructions, input, schema);
+        ? await selectedAdapter(currentKey, { settings, instructions, input, schema, signal })
+        : await executeWithSavedProvider(provider, settings, instructions, input, schema, signal);
       const attempt: Attempt = { id: crypto.randomUUID(), ...outcome };
       const cost = requestCost(attempt, provider, attempt.actualModel ? providerAdapter?.limits?.(attempt.actualModel)?.price : undefined);
       if (cost) attempt.cost = cost;
@@ -241,7 +246,7 @@ export class Engine {
       };
     }
   }
-  private async participant(run: Run, index: number, key: CredentialSource) {
+  private async participant(run: Run, index: number, key: CredentialSource, signal?: AbortSignal) {
     const r = run.results[index];
     const pending: Attempt = {
       id: crypto.randomUUID(),
@@ -260,11 +265,13 @@ export class Engine {
       undefined,
       run.snapshot.validationPolicy,
       run.snapshot.providerEndpoints,
+      signal,
     );
     Object.assign(pending, { ...a, id: pending.id });
     await this.changed(run);
   }
-  private async evaluate(run: Run, key: CredentialSource) {
+  private async evaluate(run: Run, key: CredentialSource, signal?: AbortSignal) {
+    if (signal?.aborted) return;
     if (!evaluationRequested(run)) {
       run.evaluationStatus = "not_evaluated";
       await this.changed(run);
@@ -300,6 +307,7 @@ export class Engine {
       evaluationSchema,
       run.snapshot.validationPolicy,
       run.snapshot.providerEndpoints,
+      signal,
     );
     Object.assign(pending, { ...a, id: pending.id });
     if (a.status === "succeeded") {
@@ -323,8 +331,9 @@ export class Engine {
     key: CredentialSource,
     retryIndex?: number,
     evaluationOnly = false,
+    signal?: AbortSignal,
   ) {
-    if (this.active || run.busy) return;
+    if (this.active || run.busy || signal?.aborted) return;
     if (
       retryIndex !== undefined &&
       (!run.results[retryIndex] ||
@@ -337,14 +346,14 @@ export class Engine {
     run.ended = undefined;
     try {
       await this.changed(run);
-      if (evaluationOnly) await this.evaluate(run, key);
+      if (evaluationOnly) await this.evaluate(run, key, signal);
       else if (retryIndex !== undefined) {
         const previousStatus = run.evaluationStatus;
         if (evaluationRequested(run)) run.evaluationStatus = "stale";
         await this.changed(run);
-        await this.participant(run, retryIndex, key);
+        await this.participant(run, retryIndex, key, signal);
         if (last(run.results[retryIndex].attempts)?.status === "succeeded")
-          await this.evaluate(run, key);
+          await this.evaluate(run, key, signal);
         else {
           run.evaluationStatus = previousStatus;
           await this.changed(run);
@@ -353,15 +362,15 @@ export class Engine {
         let next = 0, stopped = false;
         const settled = await Promise.allSettled(
           Array.from({ length: Math.min(3, run.results.length) }, async () => {
-            while (!stopped && next < run.results.length) {
+            while (!stopped && !signal?.aborted && next < run.results.length) {
               const index = next++;
-              try { await this.participant(run, index, key); } catch(error) { stopped = true; throw error; }
+              try { await this.participant(run, index, key, signal); } catch(error) { stopped = true; throw error; }
             }
           }),
         );
         const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
         if (failed) throw failed.reason;
-        await this.evaluate(run, key);
+        await this.evaluate(run, key, signal);
       }
     } finally {
       run.busy = false;

@@ -7,7 +7,7 @@ import { ManagerAgent } from './manager-agent';
 import { HistoryWriter, restoreHistory, type HistoryEvent } from './conversation-history';
 import { emptySession } from './week3-session-api';
 import { createBuiltInToolRegistry } from './tool-runtime';
-import { buildWeek2Timeline } from './week2-agent-tool-lab';
+import { buildConversationTimeline } from './knowledge-chat-workspace';
 import { MemoryProcessor, SessionMemory, type MemorySnapshot } from './session-memory';
 
 it('saves a real Manager tool run in Week 3 and restores its log without re-execution', async () => {
@@ -51,7 +51,7 @@ it('saves a real Manager tool run in Week 3 and restores its log without re-exec
     expect(restored.messages[0]).toMatchObject({id:'synthetic-message',runId:'synthetic-run',conversationId:session.id});
     expect(events.filter((event:HistoryEvent)=>event.type==='message' && event.payload.role==='user')).toHaveLength(1);
     expect(restored.messages.map(message => message.text)).toEqual(['Add 15% tax to 100.', 'The total is 115.']);
-    expect(buildWeek2Timeline(restored, tools).filter(event => event.kind === 'tool')).toMatchObject([{ status: 'completed', output: { total: 115 } }]);
+    expect(buildConversationTimeline(restored, tools).filter(event => event.kind === 'tool')).toMatchObject([{ status: 'completed', output: { total: 115 } }]);
     expect((await memory.facts())[0]).toMatchObject({subject:'Calculation',value:'100',status:'confirmed',sources:[restored.messages[0].id]});
     expect(execute).toHaveBeenCalledTimes(1);
   } finally {

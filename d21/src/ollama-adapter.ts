@@ -1,3 +1,4 @@
+import { defaultProviderRequestTimeoutMs } from "./provider-contract.ts";
 import { outputLimitReason, outputLimitExplanation } from "./completion-diagnostic.ts";
 import { executionCapture, capturedEvidence, type ExecutionEvidence } from "./execution-evidence.ts";
 import type { Adapter } from "./provider-contract";
@@ -20,7 +21,7 @@ export function ollamaAdapter(
   return async (_key, request) => {
     const started = performance.now();
     const capture = executionCapture();
-    const timeoutMs = 120000;
+    const timeoutMs = defaultProviderRequestTimeoutMs;
     let executionParameters:
       ReturnType<typeof captureExecutionParameters> | undefined;
     try {
@@ -42,11 +43,12 @@ export function ollamaAdapter(
         ...(request.schema ? { format: request.schema } : {}),
       };
       capture.request({boundary:"local proxy; provider dispatch not confirmed",method:"POST",endpoint:ollamaRoute+"/request",provider:"ollama",model:body.model,body});
+      request.signal?.throwIfAborted();
       const response = await fetcher(ollamaRoute + "/request", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Day18-UI": "ollama", "X-Experiment-Capture": "1" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: request.signal,
       });
       capture.response({boundary:"local proxy",status:response.status,representation:"body-not-captured"});
       const data = await response.json();
@@ -137,7 +139,7 @@ export function ollamaAdapter(
         ms: performance.now() - started,
         error: timeout
           ? "The request timed out."
-          : error instanceof OllamaValidationError
+          : request.signal?.aborted ? "Request cancelled." : error instanceof OllamaValidationError
             ? error.message
             : "Ollama is unavailable. Check the configured Base URL and server.",
       };

@@ -1,8 +1,9 @@
+import { readParameterRows } from "../src/api-parameters.ts";
 import { localUiRequest, readConfig } from "./mcp-routes.mjs";
 import { InvariantError } from "./invariant-turn.mjs";
 import { sanitizedCapture } from "./journal-payload.mjs";
 
-export function schedulerRoutes(db, tasks, journal) {
+export function schedulerRoutes(db, tasks, journal, parameterProblem) {
   const stats = db.prepare(`SELECT o.task_id,
     count(*) AS occurrences, count(*) FILTER (WHERE o.started_at IS NOT NULL OR o.rejection NOT IN ('missed_slot','task_deleted')) AS total,
     count(*) FILTER (WHERE r.state='Completed') AS success,
@@ -180,6 +181,13 @@ export function schedulerRoutes(db, tasks, journal) {
           return send(403, {
             error: "Confirm unattended access to the selected tools.",
           });
+        if (def.parameters !== undefined) {
+          const parameters = readParameterRows(def.parameters);
+          if (!parameters) return send(400, { error: "Invalid model parameter overrides." });
+          const problem = parameters.length && await parameterProblem?.(def.provider, def.model, parameters);
+          if (problem) return send(422, { error: problem });
+          def.parameters = parameters;
+        }
         return send(
           id ? 200 : 201,
           withStatus(id ? tasks.editDefinition(id, revision, def) : tasks.createTask(def)),

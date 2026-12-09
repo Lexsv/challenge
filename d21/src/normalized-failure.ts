@@ -29,3 +29,18 @@ export function httpFailure(status: number, message?: string, retryAfter?: strin
   const safeRetry = retry && (/^\d{1,10}$/.test(retry) || (/^[A-Za-z0-9,:+\- ]{1,80}$/.test(retry) && Number.isFinite(Date.parse(retry)))) ? retry : undefined;
   return { category, summary, httpStatus: status, ...(message ? { providerMessage: message } : {}), ...(safeRetry ? { retryAfter: safeRetry } : {}) };
 }
+
+export function responseFailure(response: Response, payload: unknown, credential: string) {
+  const data = payload as { error?: unknown; message?: unknown; error_description?: unknown } | null;
+  const error = data?.error ?? data?.message ?? data?.error_description;
+  const message = typeof error === "string" ? error : (error as {message?: unknown} | null)?.message;
+  return httpFailure(response.status, typeof message === "string" ? sanitizeFailureText(message, credential) : undefined,
+    response.headers?.get("retry-after"));
+}
+
+export function proxyResponseFailure(status: number, payload: unknown, retryAfter?: string | null) {
+  const data = payload as { providerError?: { status?: number }; retryAfter?: string } | null;
+  const upstream = data?.providerError?.status;
+  return httpFailure(typeof upstream === "number" && Number.isInteger(upstream) && upstream >= 400 && upstream <= 599 ? upstream : status,
+    undefined, typeof data?.retryAfter === "string" ? data.retryAfter : retryAfter);
+}

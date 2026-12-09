@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KnowledgeBaseWorkspace } from "./knowledge-base-workspace";
+import { chatViews, WorkspaceViewTabs } from "./labs-navigation";
 import { DocumentPreviewContent } from "./knowledge-base-documents";
 import type { DocumentDetail } from "./knowledge-ingestion";
 import { KnowledgeAnswer } from "./knowledge-base-answer";
@@ -23,17 +24,26 @@ import {
 } from "./knowledge-base-data";
 
 describe("Knowledge Base ingestion workspace and isolated Phase 2 fixtures", () => {
-  it("offers three lab views and an empty persistent collection", () => {
+  it("offers one Chat navigation with matching workspace panels and an empty persistent collection", () => {
+    const navigation = renderToStaticMarkup(
+      <WorkspaceViewTabs scope="chat" label="Chat views" views={chatViews} value="documents" change={() => {}} />,
+    );
+    expect(Array.from(navigation.matchAll(/role="tab"[^>]*>([^<]+)</g), match => match[1]))
+      .toEqual(["Conversations", "Q&amp;A", "Docs", "Chunks", "Statistics", "RAG 3D"]);
     const html = renderToStaticMarkup(
       <KnowledgeBaseWorkspace
         registry={createProviderRegistry()}
-        defaultModel="gpt-5.6-terra"
+        defaultModel="gpt-5.6-terra" view="documents"
       />,
     );
-    for (const tab of ["Answer", "Chunks", "Statistics"])
-      expect(html).toContain('id="kb-tab-' + tab + '"');
-    expect(html).toContain("Q&amp;A");
-    expect(html).not.toContain("Add Documents");
+    for (const tab of ["questions", "documents", "chunks", "statistics", "explorer"]) {
+      expect(navigation).toContain(`aria-controls="chat-panel-${tab}"`);
+      expect(html).toContain(`id="chat-panel-${tab}" aria-labelledby="chat-tab-${tab}"`);
+    }
+    expect(html).not.toContain('id="chat-panel-knowledge"');
+    expect(html).not.toContain('aria-label="Knowledge Base views"');
+    expect(html).toContain("Upload documents");
+    expect(html).toContain("No documents.");
     expect(html).not.toContain("Northline Retail");
   });
   it.each([

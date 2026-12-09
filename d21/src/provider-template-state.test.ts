@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { deleteTemplates, openTemplates, saveTemplates, switchTemplateModel } from "./provider-template-state";
 import { validateExperts } from "./generation";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { settings } from "./openai-model-compat";
 import { newParameter } from "./api-parameters";
 
@@ -60,7 +60,7 @@ describe("provider template draft interactions", () => {
   it("leaves an existing expert's enabled and disabled rows untouched", async () => {
     const text = JSON.stringify({ experts: [{ name: "A", roleLabel: "Role", description: "D", rolePrompt: "P" }] });
     const expert = validateExperts(text, true, settings("gpt-5.6-terra"))[0];
-    expert.parameters = [{ ...row, value: "0.1" }, { id: "off", enabled: false, key: "top_p", value: "0.9" }];
+    expert.parameters = [{ ...row, key:"max_output_tokens", value: "256" }, { id: "off", enabled: false, key: "top_p", value: "0.9" }];
     const run = createRun("Question", "", [expert], "gpt-5.6-terra");
     saveTemplates({}, "openai", {}, "gpt-5.6-terra", [{ ...row, value: "1.2" }]);
     const execute = vi.fn().mockResolvedValue({ status: "succeeded", text: "ok", ms: 1 });

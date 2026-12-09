@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { expertSettingsError } from "./expert-settings-validation";
 import { type Expert } from "./models";
 import { settings } from "./openai-model-compat";
-import { createProviderRegistry } from "./provider-registry";
+import { createProviderRegistry, ProviderRegistry } from "./provider-registry";
 import { newParameter } from "./api-parameters";
 const expert: Expert = {
   ...settings(""),
@@ -16,7 +16,11 @@ const expert: Expert = {
     { id: "two", enabled: false, key: "temperature", value: "0" },
   ],
 };
-const registry = createProviderRegistry();
+const provider = createProviderRegistry().get("openai")!;
+const registry = new ProviderRegistry([{...provider, capabilities(model) {
+  const cap = provider.capabilities(model);
+  return cap && {...cap, supportedParameters:{temperature:true,top_p:true}};
+}}]);
 const validateExpert = (expert: Expert, model: string) =>
   expertSettingsError(expert, model, registry, "openai");
 describe("expert settings Save validation", () => {

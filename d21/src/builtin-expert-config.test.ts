@@ -6,7 +6,7 @@ import { validateExperts } from "./generation";
 import { selectExpertProvider } from "./interaction-safety";
 import { expertSettingsError } from "./expert-settings-validation";
 import { newParameter, parameterPayload } from "./api-parameters";
-import { createRun } from "./legacy-engine";
+import { createRun } from "./experiment-execution";
 import { settings } from "./openai-model-compat";
 
 const generated = JSON.stringify({ experts: [{ name: "A", roleLabel: "Role", description: "D", rolePrompt: "P" }] });

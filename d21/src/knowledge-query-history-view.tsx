@@ -300,7 +300,7 @@ export function HistoryTable({
   );
 }
 
-export function SimpleQueryHistory() {
+export function QueryHistoryView() {
   const [rows, setRows] = useState<HistoryRecord[]>([]),
     [offset, setOffset] = useState(0),
     [total, setTotal] = useState(0),

@@ -1,3 +1,6 @@
+import { aiComponents } from "../src/ai-configuration-contract.ts";
+import { explicitManagerOutput, managerOutputFields } from "../src/manager-llm-adapter.ts";
+import type { ApiParameter } from "../src/api-parameters.ts";
 import { createSavedProviderTransport } from './credentials.mjs';
 import { createServerManagerLlmAdapter } from './manager-llm-adapter.ts';
 import { createInstructionDetector } from '../src/persistent-instruction-detector.ts';
@@ -5,7 +8,7 @@ import type { ProviderRegistry } from '../src/provider-registry.ts';
 import type { RequestMeter } from '../src/token-meter.ts';
 
 type Transport = (provider:string,body:Record<string,unknown>)=>Promise<{status:number;body:unknown}>;
-const OUTPUT_TOKEN_LIMIT=512;
+
 
 // Strict Responses API schema; local validation remains authoritative for grounding and edits.
 const operationSchema = (action:'ADD'|'UPDATE'|'REMOVE') => {
@@ -21,7 +24,7 @@ const responseFormat = {type:'json_schema',name:'persistent_instruction_operatio
 
 /** Selection comes from the validated completed turn, never the detector output. */
 export function createServerInstructionDetector(
-  config:{providerId:string;model:string},
+  config:{providerId:string;model:string;parameters?:ApiParameter[]},
   registry:ProviderRegistry,
   onMeter:(meter:RequestMeter)=>Promise<void>,
   transport:Transport=createSavedProviderTransport(),
@@ -29,7 +32,10 @@ export function createServerInstructionDetector(
   if (typeof onMeter!=='function') throw new Error('Detector metering is required.');
   const adapter=createServerManagerLlmAdapter(config,registry,(provider,body)=>transport(provider,{
     ...body,
-    ...(provider==='openai' ? {max_output_tokens:OUTPUT_TOKEN_LIMIT,text:{format:responseFormat}} : provider==='ollama' ? {format:responseFormat.schema,options:{...body.options as object,num_predict:OUTPUT_TOKEN_LIMIT}} : {max_completion_tokens:OUTPUT_TOKEN_LIMIT,response_format:{type:'json_schema',json_schema:responseFormat}}),
+    ...managerOutputFields(provider, body, explicitManagerOutput({...config, registry}, aiComponents.instructionDetector.outputTokens)),
+    ...(provider === "openai" ? { text: { format: responseFormat } } :
+      provider === "ollama" ? { format: responseFormat.schema } :
+        { response_format: { type: "json_schema", json_schema: responseFormat } }),
   }));
   if (registry.capabilitiesFor(config.providerId,config.model)?.structuredOutput !== true) throw new Error('The selected model does not support structured instruction detection.');
   return createInstructionDetector(adapter,onMeter);

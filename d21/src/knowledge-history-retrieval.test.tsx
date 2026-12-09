@@ -42,7 +42,7 @@ vi.mock("react", async (original) => ({
 }));
 import { isValidElement } from "react";
 import { Button, Dialog, Paper, TableCell, TableRow } from "@mui/material";
-import { HistoryTable, SimpleQueryHistory } from "./knowledge-history-simple";
+import { HistoryTable, QueryHistoryView } from "./knowledge-query-history-view";
 import { HybridCandidates } from "./knowledge-hybrid-candidates";
 import {
   EMPTY_FILTERS,
@@ -162,9 +162,9 @@ afterEach(() => {
 });
 
 it("the mounted compact history loads mixed records, labels legacy as vector and retains mode after expansion", async () => {
-  render(() => SimpleQueryHistory());
+  render(() => QueryHistoryView());
   await flush();
-  let tree = render(() => SimpleQueryHistory()),
+  let tree = render(() => QueryHistoryView()),
     table = tree.find((n) => n.type === HistoryTable)!;
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(table.props.rows).toEqual(records);
@@ -176,7 +176,7 @@ it("the mounted compact history loads mixed records, labels legacy as vector and
     words(rows.filter((n) => n.type === TableRow)).match(/Vector/g),
   ).toHaveLength(2);
   rows.find((n) => n.type === TableRow && n.key === "lexical")!.props.onClick();
-  tree = render(() => SimpleQueryHistory());
+  tree = render(() => QueryHistoryView());
   table = tree.find((n) => n.type === HistoryTable)!;
   expect(table.props.expanded).toBe("lexical");
   rows = nodes(HistoryTable(table.props as any));

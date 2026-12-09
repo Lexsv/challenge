@@ -3,25 +3,20 @@ import { requestAiConfiguration } from "./ai-configuration-api";
 import type { AiConfiguration, AiModelAssignment } from "./ai-configuration-contract";
 import { AiConfigurationPage } from "./ai-configuration-page";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
-import { OllamaParameters } from "./ollama-parameters";
 import { requiresProviderKey } from "./active-providers";
-import { appConfig, laboratoryWeek, laboratoryWeeks, type LabsWeek } from "./app-config";
-import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
-import ExpandMore from "@mui/icons-material/ExpandMore";
-import Check from "@mui/icons-material/Check";
+import { appConfig } from "./app-config";
+import {
+  chatViews, labsViews, WorkspaceViewTabs,
+  type ChatView, type LabsView,
+} from "./labs-navigation";
 import { KnowledgeBaseWorkspace } from "./knowledge-base-workspace";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
-import AssessmentOutlined from "@mui/icons-material/AssessmentOutlined";
-import HubOutlined from "@mui/icons-material/HubOutlined";
-import ForumOutlined from "@mui/icons-material/ForumOutlined";
-import BuildOutlined from "@mui/icons-material/BuildOutlined";
 import { WorkspaceHeaderSlot, WorkspaceTabs, WorkspaceTab, WorkspaceShell } from "./workspace-navigation";
 import AccessTimeOutlined from "@mui/icons-material/AccessTimeOutlined";
 import { SchedulerWorkspace } from "./scheduler-workspace";
 import { ModelField,ProviderField } from "./model-field";
 export { ModelField } from "./model-field";
 import { credentials, configuredProviderProblem } from "./saved-credentials";
-import { ConsoleParameterEditor } from "./console-expert-parameters";
 import {
   adjacentExpert,
   expertEditDraft,
@@ -30,7 +25,7 @@ import {
 } from "./interaction-safety";
 import { initialLabTab } from "./navigation";
 import { expertSettingsError } from "./expert-settings-validation";
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ThemeProvider,
   CssBaseline,
@@ -51,17 +46,14 @@ import {
   ListItemIcon,
   ListItemText,
   TextField,
-  MenuItem,
-  Menu,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
   Alert,
   Tooltip,
-  CircularProgress,
 } from "@mui/material";
-import { alpha } from "@mui/material/styles";
+import { WorkspaceSection as Section } from "./workspace-section";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import StorageOutlined from "@mui/icons-material/StorageOutlined";
@@ -86,28 +78,27 @@ import {
 import { settings } from "./openai-model-compat";
 import { respond, type Adapter } from "./openai";
 import { generateWithProvider, generationReadiness, validateExperts } from "./generation";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { ConfigurationError, configurationProblem } from "./engine";
 import { ConnectionController } from "./connection";
 import {
   createProviderRegistry,
   type ProviderRegistry,
 } from "./provider-registry";
-import { ParameterEditor } from "./parameter-editor";
+import { ModelParametersEditor } from "./model-parameters-editor";
 import { Providers } from "./providers";
-import type { OpenCodeKeys } from "./builtin-connection-settings";
-import { statusLabel } from "./labels";
+import type { CredentialProviderId } from "./active-providers";
+type OpenCodeKeys = Record<Exclude<CredentialProviderId, "openai">, string>;
 import { ExperimentResults } from "./experiment-results";
 import { RunView } from "./results";
-import { ComparisonReport } from "./comparison-report";
 import { ExperimentPersistenceNotice, useExperimentWorkspace } from './experiment-workspace';
 import { usage, seconds } from "./result-format";
 import { BatchTaskList } from "./batch-task-list";
 import { executeBatch, type BatchTask } from "./batch-tasks";
 import { ToolsPage } from "./tools-page";
-import { Week2AgentToolLab } from "./week2-agent-tool-lab";
+import { KnowledgeChatWorkspace } from "./knowledge-chat-workspace";
 import { createBuiltInToolRegistry } from "./tool-runtime";
-import { UsersPage, sampleUsers, type MockUser } from "./users-page";
+import { UsersPage } from "./users-page";
 import { SessionListRequests } from './session-list-requests';
 import { WorkerTemplates, type WorkerTemplate } from './worker-ui';
 import { listWorkerRecords, workerFromRecord } from './worker-api';
@@ -130,31 +121,7 @@ function systemSettings(registry: ProviderRegistry, assignment?: AiModelAssignme
   const { providerId: provider, modelId: model } = assignment;
   const defaults = provider === "openai" ? settings(model) : { model, maxTokens: 4096 };
   const limit = registry.capabilitiesFor(provider, model)?.maxOutputTokens;
-  return { ...defaults, provider, maxTokens: Math.min(defaults.maxTokens, limit ?? defaults.maxTokens) };
-}
-
-export function LabsWeekTabs({ value, onChange }: { value: LabsWeek; onChange: (value: LabsWeek) => void }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const icons = {week1:ScienceOutlined,week2:BuildOutlined,week3:ForumOutlined,week4:HubOutlined,week5:MenuBookOutlined};
-  const current = laboratoryWeek(value);
-  const Icon = icons[current.id];
-  return (
-    <>
-      <Button id={`labs-${value}-tab`} variant="outlined" startIcon={<Icon />} endIcon={<ExpandMore />} aria-label={`Labs week: ${current.label}`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? "labs-week-menu" : undefined} onClick={(event) => setAnchor(event.currentTarget)} sx={{ whiteSpace: "nowrap" }}>
-        {current.label}
-      </Button>
-      <Menu id="labs-week-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} MenuListProps={{ "aria-label": "Labs weeks" }}>
-        {laboratoryWeeks.map((week) => {
-          const WeekIcon = icons[week.id];
-          return <MenuItem key={week.id} selected={value === week.id} onClick={() => { onChange(week.id); setAnchor(null); }}>
-            <ListItemIcon><WeekIcon fontSize="small" /></ListItemIcon>
-            <ListItemText>{week.label}</ListItemText>
-            {value === week.id && <Check color="primary" fontSize="small" aria-label="Selected" />}
-          </MenuItem>;
-        })}
-      </Menu>
-    </>
-  );
+  return { ...defaults, provider, ...(assignment.parameters !== undefined && {parameters: assignment.parameters, reasoning: undefined}), maxTokens: Math.min(defaults.maxTokens, limit ?? defaults.maxTokens) };
 }
 
 function toggleId(ids: readonly string[], id: string): string[] {
@@ -174,41 +141,6 @@ export function hasUnsavedAgentChanges(
   );
 }
 
-function Section({
-  title,
-  children,
-  actions,
-  tinted = false,
-}: {
-  title?: string;
-  children: React.ReactNode;
-  actions?: React.ReactNode;
-  tinted?: boolean;
-}) {
-  return (
-    <Paper
-      component="section"
-      variant="outlined"
-      sx={{
-        p: { xs: 2, sm: 3 },
-        bgcolor: tinted
-          ? (theme) => alpha(theme.palette.primary.main, 0.1)
-          : undefined,
-        borderColor: "divider",
-      }}
-    >
-      {actions ? (
-        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={2}>
-          <Typography variant="h5" component="h2">{title}</Typography>
-          <Stack direction="row" flexWrap="wrap" gap={1}>{actions}</Stack>
-        </Stack>
-      ) : title ? (
-        <Typography variant="h5" component="h2" mb={2}>{title}</Typography>
-      ) : null}
-      {children}
-    </Paper>
-  );
-}
 export function App({
   adapter = respond,
   controller,
@@ -240,7 +172,7 @@ export function App({
       ? initialGenerationSettings.model
       : "gpt-5.6-terra"});
   const {openAIModel,generationSettings:generationBase,evaluatorSettings:evaluatorBase}=experiment.workspace;
-  const setOpenAIModel=experiment.field('openAIModel'),setGenerationBase=experiment.field('generationSettings'),setEvaluatorBase=experiment.field('evaluatorSettings');
+  const setOpenAIModel=experiment.field('openAIModel'),setGenerationBase=experiment.field('generationSettings');
   const [registry] = useState(
     () => suppliedRegistry ?? createProviderRegistry(adapter),
   );
@@ -272,7 +204,6 @@ export function App({
     void registry.startDiscovery(configured);
   },[registry,credentialStates]);
   const [toolRegistry] = useState(() => createBuiltInToolRegistry());
-  const [mockUsers] = useState<MockUser[]>(() => sampleUsers.map(user => ({...user, sessions:[...user.sessions]})));
   const [profileRevision, setProfileRevision] = useState(0);
   const [sessionsRevision, setSessionsRevision] = useState(0);
   const [week3SessionRequests] = useState(() => new SessionListRequests());
@@ -296,8 +227,8 @@ export function App({
   const architectProvider = generationSettings.provider ?? "";
   const evaluatorSettings = evaluatorBase ?? systemSettings(registry, aiConfiguration?.assignments.experimentEvaluator);
   const chatAssignment = aiConfiguration?.assignments.managerChat;
-  const systemChat = chatAssignment ? { provider: chatAssignment.providerId, model: chatAssignment.modelId } : null;
-  const [tab, navigate] = useState<Page>(() =>
+  const systemChat = chatAssignment ? { provider: chatAssignment.providerId, model: chatAssignment.modelId, parameters: chatAssignment.parameters } : null;
+  const [tab, setTab] = useState<Page>(() =>
     initialLabTab(credential(providerId), generationBase ?? { ...settings(model), provider: providerId }, registry),
   );
   const [workers, setWorkers] = useState<WorkerTemplate[]>([]);
@@ -309,11 +240,16 @@ export function App({
   useEffect(()=>{let active=true;setWorkerLoading(true);setWorkerLoadError('');listWorkerRecords(editorOpen).then(items=>{if(active){setWorkers(items.map(workerFromRecord));setLoadedEditor(editorOpen);}}).catch(()=>{if(active)setWorkerLoadError('Could not load Worker templates.');}).finally(()=>{if(active)setWorkerLoading(false);});return()=>{active=false;};},[workerLoadAttempt,editorOpen]);
   const {experts,inactiveIds,excludedExpertIds,excludedTaskIds,runMode,tasks,evaluationCriteria}=experiment.workspace;
   const setExperts=experiment.field('experts'),setInactiveIds=experiment.field('inactiveIds'),setExcludedExpertIds=experiment.field('excludedExpertIds'),setExcludedTaskIds=experiment.field('excludedTaskIds'),setRunMode=experiment.field('runMode'),setTasks=experiment.field('tasks');
-  const [labsTab, setLabsTab] = useState<LabsWeek>("week1");
-  const dayLabel = tab === "lab" ? laboratoryWeek(labsTab).dayLabel : appConfig.dayLabel;
-  useEffect(()=>{document.title=`${dayLabel} — ${appConfig.name}`;},[dayLabel]);
+  const [labsView, setLabsView] = useState<LabsView>("playground");
+  const [chatView, setChatView] = useState<ChatView>("conversations");
+  const [conversationsOpened, setConversationsOpened] = useState(false);
   const [knowledgeOpened, setKnowledgeOpened] = useState(false);
-  const showSharedChat = labsTab === "week3" || labsTab === "week4";
+  const chatVisible = tab === "lab" && labsView === "chat";
+  const conversationsVisible = chatVisible && chatView === "conversations";
+  const knowledgeVisible = chatVisible && chatView !== "conversations";
+  useEffect(() => { document.title = appConfig.displayTitle; }, []);
+  useEffect(() => { if (conversationsVisible) setConversationsOpened(true); }, [conversationsVisible]);
+  useEffect(() => { if (knowledgeVisible) setKnowledgeOpened(true); }, [knowledgeVisible]);
   const [clearOpen, setClearOpen] = useState(false);
   const [addText, setAddText] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -328,14 +264,16 @@ export function App({
   const [agentTab, setAgentTab] = useState<"general" | "params">("general");
   const [requireExpertModel, setRequireExpertModel] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
-  const editAgent = (expert: Expert | null) => {
+  const editAgent = useCallback((expert: Expert | null) => {
     setEditorRevision((current) => current + 1);
     setRequireExpertModel(false);
     setAgentTab("general");
     setEditing(expert && expertEditDraft(expert));
     setDraftActive(!expert || !inactiveIds.includes(expert.id));
-  };
-  const openArchitect = () => {
+  }, [inactiveIds]);
+  const creationEntry = useRef<"agents" | "playground">("agents");
+  const openArchitect = (entry: "agents" | "playground" = "agents") => {
+    creationEntry.current = entry;
     setCreationHelpOpen(false);
     setGenerationError("");
     setAddOpen(true);
@@ -376,13 +314,30 @@ export function App({
   const selectedTasks = tasks.filter(
     (task) => !excludedTaskIds.includes(task.id),
   );
-  const expertProblem = selectedExperts
-    .map((expert) => {
-      const resolved = resolveExpert(expert, model, providerId);
-      return configurationProblem(registry, resolved, "Expert", false) ||
-        (requiresProviderKey(resolved.provider!) && !credential(resolved.provider!).trim() && !credential.saved(resolved.provider!) ? `Connect or verify provider ${resolved.provider} in Providers.` : undefined);
-    })
-    .find(Boolean);
+  const participants = activeExperts.map(expert => {
+    const resolved = resolveExpert(expert, model, providerId);
+    const provider = resolved.provider ?? "";
+    const registeredProvider = registry.get(provider);
+    const providerName = registeredProvider?.label || provider || "Provider not selected";
+    const requiresKey = requiresProviderKey(provider);
+    const savedVerified = credential.saved(provider);
+    return {
+      expert, resolved, providerName, requiresKey, registeredProvider,
+      selected: !excludedExpertIds.includes(expert.id),
+      verified: requiresKey ? savedVerified : registry.catalogStatus(provider).state === "available",
+      missingVerification: Boolean(registeredProvider) && requiresKey && !credential(provider).trim() && !savedVerified,
+    };
+  });
+  const expertProblem = participants.filter(participant => participant.selected).flatMap(
+    ({ expert, resolved, providerName, requiresKey, registeredProvider, verified, missingVerification }) => {
+      const problem = configurationProblem(registry, resolved, "Expert", false);
+      if (missingVerification || (problem && registeredProvider && !requiresKey && !verified)) {
+        const action = requiresKey ? "Verify the provider" : "Refresh its model catalog";
+        return [`${expert.name} uses ${providerName}, which is not verified. ${action} in Providers or deselect this expert.`];
+      }
+      return problem ? [`${expert.name}: ${problem}`] : [];
+    },
+  ).join(" ");
   const sharedDisabledReason = !experiment.selected || experiment.loading || experiment.error
     ? 'Wait for the durable workspace to load and resolve any persistence errors before running.'
     : active
@@ -398,7 +353,9 @@ export function App({
     return configurationProblem(registry, evaluator, 'Evaluator', true) ||
       (!evaluator.provider || (requiresProviderKey(evaluator.provider) && !credential(evaluator.provider).trim() && !credential.saved(evaluator.provider)) ? `Connect or verify provider ${evaluator.provider || '(not selected)'} in Providers.` : '');
   };
-  const batchDisabledReason = taskReadiness(runMode === 'all' ? tasks : selectedTasks);
+  const batchTasks = runMode === "all" ? tasks : selectedTasks;
+  const batchDisabledReason = taskReadiness(batchTasks) ||
+    (!batchTasks.length ? (tasks.length ? "Select at least one task." : "Add at least one task.") : "");
   const savedEditing = experts.find((agent) => agent.id === editing?.id);
   const editingDirty = hasUnsavedAgentChanges(
     savedEditing,
@@ -406,6 +363,16 @@ export function App({
     draftActive,
     inactiveIds,
   );
+  useEffect(() => {
+    if (tab === "agents" && !editing && !experiment.loading && experts[0])
+      editAgent(experts[0]);
+  }, [tab, editing, experiment.loading, experts, editAgent]);
+  function navigate(next: Page) {
+    const first = experts[0];
+    if (next === "agents" && tab !== "agents" && !editingDirty && first && first.id !== editing?.id)
+      editAgent(first);
+    setTab(next);
+  }
   function applyAgentAction({
     id,
     kind,
@@ -446,6 +413,7 @@ export function App({
   async function generate() {
     if (generationLock.current || generationProblem) return;
     generationLock.current = true;
+    const preserveParticipants = creationEntry.current === "playground";
     setGenerating(true);
     setGenerationError("");
     let result: Awaited<ReturnType<typeof generateWithProvider>>;
@@ -471,7 +439,9 @@ export function App({
       try {
         const generated = validateExperts(a.text, false, generationSettings);
         setExperts((current) => [...current, ...generated]);
-        editAgent(generated[0]);
+        if (preserveParticipants)
+          setExcludedExpertIds(current => [...current, ...generated.map(expert => expert.id)]);
+        if (!editingDirty) editAgent(generated[0]);
         setAddOpen(false);
         setAddText("");
       } catch {
@@ -541,62 +511,96 @@ export function App({
     catch {setRunError('The run could not be saved or completed. Resolve the persistence error before retrying.');}
     finally {batchLock.current=false;setBatchRunning(false);setPendingRetry(undefined);}
   }
+  const participantControls = (
+    <Stack gap={1}>
+      {participants.map(({ expert, resolved, providerName, selected, verified }, index) => {
+        const detailsId = "playground-participant-details-" + index;
+        return (
+          <Paper key={expert.id} variant="outlined"
+            sx={{ px: 1, bgcolor: "background.paper", borderColor: selected ? "primary.main" : "divider" }}>
+            <FormControlLabel
+              disableTypography
+              sx={{ m: 0, width: "100%", py: 0.75, pr: 0.5, overflowWrap: "anywhere" }}
+              control={
+                <Checkbox size="small" checked={selected} disabled={active}
+                  inputProps={{ "aria-label": expert.name, "aria-describedby": detailsId }}
+                  onChange={() => setExcludedExpertIds(current => toggleId(current, expert.id))} />
+              }
+              label={
+                <Box component="span" sx={{ display: "grid", minWidth: 0, gap: 0.25 }}>
+                  <Typography component="span" variant="subtitle2">{expert.name}</Typography>
+                  <Box component="span" id={detailsId} sx={{ display: "grid", gap: 0.25 }}>
+                    <Typography component="span" variant="caption" color="text.secondary">
+                      {resolved.model || "Model not selected"} · {providerName}
+                    </Typography>
+                    <Typography component="span" variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <Box component="span" aria-hidden="true" sx={{
+                        width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
+                        bgcolor: verified ? "success.main" : "error.main",
+                      }} />
+                      {verified ? "Verified" : "Not verified"}
+                    </Typography>
+                  </Box>
+                </Box>
+              }
+            />
+          </Paper>
+        );
+      })}
+      {!activeExperts.length && <Typography variant="body2" color="text.secondary">No active agents.</Typography>}
+    </Stack>
+  );
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate} dayLabel={dayLabel}
+      <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate}
         providerProblem={Object.values(credentialStates).some(configuredProviderProblem)}>
         <Box role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden={tab !== "lab"}>
           <Stack spacing={2} useFlexGap>
             <WorkspaceHeaderSlot module="lab" area="selector">
-              <LabsWeekTabs value={labsTab} onChange={week => {
-                if (week === "week5") setKnowledgeOpened(true);
-                setLabsTab(week);
-              }} />
+              <WorkspaceViewTabs scope="labs" label="Labs workspace" views={labsViews}
+                value={labsView} change={setLabsView} segmented />
             </WorkspaceHeaderSlot>
-            <Box
-              role="tabpanel"
-              aria-labelledby="labs-week1-tab"
-              hidden={labsTab !== "week1"}
-            >
+            {labsView === "chat" && (
+              <WorkspaceHeaderSlot module="lab" area="navigation">
+                <WorkspaceViewTabs scope="chat" label="Chat views" views={chatViews}
+                  value={chatView} change={setChatView} />
+              </WorkspaceHeaderSlot>
+            )}
+            <Box role="tabpanel" id="labs-panel-playground" aria-labelledby="labs-tab-playground" hidden={labsView !== "playground"}>
               <Stack spacing={2}>
                 {experiment.error && <ExperimentPersistenceNotice state={experiment}/>}
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: {
-                      xs: "minmax(0, 1fr)",
-                      md: "minmax(250px, 1fr) minmax(0, 3fr)",
-                    },
-                    gap: 2,
-                    alignItems: "start",
-                  }}
-                >
-                  <Stack spacing={2}>
-                    <Section title={`Tasks (${tasks.length})`}>
-                      <BatchTaskList
-                        tasks={tasks}
-                        onChange={setTasks}
-                        active={active}
-                        onRunTask={(task) => void launchBatch([task])}
-                        disabledReason={sharedDisabledReason}
-                        taskDisabledReason={(task) => taskReadiness([task])}
-                        selection={{
-                          excludedIds: excludedTaskIds,
-                          onToggle: (id) =>
-                            setExcludedTaskIds((current) => toggleId(current, id)),
-                        }}
-                      />
+                <Box sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(260px, 1fr) minmax(0, 2fr)" },
+                  gap: 2,
+                  alignItems: "start",
+                }}>
+                  <Stack spacing={2} sx={{ minWidth: 0 }}>
+                    <BatchTaskList
+                      tasks={tasks}
+                      onChange={setTasks}
+                      active={active}
+                      onRunTask={(task) => void launchBatch([task])}
+                      disabledReason={sharedDisabledReason}
+                      taskDisabledReason={(task) => taskReadiness([task])}
+                      selection={{
+                        excludedIds: excludedTaskIds,
+                        onToggle: (id) =>
+                          setExcludedTaskIds((current) => toggleId(current, id)),
+                      }}
+                    />
+                    <Section title="Participating Experts" actions={
+                      <IconButton size="small" aria-label="Create agent in Agents" onClick={() => {
+                        document.getElementById("tab-agents")?.focus();
+                        navigate("agents");
+                        openArchitect("playground");
+                      }}>
+                        <Add fontSize="small" />
+                      </IconButton>
+                    }>
+                      {participantControls}
                     </Section>
-                    <Box component="details">
-                      <Typography component="summary" sx={{cursor:'pointer'}}>Evaluator settings</Typography>
-                      <Stack spacing={2} sx={{mt:2}}>
-                        <ProviderField registry={registry} value={evaluatorSettings.provider??''} onChange={provider=>setEvaluatorBase({provider,model:'',maxTokens:4096})}/>
-                        <ModelField label="Evaluator model" registry={registry} providerId={evaluatorSettings.provider} value={evaluatorSettings.model} onChange={model=>setEvaluatorBase({...evaluatorSettings,model})}/>
-                        {evaluatorSettings.provider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(evaluatorSettings.model)} settings={evaluatorSettings} onChange={setEvaluatorBase}/>}
-                        <TextField label="Evaluation criteria (optional)" multiline minRows={2} value={evaluationCriteria} disabled={active} onChange={event=>experiment.field('evaluationCriteria')(event.target.value)}/>
-                      </Stack>
-                    </Box>
                     <Section title="Run Mode">
                       <RadioGroup
                         aria-label="Run Mode"
@@ -618,30 +622,27 @@ export function App({
                           disabled={active}
                         />
                       </RadioGroup>
-                      <Button
-                        fullWidth
-                        variant="contained"
-                        startIcon={<PlayArrow />}
-                        sx={{ mt: 1.5, py: 1.15 }}
-                        disabled={
-                          !!batchDisabledReason ||
-                          !(runMode === "all" ? tasks : selectedTasks).length
-                        }
-                        onClick={() =>
-                          void launchBatch(
-                            runMode === "all" ? tasks : selectedTasks,
-                          )
-                        }
-                      >
-                        Run Experiment
-                      </Button>
+                      <Tooltip describeChild title={batchDisabledReason}>
+                        <Box component="span" sx={{ display: "block", mt: 1.5 }}
+                          tabIndex={batchDisabledReason ? 0 : undefined}
+                          role={batchDisabledReason ? "group" : undefined}
+                          aria-label={batchDisabledReason ? "Run Experiment unavailable" : undefined}
+                          aria-describedby={batchDisabledReason ? "batch-disabled-reason" : undefined}>
+                          <Button fullWidth variant="contained" startIcon={<PlayArrow />} sx={{ py: 1.15 }}
+                            disabled={!!batchDisabledReason}
+                            aria-describedby={batchDisabledReason ? "batch-disabled-reason" : undefined}
+                            onClick={() => void launchBatch(batchTasks)}>
+                            Run Experiment
+                          </Button>
+                        </Box>
+                      </Tooltip>
                       {batchRunning && (
                         <Typography variant="body2" role="status" mt={1}>
                           Running tasks in order…
                         </Typography>
                       )}
-                      {batchDisabledReason && !active && (
-                        <Typography variant="body2" color="text.secondary" mt={1}>
+                      {batchDisabledReason && (
+                        <Typography id="batch-disabled-reason" variant="body2" color="text.secondary" mt={1} aria-live="polite">
                           {batchDisabledReason}
                         </Typography>
                       )}
@@ -652,72 +653,10 @@ export function App({
                       )}
                     </Section>
                   </Stack>
-                  <Stack spacing={2} sx={{ minWidth: 0 }}>
-                    <Section title="Experiment Setup" actions={<>
-                      <ComparisonReport runs={allRuns} buttonLabel="Open Full Report" />
-                      <Button
-                        variant="outlined"
-                        color="error"
-                        startIcon={<DeleteOutline />}
-                        disabled={active || !runs.length}
-                        onClick={() => setClearOpen(true)}
-                      >
-                        Clear Results
-                      </Button>
-                    </>}>
-                      <Typography color="text.secondary" sx={{ mb: 1 }}>
-                        Select the agents to run the chosen tasks.
-                      </Typography>
-                      <Stack
-                        direction="row"
-                        gap={1}
-                        flexWrap="wrap"
-                        alignItems="center"
-                      >
-                        {activeExperts.map((expert) => (
-                          <Paper
-                            key={expert.id}
-                            variant="outlined"
-                            sx={{
-                              px: 1,
-                              bgcolor: "background.paper",
-                              borderColor: excludedExpertIds.includes(expert.id) ? 'divider' : 'primary.main',
-                            }}
-                          >
-                            <FormControlLabel
-                              sx={{ m: 0, pr: 0.5, overflowWrap: "anywhere" }}
-                              control={
-                                <Checkbox
-                                  size="small"
-                                  checked={!excludedExpertIds.includes(expert.id)}
-                                  disabled={active}
-                                  onChange={() =>
-                                    setExcludedExpertIds((current) =>
-                                      toggleId(current, expert.id),
-                                    )
-                                  }
-                                />
-                              }
-                              label={expert.name}
-                            />
-                          </Paper>
-                        ))}
-                        {!activeExperts.length && (
-                          <Typography variant="body2" color="text.secondary">
-                            No active agents.
-                          </Typography>
-                        )}
-                        <Button
-                          variant="outlined"
-                          startIcon={<Add />}
-                          onClick={() => navigate("agents")}
-                        >
-                          Manage Agents
-                        </Button>
-                      </Stack>
-                    </Section>
+                  <Box sx={{ minWidth: 0 }}>
                     <Section>
-                      <ExperimentResults pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(
+                      <ExperimentResults pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun}
+                        clearResults={{ disabled: active || !runs.length, onRequest: () => setClearOpen(true) }} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(
                           <RunView
                             key={run.id}
                             run={run}
@@ -743,60 +682,29 @@ export function App({
                           />
                         )}/>
                     </Section>
-                  </Stack>
+                  </Box>
                 </Box>
               </Stack>
             </Box>
-            <Box
-              role="tabpanel"
-              aria-labelledby="labs-week2-tab"
-              hidden={labsTab !== "week2"}
-            >
-              <Week2AgentToolLab
-                mockUsers={mockUsers}
-                workers={workers}
-                profileRevision={profileRevision}
-                sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)}
-                toolRegistry={toolRegistry}
-                registry={registry}
-                openAIModel={openAIModel}
-                systemModel={systemChat}
-                onOpenAIModelChange={setOpenAIModel}
-                openAIKey={key}
-                openCodeKeys={openCodeKeys}
-              />
+            <Box role="tabpanel" id="labs-panel-chat" aria-labelledby="labs-tab-chat" hidden={labsView !== "chat"}>
+              <Box role="tabpanel" id="chat-panel-conversations" aria-labelledby="chat-tab-conversations" hidden={chatView !== "conversations"}>
+                {(conversationsOpened || conversationsVisible) && (
+                  <KnowledgeChatWorkspace visible={conversationsVisible}
+                    workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision}
+                    sessionListRequests={week3SessionRequests}
+                    onSessionsChanged={() => setSessionsRevision(current => current + 1)}
+                    onProfilesChanged={() => setProfileRevision(current => current + 1)}
+                    toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel}
+                    systemModel={systemChat} />
+                )}
+              </Box>
+              {knowledgeOpened || knowledgeVisible ? <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel}
+                answerAssignment={aiConfiguration?.assignments.knowledgeAnswer ?? null}
+                embeddingAssignment={aiConfiguration?.assignments.embeddings ?? null}
+                active={knowledgeVisible} view={chatView === "conversations" ? null : chatView} /> :
+                Object.keys(chatViews).filter(view => view !== "conversations").map(view =>
+                  <Box key={view} role="tabpanel" id={`chat-panel-${view}`} aria-labelledby={`chat-tab-${view}`} hidden />)}
             </Box>
-            <Box
-              role="tabpanel"
-              id="labs-chat-panel"
-              aria-labelledby={labsTab === "week4" ? "labs-week4-tab" : "labs-week3-tab"}
-              hidden={!showSharedChat}
-            >
-              <Week2AgentToolLab
-                week3
-                week4={tab === "lab" && labsTab === "week4"}
-                workers={workers}
-                profileRevision={profileRevision}
-                sessionListRequests={week3SessionRequests}
-                sessionsRevision={sessionsRevision}
-                onSessionsChanged={() => setSessionsRevision(current => current + 1)}
-                onProfilesChanged={() => setProfileRevision(current => current + 1)}
-                toolRegistry={toolRegistry}
-                registry={registry}
-                openAIModel={openAIModel}
-                systemModel={systemChat}
-                onOpenAIModelChange={setOpenAIModel}
-                openAIKey={key}
-                openCodeKeys={openCodeKeys}
-              />
-            </Box>
-            <Box role="tabpanel" id="labs-knowledge-panel" aria-labelledby="labs-week5-tab" hidden={labsTab !== "week5"}>
-              {knowledgeOpened && <KnowledgeBaseWorkspace registry={registry} defaultModel={openAIModel} answerAssignment={aiConfiguration?.assignments.knowledgeAnswer ?? null} embeddingAssignment={aiConfiguration?.assignments.embeddings ?? null} active={tab === "lab" && labsTab === "week5"} chat={<Week2AgentToolLab week3 week4 conversationalRag workers={workers} profileRevision={profileRevision} sessionsRevision={sessionsRevision} onSessionsChanged={()=>setSessionsRevision(current=>current+1)} onProfilesChanged={()=>setProfileRevision(current=>current+1)} toolRegistry={toolRegistry} registry={registry} openAIModel={openAIModel} systemModel={systemChat} onOpenAIModelChange={setOpenAIModel} openAIKey={key} openCodeKeys={openCodeKeys}/>} />}
-            </Box>
-            <Typography hidden={labsTab === "week5"} variant="caption" color="text.secondary">
-              Named {laboratoryWeek("week1").label} experiments save agent configurations and run history to the local database. {laboratoryWeek("week2").label} conversation history is saved locally.
-              Verification and retries may consume tokens.
-            </Typography>
           </Stack>
         </Box>
 
@@ -816,7 +724,9 @@ export function App({
           hidden={tab !== "agents"}
         >
           <Stack spacing={2}>
-            {experts.length === 0 ? (
+            {experiment.loading && experts.length === 0 && tab === "agents" ? (
+              <Typography role="status">Loading agents…</Typography>
+            ) : experts.length === 0 ? (
               <Paper variant="outlined" sx={{ px: 2, py: { xs: 6, md: 10 } }}>
                 <Stack alignItems="center" spacing={1.5} textAlign="center">
                   <SmartToyOutlined color="primary" />
@@ -830,9 +740,9 @@ export function App({
                     variant="contained"
                     startIcon={<Add />}
                     disabled={generating}
-                    onClick={openArchitect}
+                    onClick={() => openArchitect()}
                   >
-                    Add Agent
+                    Create Agent
                   </Button>
                 </Stack>
               </Paper>
@@ -848,13 +758,27 @@ export function App({
                   alignItems: "start",
                 }}
               >
-                <Section title={`Agents (${experts.length})`}>
+                <Section title={`Agents (${experts.length})`} actions={
+                  <Tooltip title="Create Agent">
+                    <IconButton size="small" aria-label="Create Agent" disabled={generating}
+                      onClick={() => openArchitect()}>
+                      <Add fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                }>
                   <List disablePadding aria-label="Agents">
                     {experts.map((expert) => (
                       <ListItem
                         key={expert.id}
                         disablePadding
-                        sx={{ alignItems: "flex-start" }}
+                        sx={{
+                          alignItems: "center", borderRadius: 2, my: 0.5, pr: 0.5,
+                          bgcolor: editing?.id === expert.id ? "action.selected" : undefined,
+                          "&:hover, &:focus-within": { bgcolor: "action.hover" },
+                          ...(editing?.id === expert.id && {
+                            "&:hover, &:focus-within": { bgcolor: "action.selected" },
+                          }),
+                        }}
                       >
                         <ListItemButton
                           selected={editing?.id === expert.id}
@@ -871,7 +795,7 @@ export function App({
                             minWidth: 0,
                             px: 1,
                             borderRadius: 2,
-                            my: 0.5,
+                            "&:hover, &.Mui-selected, &.Mui-selected:hover": { bgcolor: "transparent" },
                           }}
                         >
                           <ListItemIcon sx={{ minWidth: 30 }}>
@@ -886,372 +810,226 @@ export function App({
                             sx={{ overflowWrap: "anywhere" }}
                           />
                         </ListItemButton>
-                      </ListItem>
-                    ))}
-                  </List>
-                  <WorkspaceHeaderSlot module="agents" area="actions">
-                    <Button
-                      variant="outlined"
-                      startIcon={<Add />}
-                      size="small"
-                      disabled={generating}
-                      onClick={openArchitect}
-                    >
-                      Add New Agent
-                    </Button>
-                  </WorkspaceHeaderSlot>
-                </Section>
-                <Stack spacing={1.5} sx={{ minWidth: 0 }}>
-                  <Stack
-                    direction="row"
-                    flexWrap="wrap"
-                    gap={1}
-                    justifyContent="space-between"
-                    alignItems="center"
-                  >
-                    <Typography
-                      variant="h4"
-                      component="h2"
-                      sx={{ display: "flex", alignItems: "center", gap: 1 }}
-                    >
-                      <SmartToyOutlined color="primary" />{" "}
-                      {editing?.name ?? "Agent"}
-                    </Typography>
-                  </Stack>
-                  {editing && (
-                    <Paper variant="outlined" sx={{ minWidth: 0 }}>
-                      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ px: 1, borderBottom: 1, borderColor: "divider", minWidth: 0 }}>
-                        <WorkspaceHeaderSlot module="agents" area="navigation">
-                          <WorkspaceTabs
-                            value={agentTab}
-                            onChange={(_, next: "general" | "params") =>
-                              setAgentTab(next)
-                            }
-                            aria-label="Agent details"
-                            sx={{ minWidth: 0 }}
-                          >
-                            <WorkspaceTab
-                              id="agent-general-tab"
-                              aria-controls="agent-general-panel"
-                              value="general"
-                              icon={<SmartToyOutlined fontSize="small" />} label="General"
-                            />
-                            <WorkspaceTab
-                              id="agent-params-tab"
-                              aria-controls="agent-params-panel"
-                              value="params"
-                              icon={<TuneOutlined fontSize="small" />} label="Params"
-                            />
-                          </WorkspaceTabs>
-                        </WorkspaceHeaderSlot>
-                        <Stack direction="row" sx={{ flexShrink: 0 }}>
-                          <Tooltip title="Duplicate agent">
-                            <IconButton size="small" aria-label="Duplicate agent" onClick={() => requestAgentAction({ id: editing.id, kind: "duplicate" })}>
+                        <Stack direction="row" sx={{ flexShrink: 0, alignSelf: "center" }}>
+                          <Tooltip title="Copy agent">
+                            <IconButton size="small" aria-label={`Copy ${expert.name}`}
+                              onClick={() => requestAgentAction({ id: expert.id, kind: "duplicate" })}>
                               <ContentCopyOutlined fontSize="small" />
                             </IconButton>
                           </Tooltip>
                           <Tooltip title="Delete agent">
-                            <IconButton size="small" color="error" aria-label="Delete agent" onClick={() => setAgentToDeleteId(editing.id)}>
+                            <IconButton size="small" color="error" aria-label={`Delete ${expert.name}`}
+                              onClick={() => setAgentToDeleteId(expert.id)}>
                               <DeleteOutline fontSize="small" />
                             </IconButton>
                           </Tooltip>
                         </Stack>
-                      </Stack>
-                      <Box sx={{ p: { xs: 2, md: 3 } }} key={editorRevision}>
-                        <Box
-                          role="tabpanel"
-                          id="agent-general-panel"
-                          aria-labelledby="agent-general-tab"
-                          hidden={agentTab !== "general"}
-                        >
-                          <Stack spacing={2}>
-                            <TextField
-                              label="Name"
-                              required
-                              value={editing.name}
-                              onChange={(e) =>
-                                setEditing({ ...editing, name: e.target.value })
+                      </ListItem>
+                    ))}
+                  </List>
+                </Section>
+                {editing && (
+                  <Paper variant="outlined" component="section" aria-labelledby="agent-details-title" sx={{ minWidth: 0 }}>
+                    <Box component="header" sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) auto minmax(0, 1fr)" },
+                      alignItems: "center", gap: 1, p: 2, borderBottom: 1, borderColor: "divider",
+                    }}>
+                      <Typography id="agent-details-title" variant="h5" component="h2" sx={{
+                        display: "flex", alignItems: "center", gap: 1, minWidth: 0,
+                        "& .MuiSvgIcon-root": { flexShrink: 0 },
+                      }}>
+                        <SmartToyOutlined color="primary" />
+                        <Box component="span" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>{editing.name}</Box>
+                      </Typography>
+                      <WorkspaceTabs value={agentTab}
+                        onChange={(_, next: "general" | "params") => setAgentTab(next)}
+                        aria-label="Agent details">
+                        <WorkspaceTab id="agent-general-tab" aria-controls="agent-general-panel" value="general"
+                          icon={<SmartToyOutlined fontSize="small" />} label="General" />
+                        <WorkspaceTab id="agent-params-tab" aria-controls="agent-params-panel" value="params"
+                          icon={<TuneOutlined fontSize="small" />} label="Params" />
+                      </WorkspaceTabs>
+                    </Box>
+                    <Box sx={{ p: { xs: 2, md: 3 } }} key={editorRevision}>
+                      <Box
+                        role="tabpanel"
+                        id="agent-general-panel"
+                        aria-labelledby="agent-general-tab"
+                        hidden={agentTab !== "general"}
+                      >
+                        <Stack spacing={2}>
+                          <TextField
+                            label="Name"
+                            required
+                            value={editing.name}
+                            onChange={(e) =>
+                              setEditing({ ...editing, name: e.target.value })
+                            }
+                          />
+                          <TextField
+                            label="Role"
+                            value={editing.roleLabel ?? ""}
+                            onChange={(event) =>
+                              setEditing({
+                                ...editing,
+                                roleLabel: event.target.value,
+                              })
+                            }
+                          />
+                          <TextField
+                            label="Description"
+                            required
+                            multiline
+                            rows={5}
+                            sx={{
+                              "& textarea:not([aria-hidden='true'])": {
+                                overflowY: "auto",
+                              },
+                            }}
+                            value={editing.rolePrompt}
+                            onChange={(event) =>
+                              setEditing({
+                                ...editing,
+                                rolePrompt: event.target.value,
+                              })
+                            }
+                            helperText="These instructions define the agent’s role in an experiment."
+                          />
+                          <Stack
+                            direction={{ xs: "column", sm: "row" }}
+                            gap={2}
+                            sx={{ "& > *": { flex: 1 } }}
+                          >
+                            <ProviderField registry={registry} value={editing.provider??""}
+                              onChange={id=>{if(id!==editing.provider)setRequireExpertModel(true);setEditing(selectExpertProvider(editing,id));}}/>
+                            <ModelField
+                              registry={registry}
+                              providerId={editing.provider}
+                              label="Model"
+                              value={editing.model}
+                              inherit={
+                                !requireExpertModel &&
+                                !!editing.provider &&
+                                editing.provider === providerId
                               }
-                            />
-                            <TextField
-                              label="Role"
-                              value={editing.roleLabel ?? ""}
-                              onChange={(event) =>
+                              onChange={(v) => {
+                                setRequireExpertModel(false);
                                 setEditing({
                                   ...editing,
-                                  roleLabel: event.target.value,
-                                })
-                              }
-                            />
-                            <TextField
-                              label="Description"
-                              required
-                              multiline
-                              rows={5}
-                              sx={{
-                                "& textarea:not([aria-hidden='true'])": {
-                                  overflowY: "auto",
-                                },
+                                  model: v,
+                                });
                               }}
-                              value={editing.rolePrompt}
-                              onChange={(event) =>
-                                setEditing({
-                                  ...editing,
-                                  rolePrompt: event.target.value,
-                                })
-                              }
-                              helperText="These instructions define the agent’s role in an experiment."
                             />
-                            <Stack
-                              direction={{ xs: "column", sm: "row" }}
-                              gap={2}
-                              sx={{ "& > *": { flex: 1 } }}
-                            >
-                              <ProviderField registry={registry} value={editing.provider??""}
-                                onChange={id=>{if(id!==editing.provider)setRequireExpertModel(true);setEditing(selectExpertProvider(editing,id));}}/>
-
-
-                              <ModelField
-                                registry={registry}
-                                providerId={editing.provider}
-                                label="Model"
-                                value={editing.model}
-                                inherit={
-                                  !requireExpertModel &&
-                                  !!editing.provider &&
-                                  editing.provider === providerId
+                          </Stack>
+                          {(editing.provider === "opencode-console") &&
+                            !registry.capabilitiesFor(
+                              editing.provider,
+                              editing.model,
+                            ) && (
+                              <Alert severity="info">
+                                Model capabilities must be discovered before
+                                execution.
+                              </Alert>
+                            )}
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={draftActive}
+                                onChange={(_, checked) =>
+                                  setDraftActive(checked)
                                 }
-                                onChange={(v) => {
-                                  setRequireExpertModel(false);
-                                  setEditing({
-                                    ...editing,
-                                    model: v,
-                                  });
-                                }}
                               />
-                            </Stack>
-                            {(editing.provider === "opencode-console") &&
-                              !registry.capabilitiesFor(
-                                editing.provider,
-                                editing.model,
-                              ) && (
-                                <Alert severity="info">
-                                  Model capabilities must be discovered before
-                                  execution.
-                                </Alert>
-                              )}
-                            <FormControlLabel
-                              control={
-                                <Switch
-                                  checked={draftActive}
-                                  onChange={(_, checked) =>
-                                    setDraftActive(checked)
-                                  }
-                                />
-                              }
-                              label="Active (available in experiments)"
-                            />
-                          </Stack>
-                        </Box>
-                        <Box
-                          role="tabpanel"
-                          id="agent-params-panel"
-                          aria-labelledby="agent-params-tab"
-                          hidden={agentTab !== "params"}
+                            }
+                            label="Active (available in experiments)"
+                          />
+                        </Stack>
+                      </Box>
+                      <Box
+                        role="tabpanel"
+                        id="agent-params-panel"
+                        aria-labelledby="agent-params-tab"
+                        hidden={agentTab !== "params"}
+                      >
+                        <ModelParametersEditor key={editing.id} registry={registry}
+                          model={resolveExpert(editing, model, providerId).model}
+                          settings={editing} onChange={settings => setEditing({ ...editing, ...settings })} />
+                      </Box>
+                      <Stack
+                        direction="row"
+                        flexWrap="wrap"
+                        justifyContent="flex-end"
+                        gap={1}
+                        sx={{ mt: 2 }}
+                      >
+                        {((requireExpertModel && !editing.model) ||
+                          expertSettingsError(
+                            editing,
+                            model,
+                            registry,
+                            providerId,
+                          )) && (
+                          <Typography
+                            role="status"
+                            color="error"
+                            variant="body2"
+                            sx={{ flexBasis: "100%" }}
+                          >
+                            {requireExpertModel && !editing.model
+                              ? "Select a model for the selected provider."
+                              : expertSettingsError(
+                                  editing,
+                                  model,
+                                  registry,
+                                  providerId,
+                                )}
+                          </Typography>
+                        )}
+                        <Button
+                          onClick={() =>
+                            editAgent(
+                              experts.find(
+                                (agent) => agent.id === editing.id,
+                              ) ?? null,
+                            )
+                          }
                         >
-                          <Stack spacing={2}>
-                            <Box>
-                              <Typography variant="subtitle1" fontWeight={700}>
-                                API Parameters
-                              </Typography>
-                              {editing.provider === "ollama" ? <OllamaParameters model={registry.get("ollama")?.ollamaModel?.(resolveExpert(editing,model,providerId).model)} settings={editing} onChange={settings=>setEditing({...editing,...settings})}/> : editing.provider === "opencode-console" ? (
-                                <ConsoleParameterEditor
-                                  key={editing.id}
-                                  parameters={editing.parameters ?? []}
-                                  onChange={(parameters) =>
-                                    setEditing({ ...editing, parameters })
-                                  }
-                                />
-                              ) : (
-                                <ParameterEditor
-                                  parameters={editing.parameters ?? []}
-                                  onChange={(parameters) =>
-                                    setEditing({ ...editing, parameters })
-                                  }
-                                />
-                              )}
-                            </Box>
-                            <Box component="details" hidden={editing.provider === "ollama"}>
-                              <Typography
-                                component="summary"
-                                variant="body2"
-                                sx={{ cursor: "pointer", mb: 1 }}
-                              >
-                                Model reasoning setting
-                              </Typography>
-                              {(!!editing.reasoning ||
-                                !!registry.capabilitiesFor(
-                                  editing.provider,
-                                  resolveExpert(editing, model, providerId)
-                                    .model,
-                                )?.reasoningEfforts?.length) && (
-                                <TextField
-                                  select
-                                  label="Reasoning"
-                                  error={
-                                    !!editing.reasoning &&
-                                    !registry
-                                      .capabilitiesFor(
-                                        editing.provider,
-                                        resolveExpert(
-                                          editing,
-                                          model,
-                                          providerId,
-                                        ).model,
-                                      )
-                                      ?.reasoningEfforts?.includes(
-                                        editing.reasoning,
-                                      )
-                                  }
-                                  helperText={
-                                    editing.reasoning &&
-                                    !registry
-                                      .capabilitiesFor(
-                                        editing.provider,
-                                        resolveExpert(
-                                          editing,
-                                          model,
-                                          providerId,
-                                        ).model,
-                                      )
-                                      ?.reasoningEfforts?.includes(
-                                        editing.reasoning,
-                                      )
-                                      ? "Choose a reasoning level supported by the selected model."
-                                      : undefined
-                                  }
-                                  value={editing.reasoning || ""}
-                                  onChange={(e) =>
-                                    setEditing({
-                                      ...editing,
-                                      reasoning: e.target.value,
-                                    })
-                                  }
-                                >
-                                  <MenuItem value="">Unspecified</MenuItem>
-                                  {editing.reasoning &&
-                                    !registry
-                                      .capabilitiesFor(
-                                        editing.provider,
-                                        resolveExpert(
-                                          editing,
-                                          model,
-                                          providerId,
-                                        ).model,
-                                      )
-                                      ?.reasoningEfforts?.includes(
-                                        editing.reasoning,
-                                      ) && (
-                                      <MenuItem
-                                        value={editing.reasoning}
-                                        disabled
-                                      >
-                                        {statusLabel(editing.reasoning)}{" "}
-                                        (unsupported for selected model)
-                                      </MenuItem>
-                                    )}
-                                  {registry
-                                    .capabilitiesFor(
-                                      editing.provider,
-                                      resolveExpert(editing, model, providerId)
-                                        .model,
-                                    )
-                                    ?.reasoningEfforts?.map((v) => (
-                                      <MenuItem key={v} value={v}>
-                                        {statusLabel(v)}
-                                      </MenuItem>
-                                    ))}
-                                </TextField>
-                              )}
-                            </Box>
-                          </Stack>
-                        </Box>
-                        <Stack
-                          direction="row"
-                          flexWrap="wrap"
-                          justifyContent="flex-end"
-                          gap={1}
-                          sx={{ mt: 2 }}
-                        >
-                          {((requireExpertModel && !editing.model) ||
-                            expertSettingsError(
+                          Cancel Changes
+                        </Button>
+                        <Button
+                          variant="contained"
+                          disabled={
+                            !editingDirty ||
+                            (requireExpertModel && !editing.model) ||
+                            !!expertSettingsError(
                               editing,
                               model,
                               registry,
                               providerId,
-                            )) && (
-                            <Typography
-                              role="status"
-                              color="error"
-                              variant="body2"
-                              sx={{ flexBasis: "100%" }}
-                            >
-                              {requireExpertModel && !editing.model
-                                ? "Select a model for the selected provider."
-                                : expertSettingsError(
-                                    editing,
-                                    model,
-                                    registry,
-                                    providerId,
-                                  )}
-                            </Typography>
-                          )}
-                          <Button
-                            onClick={() =>
-                              editAgent(
-                                experts.find(
-                                  (agent) => agent.id === editing.id,
-                                ) ?? null,
-                              )
-                            }
-                          >
-                            Cancel Changes
-                          </Button>
-                          <Button
-                            variant="contained"
-                            disabled={
-                              !editingDirty ||
-                              (requireExpertModel && !editing.model) ||
-                              !!expertSettingsError(
-                                editing,
-                                model,
-                                registry,
-                                providerId,
-                              )
-                            }
-                            onClick={() => {
-                              setExperts((current) =>
-                                current.map((agent) =>
-                                  agent.id === editing.id
-                                    ? structuredClone(editing)
-                                    : agent,
-                                ),
-                              );
-                              setInactiveIds((current) => {
-                                const wasActive = !current.includes(editing.id);
-                                return wasActive === draftActive
-                                  ? current
-                                  : toggleId(current, editing.id);
-                              });
-                            }}
-                          >
-                            Save
-                          </Button>
-                        </Stack>
-                      </Box>
-                    </Paper>
-                  )}
-                </Stack>
+                            )
+                          }
+                          onClick={() => {
+                            setExperts((current) =>
+                              current.map((agent) =>
+                                agent.id === editing.id
+                                  ? structuredClone(editing)
+                                  : agent,
+                              ),
+                            );
+                            setInactiveIds((current) => {
+                              const wasActive = !current.includes(editing.id);
+                              return wasActive === draftActive
+                                ? current
+                                : toggleId(current, editing.id);
+                            });
+                          }}
+                        >
+                          Save
+                        </Button>
+                      </Stack>
+                    </Box>
+                  </Paper>
+                )}
               </Box>
             )}
             {generationAttempts.length > 0 && (
@@ -1355,13 +1133,14 @@ export function App({
         </Dialog>
         <Dialog
           open={addOpen}
+          aria-labelledby="add-agent-title"
           onClose={() => {
             if (!generating) setAddOpen(false);
           }}
           fullWidth
           maxWidth="sm"
         >
-          <DialogTitle>
+          <DialogTitle id="add-agent-title">
             Add Agent
             <IconButton
               aria-label="Close Add Agent"
@@ -1377,7 +1156,8 @@ export function App({
               <Typography variant="subtitle2">Agent generation model</Typography>
               <ProviderField registry={registry} value={architectProvider} onChange={provider=>setGenerationBase({provider,model:'',maxTokens:4096})}/>
               <ModelField label="Generation model" registry={registry} providerId={architectProvider} value={generationSettings.model} onChange={model=>{setGenerationBase({...generationSettings,model});if(architectProvider==='openai')setOpenAIModel(model);}}/>
-              {architectProvider==='ollama' && <OllamaParameters model={registry.get('ollama')?.ollamaModel?.(generationSettings.model)} settings={generationSettings} onChange={setGenerationBase}/>}
+              <ModelParametersEditor registry={registry} settings={generationSettings}
+                onChange={setGenerationBase} label="Generation model parameters" />
             </Stack>
             <Stack
               direction="row"
@@ -1493,6 +1273,9 @@ export function App({
           <DialogTitle id="delete-agent-title">Delete agent?</DialogTitle>
           <DialogContent>
             <Typography>Remove {agentToDelete?.name} from the team?</Typography>
+            {editingDirty && editing?.id === agentToDeleteId && (
+              <Typography sx={{ mt: 1 }}>Deleting this agent also discards its unsaved changes.</Typography>
+            )}
           </DialogContent>
           <DialogActions>
             <Button autoFocus onClick={() => setAgentToDeleteId(null)}>

@@ -17,7 +17,7 @@ import {
 import { renderRetrievalSettings } from "./knowledge-retrieval-settings";
 import { KnowledgeBaseWorkspace } from "./knowledge-base-workspace";
 import { createProviderRegistry } from "./provider-registry";
-import { buildWeek2Timeline, SessionChat } from "./week2-agent-tool-lab";
+import { buildConversationTimeline, SessionChat } from "./knowledge-chat-workspace";
 import { createManagerConversation } from "./manager-agent";
 import { restoreHistory, type HistoryEvent } from "./conversation-history";
 import { createBuiltInToolRegistry } from "./tool-runtime";
@@ -98,7 +98,7 @@ it('initializes only new per-session preferences and preserves saved ON/OFF choi
 it('renders each response once with message-level details outside Logs and Session Stats',()=>{
  const state=createManagerConversation('UI refinement');
  state.messages.push({id:'answer',conversationId:state.conversation.id,runId:'run',createdAt:1,type:'text',role:'assistant',text:record.result!.answer!,rag:record});
- const html=renderToStaticMarkup(<SessionChat week3 week4 conversationalRag initialConversation={state} title="UI refinement" registry={createProviderRegistry()} toolRegistry={createBuiltInToolRegistry()} openAIModel="gpt-5.6-luna" onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{'opencode-console':''}}/>);
+ const html=renderToStaticMarkup(<SessionChat initialConversation={state} title="UI refinement" registry={createProviderRegistry()} toolRegistry={createBuiltInToolRegistry()} openAIModel="gpt-5.6-luna"/>);
  expect(html.match(/aria-label="Execution details for response-one"/g)).toHaveLength(1);
  const stats=html.slice(html.indexOf('aria-label="Session stats"'));
  expect(stats).not.toContain('Execution details for response-one');
@@ -172,7 +172,7 @@ it("response diagnostics survive conversation event restoration and timeline con
     },
   ]);
   expect(restored.messages[0].rag).toEqual(record);
-  const event = buildWeek2Timeline(restored, createBuiltInToolRegistry()).find(
+  const event = buildConversationTimeline(restored, createBuiltInToolRegistry()).find(
     (e) => e.kind === "message",
   );
   expect(event).toMatchObject({ rag: record });
@@ -213,7 +213,7 @@ it("chat knowledge controls form a compact settings section without retrieval co
 });
 it("chat keeps MCP tools and statistics without exposing knowledge panels outside the closed gear menu",()=>{
  const state=createManagerConversation("Menu fixture");state.conversation.fullContext=true;
- const html=renderToStaticMarkup(<SessionChat week3 week4 conversationalRag initialConversation={state} title="Menu fixture" registry={createProviderRegistry()} toolRegistry={createBuiltInToolRegistry()} openAIModel="gpt-5.6-luna" onOpenAIModelChange={()=>{}} openAIKey="" openCodeKeys={{"opencode-console":""}}/>);
+ const html=renderToStaticMarkup(<SessionChat initialConversation={state} title="Menu fixture" registry={createProviderRegistry()} toolRegistry={createBuiltInToolRegistry()} openAIModel="gpt-5.6-luna"/>);
  expect(html).toContain("Add Tools");expect(html).toContain("Open chat settings");expect(html).toContain("Session stats");
  expect(html).not.toContain("Knowledge Base settings");expect(html).not.toContain("Retrieval Settings");
 });

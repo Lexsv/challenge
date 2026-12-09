@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRun, Engine, importHistoricalOpenAIRun } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
+import { importHistoricalOpenAIRun } from "./legacy-engine";
 import { settings } from "./openai-model-compat";
 import { createProviderRegistry, ProviderRegistry } from "./provider-registry";
 import { respond } from "./openai";
@@ -90,7 +91,7 @@ describe("current run parameter identity", () => {
       .mockResolvedValueOnce({ status: "failed", text: "", ms: 1 })
       .mockResolvedValueOnce({ status: "succeeded", text: "ok", ms: 1 });
     const params = [
-      { id: "a", key: "temperature", value: "0.7", enabled: true },
+      { id: "a", key: "max_output_tokens", value: "256", enabled: true },
       { id: "b", key: "top_p", value: "0.4", enabled: false },
     ];
     const expert: Expert = {
@@ -115,7 +116,7 @@ describe("current run parameter identity", () => {
     await engine.execute(run, "dummy");
     await engine.execute(run, "dummy", 0);
     expect(execute.mock.calls[1][1].settings.parameters).toEqual([
-      { id: "a", key: "temperature", value: "0.7", enabled: true },
+      { id: "a", key: "max_output_tokens", value: "256", enabled: true },
       { id: "b", key: "top_p", value: "0.4", enabled: false },
     ]);
     expect(run.snapshot.validationPolicy).toBe("current-v1");

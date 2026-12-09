@@ -1,3 +1,7 @@
+import { defaultProviderRequestTimeoutMs, providerRequestDeadline } from "../src/provider-contract.ts";
+import { aiComponents } from "../src/ai-configuration-contract.ts";
+import { explicitManagerOutput, managerOutputFields } from "../src/manager-llm-adapter.ts";
+import type { ApiParameter } from "../src/api-parameters.ts";
 import { createServerManagerLlmAdapter } from './manager-llm-adapter.ts';
 import { createSavedProviderTransport } from './credentials.mjs';
 import { replayWorkerEvents } from '../src/worker-event-replay.ts';
@@ -18,7 +22,7 @@ export type WorkerEvaluation = Readonly<{
 }>;
 export type WorkerEvaluationError = 'invalid_context' | 'insufficient_criteria' | 'stale_context' | 'configuration_error' | 'authentication_error' | 'provider_unavailable' | 'timeout' | 'invalid_json' | 'invalid_response';
 export type WorkerEvaluationResult = {ok:true; evaluation:WorkerEvaluation} | {ok:false; error:WorkerEvaluationError};
-type Transport=(provider:string,body:Record<string,unknown>)=>Promise<{status:number;body:unknown}>;
+type Transport=(provider:string,body:Record<string,unknown>,isCurrent?:()=>boolean,signal?:AbortSignal)=>Promise<{status:number;body:unknown}>;
 const fail=(error:WorkerEvaluationError):WorkerEvaluationResult=>({ok:false,error});
 const object=(x:unknown):x is Record<string,unknown>=>!!x && typeof x==='object' && !Array.isArray(x);
 const exact=(x:Record<string,unknown>,keys:string[])=>Object.keys(x).length===keys.length && keys.every(k=>Object.hasOwn(x,k));
@@ -59,26 +63,29 @@ export function parseWorkerEvaluation(input:WorkerEvaluationContext, json:string
 }
 
 /** Creates an isolated evaluator. Configuration, context and freshness checks must come from trusted server code. */
-export function createWorkerAiValidator(config:{providerId:string;model:string},registry:ProviderRegistry,options:{isCurrent:(context:WorkerEvaluationContext)=>Promise<boolean>;transport?:Transport;timeoutMs?:number}) {
+export function createWorkerAiValidator(config:{providerId:string;model:string;parameters?:ApiParameter[]},registry:ProviderRegistry,options:{isCurrent:(context:WorkerEvaluationContext)=>Promise<boolean>;transport?:Transport;timeoutMs?:number}) {
   config={...config};
   const timeoutMs=options?.timeoutMs ?? 30000;
   let configured=true;
   try { createServerManagerLlmAdapter(config,registry,options?.transport ?? createSavedProviderTransport()); }
   catch { configured=false; }
   return {async evaluate(input:WorkerEvaluationContext):Promise<WorkerEvaluationResult> {
-    if(!configured || !options || typeof options.isCurrent!=='function' || !Number.isSafeInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000)return fail('configuration_error');
+    if(!configured || !options || typeof options.isCurrent!=='function' || !Number.isSafeInteger(timeoutMs) || timeoutMs<1 || timeoutMs>defaultProviderRequestTimeoutMs)return fail('configuration_error');
     let snapshot:WorkerEvaluationContext;
     try {snapshot=structuredClone(input);}catch{return fail('invalid_context');}
     const invalid=validContext(snapshot);if(invalid)return fail(invalid);
     try {if(!await options.isCurrent(structuredClone(snapshot)))return fail('stale_context');}catch{return fail('provider_unavailable');}
     let providerStatus:number|undefined;
     const transport=options.transport ?? createSavedProviderTransport();
+    const deadline = providerRequestDeadline(undefined, timeoutMs);
     const adapter=createServerManagerLlmAdapter(config,registry,async(provider,body)=>{
-      const result=await transport(provider,{...body,...(provider==='openai'?{max_output_tokens:2048,text:{format:schema}}:provider==='ollama'?{format:schema.schema,options:{...body.options as object,num_predict:2048}}:{max_completion_tokens:2048})});
+      const result=await transport(provider,{...body,...managerOutputFields(provider, body, explicitManagerOutput({...config, registry}, aiComponents.workerValidator.outputTokens)),
+        ...(provider === "openai" ? {text: {format: schema}} : provider === "ollama" ? {format: schema.schema} : {}),
+      }, undefined, deadline.signal);
       providerStatus=result.status;return result;
     });
     const messages:ManagerLlmMessage[]=[{role:'system',content:instruction},{role:'user',content:JSON.stringify(snapshot)}];
-    let timer:ReturnType<typeof setTimeout>|undefined;
+
     try {
       const request=async()=>{
         if(!adapter.context)throw new Error('estimation unavailable');
@@ -86,15 +93,15 @@ export function createWorkerAiValidator(config:{providerId:string;model:string},
         if(estimate.tokens===undefined || limit===undefined || estimate.tokens>limit)throw new Error('input too large');
         return adapter.complete({messages,tools:[]});
       };
-      const response=await Promise.race([request(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('evaluation_timeout')),timeoutMs);})]);
+      const response=await Promise.race([request(),new Promise<never>((_,reject)=>{deadline.signal.addEventListener('abort',()=>reject(new Error('evaluation_timeout')),{once:true});})]);
       if(response.toolCalls?.length || typeof response.text!=='string')return fail('invalid_response');
       const parsed=parseWorkerEvaluation(snapshot,response.text);if(!parsed.ok)return parsed;
       try {if(!await options.isCurrent(structuredClone(snapshot)))return fail('stale_context');}catch{return fail('provider_unavailable');}
       return parsed;
     } catch(error) {
-      if(error instanceof Error && error.message==='evaluation_timeout')return fail('timeout');
+      if(deadline.timedOut)return fail('timeout');
       if(providerStatus===401 || providerStatus===403 || (error instanceof ManagerProviderError && [401,403].includes(error.metadata.status)))return fail('authentication_error');
       return fail('provider_unavailable');
-    } finally {if(timer)clearTimeout(timer);}
+    } finally {deadline.close();}
   }};
 }

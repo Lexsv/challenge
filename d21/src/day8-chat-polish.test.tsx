@@ -5,8 +5,7 @@ import { theme } from './theme';
 import { SessionRow } from './session-row';
 import { ChatRunLog } from './chat-run-log';
 import { CredentialFeedback, CredentialIndicator } from './credential-indicator';
-import { ProviderStatus } from './provider-status';
-import { SessionChat } from './week2-agent-tool-lab';
+import { SessionChat } from './knowledge-chat-workspace';
 import { createManagerConversation } from './manager-agent';
 import { ProviderRegistry } from './provider-registry';
 import { createBuiltInToolRegistry } from './tool-runtime';
@@ -34,15 +33,18 @@ it('renders the entire unbroken header title separately from the fixed icon grou
   const title = 'UnbrokenSessionTitle'.repeat(10);
   const html = renderToStaticMarkup(<SessionChat initialConversation={createManagerConversation()}
     title={title} toolRegistry={createBuiltInToolRegistry()} registry={new ProviderRegistry()}
-    openAIModel="gpt-5.6-terra" onOpenAIModelChange={() => {}} openAIKey=""
-    openCodeKeys={{ 'opencode-console': '' }} />);
+    openAIModel="gpt-5.6-terra" />);
   expect(html).toMatch(new RegExp(`<h3[^>]*>${title}</h3>`));
   expect(html).toContain('overflow-wrap:anywhere');
   expect(html).toContain('flex-shrink:0');
   expect(html.indexOf(title)).toBeLessThan(html.indexOf('aria-label="Session stats"'));
   expect(html.indexOf('aria-label="Session stats"')).toBeGreaterThan(html.indexOf('aria-label="Open chat settings"'));
-    expect(html).not.toContain('aria-haspopup="dialog"');
-    expect(html).toContain('minmax(0, 1fr) 430px');
+  expect(html.match(new RegExp(`<h3[^>]*>${title}</h3>`))?.[0]).not.toContain("aria-haspopup");
+  const stats = html.match(/<[^<>]*aria-label="Session stats"[^>]*>/)?.[0];
+  expect(stats).toBeDefined();
+  expect(stats).not.toContain('aria-haspopup="dialog"');
+  expect(html).toContain('aria-label="Open chat settings" aria-haspopup="dialog"');
+  expect(html).toContain('minmax(0, 1fr) 430px');
 });
 
 it('uses the selected surface for user bubbles and leaves agent replies plain', () => {
@@ -58,15 +60,14 @@ it('uses the selected surface for user bubbles and leaves agent replies plain', 
   expect(render('assistant')).not.toContain('border:1px solid');
 });
 
-it('uses shared success and neutral credential colors in both status renderers', () => {
+it('uses shared success and neutral credential colors in the active indicator', () => {
   for (const verified of [true, false]) {
     const status = { saved: verified, verification: verified ? 'verified' as const : 'unchecked' as const };
-    for (const content of [<ProviderStatus verification="unverified" savedStatus={status} />,
-      <CredentialIndicator status={status} showProvider={false} />]) {
-      const html = renderToStaticMarkup(<ThemeProvider theme={theme}>{content}</ThemeProvider>);
-      expect(html).toContain(verified ? `background-color:${theme.palette.success.main}` : 'background-color:transparent');
-      expect(html).toContain(verified ? 'color:#fff' : `color:${theme.palette.text.secondary}`);
-    }
+    const html = renderToStaticMarkup(<ThemeProvider theme={theme}>
+      <CredentialIndicator status={status} showProvider={false} />
+    </ThemeProvider>);
+    expect(html).toContain(verified ? `background-color:${theme.palette.success.main}` : 'background-color:transparent');
+    expect(html).toContain(verified ? 'color:#fff' : `color:${theme.palette.text.secondary}`);
   }
 });
 

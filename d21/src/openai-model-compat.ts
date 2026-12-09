@@ -1,6 +1,7 @@
 // Explicit compatibility behavior for existing OpenAI configurations.
 import { capabilities, known } from "./openai-model-catalog.ts";
 import {
+  isProtectedModelParameter,
   validateParameters,
   parseParameterValue,
   type ApiParameter,
@@ -23,14 +24,6 @@ export function initialParameters(maxTokens: number): ApiParameter[] {
     { id: crypto.randomUUID(), enabled: false, key: "temperature", value: "0" },
   ];
 }
-const openAIReserved = new Set([
-  "model",
-  "store",
-  "instructions",
-  "input",
-  "reasoning",
-  "text",
-]);
 export function validateOpenAIParameters(
   parameters: ApiParameter[],
 ): string | undefined {
@@ -38,7 +31,7 @@ export function validateOpenAIParameters(
   if (error) return error;
   for (const row of parameters) {
     if (!row.enabled) continue;
-    if (openAIReserved.has(row.key))
+    if (isProtectedModelParameter(row.key))
       return `The '${row.key}' field is managed by the application.`;
     if (row.key === "max_output_tokens") {
       const value = parseParameterValue(row.value);

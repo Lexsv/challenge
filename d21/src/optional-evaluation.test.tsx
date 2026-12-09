@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { evaluationRequested, type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import { ParticipantDetails, RunView } from "./results";

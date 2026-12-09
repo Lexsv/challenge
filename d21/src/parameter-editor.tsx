@@ -26,6 +26,10 @@ export function ParameterEditor({
   parameters,
   onChange,
   renderValue,
+  renderKey,
+  rowName,
+  canEnable,
+  addControl,
   label = "API Parameters",
   maxRows,
   validate = validateParameters,
@@ -36,6 +40,10 @@ export function ParameterEditor({
     row: ApiParameter,
     update: (change: Partial<ApiParameter>) => void,
   ) => ReactNode;
+  renderKey?: (row: ApiParameter, update: (change: Partial<ApiParameter>) => void) => ReactNode;
+  rowName?: (row: ApiParameter) => string;
+  canEnable?: (row: ApiParameter) => boolean;
+  addControl?: ReactNode;
   label?: string;
   maxRows?: number;
   validate?: (rows: ApiParameter[]) => string | undefined;
@@ -54,7 +62,7 @@ export function ParameterEditor({
         <Table
           size="small"
           sx={{
-            minWidth: 480,
+            minWidth: renderKey ? 245 : 480,
             tableLayout: "fixed",
             "& th, & td": {
               borderColor: (theme) => alpha(theme.palette.primary.main, 0.18),
@@ -80,21 +88,22 @@ export function ParameterEditor({
           aria-label={label}
         >
           <colgroup>
-            <col style={{ width: 56 }} />
+            <col style={{ width: renderKey ? 42 : 56 }} />
             <col style={{ width: "34%" }} />
             <col />
-            <col style={{ width: 60 }} />
+            <col style={{ width: 68 }} />
           </colgroup>
           <TableHead>
             <TableRow>
               <TableCell align="center">USE</TableCell>
               <TableCell>KEY</TableCell>
               <TableCell>VALUE</TableCell>
-              <TableCell align="center">DELETE</TableCell>
+              <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>DELETE</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {parameters.map((row, index) => {
+              const name = rowName?.(row) ?? `parameter ${index + 1}`;
               const update = (change: Partial<ApiParameter>) =>
                 onChange(
                   parameters.map((item, i) =>
@@ -107,16 +116,17 @@ export function ParameterEditor({
                     <Checkbox
                       size="small"
                       checked={row.enabled}
+                      disabled={!row.enabled && canEnable?.(row) === false}
                       onChange={(event) =>
                         update({ enabled: event.target.checked })
                       }
                       inputProps={{
-                        "aria-label": `Enable parameter ${index + 1}`,
+                        "aria-label": `Enable ${name}`,
                       }}
                     />
                   </TableCell>
                   <TableCell>
-                    <InputBase
+                    {renderKey ? renderKey(row, update) : <InputBase
                       fullWidth
                       sx={{
                         px: 1.25,
@@ -134,7 +144,7 @@ export function ParameterEditor({
                       inputProps={{
                         "aria-label": `Parameter ${index + 1} key`,
                       }}
-                    />
+                    />}
                   </TableCell>
                   <TableCell>
                     {renderValue ? (
@@ -170,10 +180,10 @@ export function ParameterEditor({
                       />
                     )}
                   </TableCell>
-                  <TableCell align="center">
+                  <TableCell align="center" sx={{ px: 0.5 }}>
                     <IconButton
                       size="small"
-                      aria-label={`Delete parameter ${index + 1}`}
+                      aria-label={`Delete ${name}`}
                       onClick={() =>
                         onChange(parameters.filter((_, i) => i !== index))
                       }
@@ -192,13 +202,13 @@ export function ParameterEditor({
           {validate(parameters)}
         </Alert>
       )}
-      <Button
+      {addControl ?? <Button
         disabled={maxRows !== undefined && parameters.length >= maxRows}
         startIcon={<Add />}
         onClick={() => onChange([...parameters, newParameter()])}
       >
         Add parameter
-      </Button>
+      </Button>}
     </>
   );
 }

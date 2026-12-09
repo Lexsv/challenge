@@ -1,5 +1,5 @@
 import { ResultProgress, activeAttempt, type PendingRetry } from "./result-progress";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   Alert,
   Chip,
@@ -11,6 +11,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Menu,
   MenuItem,
   Popover,
   Stack,
@@ -19,6 +20,8 @@ import {
   Typography,
 } from "@mui/material";
 import FilterList from "@mui/icons-material/FilterList";
+import MoreVert from "@mui/icons-material/MoreVert";
+import { ComparisonReportDialog } from "./comparison-report";
 import Close from "@mui/icons-material/Close";
 import { last, type Run } from "./models";
 import { technicalStatus } from "./result-status";
@@ -51,12 +54,17 @@ export function ExperimentResults({
   onDelete,
   renderRun,
   pendingRetry,
+  clearResults,
 }: {
   runs: Run[];
   pendingRetry?: PendingRetry;
+  clearResults?: { disabled: boolean; onRequest: () => void };
   onDelete: (id: string) => Promise<void>;
   renderRun: (run: Run, resultIds: string[], onDelete: () => void, onDetailsOpen: (open: boolean) => void) => ReactNode;
 }) {
+  const actionsId = useId();
+  const [actionsAnchor, setActionsAnchor] = useState<HTMLElement | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [openDetails, setOpenDetails] = useState<string[]>([]);
   const [model, setModel] = useState(""),
     [status, setStatus] = useState(""),
@@ -117,25 +125,48 @@ export function ExperimentResults({
           <Typography variant="h5" component="h2">Results</Typography>
           {!!activeCount && <Chip size="small" color="info" label={`${activeCount} active request${activeCount === 1 ? "" : "s"}`} />}
         </Stack>
-        <Tooltip title="Filter results">
-          <IconButton
-            size="small"
-            aria-label={
-              model || status ? "Filter results (active)" : "Filter results"
-            }
-            aria-haspopup="dialog"
-            onClick={(event) => {
-              setDraftModel(model);
-              setDraftStatus(status);
-              setFilterAnchor(event.currentTarget);
-            }}
-          >
-            <Badge color="primary" variant="dot" invisible={!model && !status}>
-              <FilterList fontSize="small" />
-            </Badge>
-          </IconButton>
-        </Tooltip>
+        <Stack direction="row" alignItems="center">
+          <Tooltip title="Filter results">
+            <IconButton
+              size="small"
+              aria-label={
+                model || status ? "Filter results (active)" : "Filter results"
+              }
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                setDraftModel(model);
+                setDraftStatus(status);
+                setFilterAnchor(event.currentTarget);
+              }}
+            >
+              <Badge color="primary" variant="dot" invisible={!model && !status}>
+                <FilterList fontSize="small" />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Results actions">
+            <IconButton id={actionsId + "-button"} size="small" aria-label="Results actions"
+              aria-haspopup="menu" aria-expanded={Boolean(actionsAnchor)}
+              aria-controls={actionsAnchor ? actionsId : undefined}
+              onClick={event => setActionsAnchor(event.currentTarget)}>
+              <MoreVert fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
       </Stack>
+      <Menu anchorEl={actionsAnchor} open={Boolean(actionsAnchor)} onClose={() => setActionsAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{ list: { id: actionsId, "aria-labelledby": actionsId + "-button" } }}>
+        <MenuItem onClick={() => { setActionsAnchor(null); setReportOpen(true); }}>Open Full Report</MenuItem>
+        {clearResults && (
+          <MenuItem disabled={clearResults.disabled} sx={{ color: "error.main" }}
+            onClick={() => { setActionsAnchor(null); clearResults.onRequest(); }}>
+            Clear Results
+          </MenuItem>
+        )}
+      </Menu>
+      <ComparisonReportDialog runs={runs} open={reportOpen} onClose={() => setReportOpen(false)} />
       <Popover
         open={!!filterAnchor}
         anchorEl={filterAnchor}

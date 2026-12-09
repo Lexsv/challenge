@@ -66,7 +66,7 @@ test("legacy task history and journal children survive migration, restart and de
 test("unattended execution discovers the selected provider catalog without a browser", async () => {
   const { invariantProvider } = await import("./invariant-provider.mjs");
   let discoveries = 0;
-  const provider = invariantProvider(undefined, () => assert.fail("no inference during setup"), async () => {
+  const provider = invariantProvider(() => assert.fail("no inference during setup"), async () => {
     discoveries++;
     return Response.json({data: [{id:"kimi-k3",cost:{text:{input:{price:1},output:{price:1}}},limit:{context:8192,output:1024}}]});
   });
@@ -75,4 +75,26 @@ test("unattended execution discovers the selected provider catalog without a bro
   await provider.scheduledAdapter("opencode-console", "kimi-k3", 0);
   assert.equal(discoveries, 1);
   assert.equal(provider.registry.get("opencode-console").limits("kimi-k3").contextWindow,8192);
+});
+
+test("the unattended adapter sends active task parameters through the selected provider", async () => {
+  const { invariantProvider } = await import("./invariant-provider.mjs");
+  const requests = [];
+  const provider = invariantProvider(async (id, request) => {
+    requests.push({id, request});
+    return {status: 200, body: {choices: [{message: {content: "Test schedule result"}}]}};
+  }, async () => Response.json({data: [{
+    id: "kimi-k3", limit: {context: 8192, output: 1024}, capabilities: {temperature: true},
+  }]}));
+  const adapter = await provider.scheduledAdapter("opencode-console", "kimi-k3", 0, undefined, [
+    {id: "temp", key: "temperature", value: "0.4", enabled: true},
+    {id: "limit", key: "max_output_tokens", value: "270", enabled: true},
+    {id: "seed", key: "seed", value: "42", enabled: false},
+  ]);
+  await adapter.complete({messages: [{role: "user", content: "Synthetic scheduled task"}], tools: []});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].id, "opencode-console");
+  assert.equal(requests[0].request.model, "kimi-k3");
+  assert.deepEqual(requests[0].request.parameters, {temperature: 0.4});
+  assert.equal(requests[0].request.max_completion_tokens, 270);
 });

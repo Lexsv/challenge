@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createRun, Engine } from "./legacy-engine";
+import { createRun, Engine } from "./experiment-execution";
 import { type Expert } from "./models";
 import { settings } from "./openai-model-compat";
 import { ProviderRegistry, createProviderRegistry } from "./provider-registry";
@@ -22,7 +22,7 @@ describe("provider-aware execution", () => {
       .mockResolvedValueOnce(ok);
     const team = [
       expert("legacy"),
-      { ...expert("go", "opencode-console"), model: "go-model" },
+      { ...expert("go", "opencode-console"), model: "go-model", reasoning:undefined },
     ];
     const registry = createProviderRegistry(openai);
     const providers = new ProviderRegistry([
