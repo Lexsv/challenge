@@ -1,0 +1,14 @@
+# Optional overlay for a containerized application.
+services:
+  backend:
+    env_file:
+      - ../infrastructure/qdrant/.env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    networks:
+      - default
+      - vector-service
+networks:
+  vector-service:
+    external: true
+    name: challenge-qdrant_default

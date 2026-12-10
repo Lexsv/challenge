@@ -181,6 +181,19 @@ describes the read-only, health-only safe-startup mode.
 
 ## Local startup
 
+From the repository root, create the private Qdrant environment file from its
+placeholder template, then start the empty local Qdrant service:
+
+```sh
+cp infrastructure/qdrant/.env.example infrastructure/qdrant/.env
+chmod 600 infrastructure/qdrant/.env
+docker compose -f infrastructure/qdrant/compose.yaml up -d --wait
+```
+
+Set a private random value for `QDRANT_API_KEY` in that ignored `.env` file.
+The local service binds only to loopback and stores vectors in the
+`challenge_main_release_vectors` Docker volume.
+
 From `d21/`, start the backend:
 
 ```sh
@@ -194,9 +207,10 @@ pnpm dev
 ```
 
 Default frontend: **http://127.0.0.1:5185**. Backend: **127.0.0.1:3021**.
-Vite proxies API requests to that backend. `pnpm server` optionally loads the
-operator-managed `../infrastructure/qdrant/.env` if it exists; that file and
-directory are not distributed. Exporting the settings privately also works.
+Vite proxies API requests to that backend. `pnpm server` loads
+`../infrastructure/qdrant/.env` when present. Keep API keys in that ignored
+file or the process environment. The Qdrant volume and SQLite database start
+empty and are independent of other project directories.
 
 Do not start a second backend against the same active database. New installations
 create `data/sessions.sqlite` on first normal startup. Upload, approve and index

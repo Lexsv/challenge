@@ -28,13 +28,14 @@ describe("application shell", () => {
       html.indexOf('aria-label="Primary navigation"'),
       html.indexOf('id="panel-lab"'),
     );
-    expect(html).not.toMatch(/(?:Week|Day) \d/);
+    expect(html).not.toMatch(/Week \d/);
     expect(
       Array.from(
         primaryTabs.matchAll(/aria-controls="panel-([^"]+)"/g),
         (match) => match[1],
       ),
-    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings", "ai-configuration"]);
+    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings", "ai-configuration", "day28"]);
+    expect(primaryTabs).toContain('aria-label="Day 28"');
     expect(primaryTabs).toContain('aria-label="Labs"');
     expect(primaryTabs).toContain('aria-label="Plugins"');
     expect(primaryTabs).toContain('aria-orientation="vertical"');
