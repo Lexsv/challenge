@@ -73,3 +73,7 @@ work/
 /.codegraph/
 /AGENTS.md
 /codegraph.json
+
+# Original benchmark evidence contains private runtime metadata.
+/docs/day29/day29-results.json
+/docs/day29/day29-report.md

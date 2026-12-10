@@ -1,3 +1,4 @@
+import { ReportsPage } from "./reports-page";
 import {useExecutionProgress} from "./execution-progress";
 import type { PendingRetry } from "./result-progress";
 import { requestAiConfiguration } from "./ai-configuration-api";
@@ -114,12 +115,10 @@ const navigation = [
   { id: "scheduler", label: "Scheduler", icon: AccessTimeOutlined },
   { id: "settings", label: "Providers", icon: StorageOutlined },
   { id: "ai-configuration", label: "AI Configuration", icon: AccountTreeOutlined },
-  { id: "day28", label: "Day 28", icon: AssessmentOutlined },
+  { id: "reports", label: "Reports", icon: AssessmentOutlined },
 ] as const;
 
 type Page = (typeof navigation)[number]["id"];
-
-const benchmarkDashboardUrl = new URL("../docs/day28/day28-llm-benchmark.html", import.meta.url).href;
 
 function systemSettings(registry: ProviderRegistry, assignment?: AiModelAssignment): Settings {
   if (!assignment) return { model: "", maxTokens: 4096 };
@@ -379,16 +378,6 @@ export function App({
       editAgent(first);
     setTab(next);
   }
-  function openBenchmarkWorkspace(view: "playground" | "conversations" | "questions") {
-    if (view === "playground") {
-      setLabsView("playground");
-    } else {
-      setLabsView("chat");
-      setChatView(view);
-    }
-    navigate("lab");
-    document.getElementById("tab-lab")?.focus();
-  }
   function applyAgentAction({
     id,
     kind,
@@ -575,22 +564,8 @@ export function App({
       <CssBaseline />
       <WorkspaceShell pages={navigation} selected={tab} onSelect={navigate}
         providerProblem={Object.values(credentialStates).some(configuredProviderProblem)}>
-        <Box role="tabpanel" id="panel-day28" aria-labelledby="tab-day28" hidden={tab !== "day28"}>
-          <Section title="Unified SSE Streaming and LLM Evaluation">
-            <Stack spacing={2}>
-              <Typography color="text.secondary">
-                Explore live AI responses, independent conversation cancellation, and comparative model results.
-              </Typography>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                <Button onClick={() => openBenchmarkWorkspace("conversations")}>Conversations</Button>
-                <Button onClick={() => openBenchmarkWorkspace("questions")}>Q&amp;A</Button>
-                <Button onClick={() => openBenchmarkWorkspace("playground")}>Playground</Button>
-                <Button component="a" href={benchmarkDashboardUrl} target="_blank" rel="noopener noreferrer">
-                  Benchmark dashboard
-                </Button>
-              </Stack>
-            </Stack>
-          </Section>
+        <Box role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" hidden={tab !== "reports"}>
+          {tab === "reports" && <ReportsPage />}
         </Box>
         <Box role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden={tab !== "lab"}>
           <Stack spacing={2} useFlexGap>

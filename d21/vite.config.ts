@@ -20,7 +20,7 @@ export default defineConfig({
     host: localServer.host,
     port: localServer.uiPort,
     strictPort: true,
-    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/data/**", "**/*.sqlite*"] },
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/data/**", "**/*.sqlite*", "**/day29-results.json", "**/day29-report.md"] },
     proxy: {
       "^/__d5_opencode_console/(chat/completions|responses|models)$": {
         target: "https://opencode.ai",

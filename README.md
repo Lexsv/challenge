@@ -1,6 +1,6 @@
 # AI Engineering Challenge
 
-Training days use project directories at the repository root. Days 21–28 share the existing `d21/` project.
+Training days use project directories at the repository root. Days 21–29 share the existing `d21/` project.
 
 | Day | Description | Source code | Git tag | GitHub Release |
 | --- | --- | --- | --- | --- |
@@ -32,7 +32,8 @@ Training days use project directories at the repository root. Days 21–28 share
 | 25 | Conversational RAG and Task Memory — contextual EN/RU reconstruction, persistent conversations, verified quotations and message-level diagnostics; accepted educational MVP with documented limitations. | [Week 5 project](d21/README.md) · [Day 25 results](d21/docs/day25/results.md) | — | — |
 | 26 | Local LLM Integration & Evaluation — native Ollama support, local Qwen evaluation, durable experiment history, native performance metrics, execution diagnostics and comparative reporting. | [Shared application](d21/) | — | — |
 | 27 | **Completed.** Centralized AI Configuration for seven system components, with per-component model controls, native Ollama embeddings and validated Qdrant vector retrieval. | [Shared application](d21/) | — | — |
-| 28 | **Completed.** Unified response streaming, independent conversation cancellation, live Markdown, and comparative local and cloud LLM evaluation. Owner accepted with known limitations. | [Shared application](d21/) · [Day 28 documentation](d21/README.md#day-28--unified-streaming-and-llm-evaluation) | — | — |
+| 28 | **Completed.** Unified response streaming, independent conversation cancellation, live Markdown, and benchmark testing of five local and cloud LLMs. Owner accepted with known limitations. | [Shared application](d21/) · [Day 28 documentation](d21/README.md#day-28--unified-streaming-and-llm-evaluation) | — | — |
+| 29 | **Completed.** Local LLM optimization benchmark covering 80 measured requests across eight configurations. Compared model size, quantization, context window, and prompt strategy for accuracy, latency, throughput, and loaded allocation. | [Shared application](d21/) · [Benchmark dashboard](d21/docs/day29/local-llm-benchmark.html) | — | — |
 
 Historical tag links point to the original published revisions.
 

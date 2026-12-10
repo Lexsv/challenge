@@ -34,8 +34,8 @@ describe("application shell", () => {
         primaryTabs.matchAll(/aria-controls="panel-([^"]+)"/g),
         (match) => match[1],
       ),
-    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings", "ai-configuration", "day28"]);
-    expect(primaryTabs).toContain('aria-label="Day 28"');
+    ).toEqual(["lab", "agents", "users", "tools", "worker", "scheduler", "settings", "ai-configuration", "reports"]);
+    expect(primaryTabs).toContain('aria-label="Reports"');
     expect(primaryTabs).toContain('aria-label="Labs"');
     expect(primaryTabs).toContain('aria-label="Plugins"');
     expect(primaryTabs).toContain('aria-orientation="vertical"');

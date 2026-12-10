@@ -81,8 +81,7 @@ with zero paid AI usage. The release passed owner acceptance.
 
 ## Day 28 — Unified streaming and LLM evaluation
 
-Open **Day 28** from the application navigation for shortcuts to Conversations,
-Q&A, Playground, and the benchmark. OpenAI Responses SSE and Ollama native
+Open **Reports → Day 28** to view the benchmark inside the application. OpenAI Responses SSE and Ollama native
 NDJSON feed the same application event stream. OpenCode uses the shared stream
 contract through its existing adapter. Buffered clients continue to receive JSON.
 
