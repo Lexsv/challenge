@@ -33,6 +33,7 @@ export type Usage = { input?: number; output?: number; reasoning?: number; cache
 export type IncompleteReason =
   "max_output_tokens" | "content_filter" | "max_messages" | "steered";
 export type Attempt = {
+  route?: import("./experiment-routing").AttemptRoute;
   id: string;
   executionParameters?: ExecutionParameters;
   evidence?: import("./execution-evidence").ExecutionEvidence;
@@ -58,8 +59,10 @@ export type Judgment = {
 export type Result = { id: string; expert: Expert; attempts: Attempt[] };
 export type EvaluationAttempt = Attempt & { judgments?: Judgment[] };
 export type Run = {
+  routingResult?: import("./experiment-routing").RoutingResult;
   id: string;
   snapshot: Readonly<{
+    routing?: import("./experiment-routing").RoutingSnapshot;
     validationPolicy?: "current-v1" | "historical-openai-v0";
     providerEndpoints?: Readonly<Record<string, string>>;
     question: string;

@@ -89,10 +89,15 @@ import {
   type ProviderRegistry,
 } from "./provider-registry";
 import { ModelParametersEditor } from "./model-parameters-editor";
+import { RoutingStrategies } from "./routing-strategies";
+import { strategyNames,launchConfigurationProblem,strategySummary,useRoutingSettings } from "./routing-settings";
+import { questionValidator } from "./question-validation";
+import { MenuItem } from "@mui/material";
 import { Providers } from "./providers";
 import type { CredentialProviderId } from "./active-providers";
 type OpenCodeKeys = Record<Exclude<CredentialProviderId, "openai">, string>;
 import { ExperimentResults } from "./experiment-results";
+import { RoutedResult } from "./routed-result";
 import { RunView } from "./results";
 import { ExperimentPersistenceNotice, useExperimentWorkspace } from './experiment-workspace';
 import { usage, seconds } from "./result-format";
@@ -343,15 +348,27 @@ export function App({
       return problem ? [`${expert.name}: ${problem}`] : [];
     },
   ).join(" ");
+  const strategies=useRoutingSettings();
+  const [providerView,setProviderView]=useState<"settings"|"strategies">("settings");
+  const mode=experiment.workspace.routingMode ?? experiment.workspace.routing?.mode ?? "manual";
+  const automaticRouting=mode==="manual"?undefined:strategies.definitions[mode];
+  const routingIssue=mode==="manual"?"":strategies.error || launchConfigurationProblem(automaticRouting,registry,id=>!!credential(id).trim() || credential.saved(id));
+  const source=activeExperts.find(e=>e.id===experiment.workspace.routingExpertId) ?? activeExperts[0];
   const sharedDisabledReason = !experiment.selected || experiment.loading || experiment.error
     ? 'Wait for the durable workspace to load and resolve any persistence errors before running.'
-    : active
-    ? "An experiment or retry is active."
-    : !selectedExperts.length
-      ? "Select at least one active agent to run an experiment."
-      : expertProblem || "";
+    : active ? "An experiment or retry is active."
+    : mode!=="manual" ? routingIssue || (source?"":"Select an active instruction source.")
+    : !selectedExperts.length ? "Select at least one active agent to run an experiment." : expertProblem || "";
   const taskReadiness = (candidateTasks: readonly BatchTask[]) => {
     if (sharedDisabledReason) return sharedDisabledReason;
+    if (automaticRouting) {
+      for (const task of candidateTasks) {
+        if (!task.answerFormat) return "Edit the task and choose an integer or integer array answer format.";
+        try { questionValidator({...task,format:task.answerFormat}); }
+        catch { return "Enter an expected answer matching the selected task format."; }
+      }
+      return "";
+    }
     if (!candidateTasks.some(task => !!task.reference.trim())) return '';
     if (!evaluatorBase && !aiConfiguration) return 'AI Configuration is unavailable.';
     const evaluator = evaluatorSettings;
@@ -479,6 +496,11 @@ export function App({
       : undefined;
     try {
       await experiment.flush();
+      if (automaticRouting) {
+        await engine.current!.executeRoutedBatch(selectedTasks,source!,automaticRouting,credential,
+          run=>setRuns(current=>[run,...current]),observer.signal,observer.onEvent);
+        return;
+      }
       await executeBatch(
         selectedTasks,
         (task) =>
@@ -602,7 +624,7 @@ export function App({
                           setExcludedTaskIds((current) => toggleId(current, id)),
                       }}
                     />
-                    <Section title="Participating Experts" actions={
+                    {mode === "manual" ? <Section title="Participating Experts" actions={
                       <IconButton size="small" aria-label="Create agent in Agents" onClick={() => {
                         document.getElementById("tab-agents")?.focus();
                         navigate("agents");
@@ -612,8 +634,18 @@ export function App({
                       </IconButton>
                     }>
                       {participantControls}
-                    </Section>
+                    </Section> : <Section title="Instruction source"><TextField select fullWidth size="small" label="Agent instructions" value={source?.id??""} disabled={active} onChange={e=>experiment.field("routingExpertId")(e.target.value)}>
+                      {activeExperts.map(agent=><MenuItem key={agent.id} value={agent.id}>{agent.name}</MenuItem>)}
+                    </TextField></Section>}
                     <Section title="Run Mode">
+                      <TextField select fullWidth size="small" label="Execution mode" value={mode} disabled={active || experiment.loading} onChange={e=>experiment.field("routingMode")(e.target.value as typeof mode)}>
+                        {Object.entries(strategyNames).map(([value,label])=><MenuItem key={value} value={value}>{label}</MenuItem>)}
+                      </TextField>
+                      {mode!=="manual" && <Stack spacing={0.5} sx={{py:1}}>
+                        <Typography variant="body2">{strategySummary(automaticRouting)}</Typography>
+                        <Typography role="status" variant="caption">{routingIssue || "Ready"}</Typography>
+                        <Button size="small" sx={{alignSelf:"start"}} onClick={()=>{setProviderView("strategies");navigate("settings");}}>Configure strategy</Button>
+                      </Stack>}
                       <RadioGroup
                         aria-label="Run Mode"
                         value={runMode}
@@ -669,7 +701,7 @@ export function App({
                   <Box sx={{ minWidth: 0 }}>
                     <Section>
                       <ExperimentResults progress={experimentExecution.progress} pendingRetry={pendingRetry} key={experiment.selected} runs={allRuns} onDelete={experiment.deleteRun}
-                        clearResults={{ disabled: active || !runs.length, onRequest: () => setClearOpen(true) }} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(
+                        clearResults={{ disabled: active || !runs.length, onRequest: () => setClearOpen(true) }} renderRun={(run,resultIds,onDelete,onDetailsOpen)=>(run.snapshot.routing ? <RoutedResult run={run} onDetailsOpen={onDetailsOpen} onDelete={active || experiment.historicalRuns.includes(run)?undefined:onDelete}/> :
                           <RunView
                             key={run.id}
                             run={run}
@@ -1091,6 +1123,8 @@ export function App({
           aria-labelledby="tab-settings"
           hidden={tab !== "settings"}
         >
+          <WorkspaceViewTabs scope="providers" label="Provider views" views={{settings:"Settings",strategies:"Strategies"}} value={providerView} change={setProviderView}/>
+          <Box role="tabpanel" id="providers-panel-settings" aria-labelledby="providers-tab-settings" hidden={providerView!=="settings"}>
           <Providers
             model={openAIModel}
             openAIKeyPresent={!!key.trim()}
@@ -1116,6 +1150,8 @@ export function App({
               else setOpenCodeKeys((current) => ({ ...current, [id]: value }));
             }}
           />
+          </Box>
+          {providerView==="strategies" && <Box role="tabpanel" id="providers-panel-strategies" aria-labelledby="providers-tab-strategies"><RoutingStrategies registry={registry} settings={strategies}/></Box>}
         </Box>
 
         <Dialog

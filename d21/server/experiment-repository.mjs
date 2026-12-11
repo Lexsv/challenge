@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { restoreExperimentRun } from "../src/experiment-contract.ts";
+import { emptyExperimentWorkspace, restoreExperimentRun } from "../src/experiment-contract.ts";
 import {
   ExperimentError,
   experimentId,
   validateWorkspace,
+  routingConfig,
   validateRun,
 } from "./experiment-validation.mjs";
 const conflict = () => {
@@ -30,6 +31,7 @@ function immutableAttempts(previous, next) {
   if (next.length < previous.length) conflict();
   for (const [i, a] of previous.entries()) {
     if (next[i].id !== a.id) conflict();
+    if (a.route && ["provider","model","effective","quote"].some(k=>!isDeepStrictEqual(a.route[k],next[i].route?.[k]))) conflict();
     // A running checkpoint may acquire a final receipt. Finished provider output is immutable;
     // the existing manual assessment control may change only its verdict.
     if (a.status !== "running") {
@@ -54,6 +56,8 @@ export function createExperimentRepository(db) {
    CREATE TABLE IF NOT EXISTS experiment_run_deletions (
     id TEXT PRIMARY KEY NOT NULL, experiment_id TEXT NOT NULL REFERENCES experiments(id),
     revision INTEGER NOT NULL, deleted_at INTEGER NOT NULL);`);
+    if (!db.prepare("PRAGMA table_info(experiments)").all().some(column => column.name === "strategies"))
+      db.exec("ALTER TABLE experiments ADD COLUMN strategies TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(strategies))");
     // A backend restart cannot resume browser-owned execution. Persist the same
     // interrupted projection already used when opening unfinished checkpoints.
     for (const row of db
@@ -94,6 +98,21 @@ export function createExperimentRepository(db) {
     };
   };
   const repository = {
+    strategies() {
+      return JSON.parse(row("week1-default")?.strategies ?? "{}");
+    },
+    saveStrategy(config, previous) {
+      if (!["hybrid", "budget"].includes(config?.mode)) throw new ExperimentError(400, "Invalid strategy.");
+      routingConfig(config);
+      if (!row("week1-default")) repository.ensureDefault(emptyExperimentWorkspace());
+      const saved = row("week1-default");
+      const definitions = JSON.parse(saved.strategies);
+      if (!isDeepStrictEqual(definitions[config.mode] ?? null, previous)) conflict();
+      definitions[config.mode] = config;
+      if (!db.prepare("UPDATE experiments SET strategies=? WHERE id=? AND strategies=?")
+        .run(JSON.stringify(definitions),saved.id,saved.strategies).changes) conflict();
+      return definitions;
+    },
     list: () =>
       db
         .prepare("SELECT * FROM experiments ORDER BY updated_at DESC,id")
@@ -168,8 +187,13 @@ export function createExperimentRepository(db) {
           previous.results.length !== run.results.length
         )
           conflict();
+        if (previous.routingResult && (!run.routingResult ||
+          !isDeepStrictEqual(previous.routingResult.decisions,run.routingResult.decisions.slice(0,previous.routingResult.decisions.length)) ||
+          (previous.routingResult.reason !== undefined && !isDeepStrictEqual(previous.routingResult,run.routingResult)))) conflict();
         previous.results.forEach((r, i) => {
           if (r.id !== run.results[i].id) conflict();
+          if (previous.snapshot.routing && (previous.routingResult?.reason || previous.interrupted) &&
+              r.attempts.length!==run.results[i].attempts.length) conflict();
           immutableAttempts(r.attempts, run.results[i].attempts);
         });
         immutableAttempts(previous.evaluations, run.evaluations);

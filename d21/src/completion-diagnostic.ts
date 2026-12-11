@@ -14,6 +14,13 @@ export function outputLimitReason(payload: unknown): string | undefined {
     return "length";
 }
 
+export function restrictedGeneration(payload: unknown): boolean {
+  const body=record(payload);
+  return record(body.incomplete_details).reason==="content_filter" ||
+    (Array.isArray(body.choices) && body.choices.some(c=>record(c).finish_reason==="content_filter" || !!record(record(c).message).refusal)) ||
+    (Array.isArray(body.output) && body.output.some(m=>Array.isArray(m?.content) && m.content.some((v:unknown)=>record(v).type==="refusal")));
+}
+
 function capturedResponse(attempt?: Attempt) {
   const response = record(attempt?.evidence?.response);
   return { response, body: record(response.body) };

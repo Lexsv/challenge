@@ -1,3 +1,4 @@
+import { restrictedGeneration } from "./completion-diagnostic.ts";
 import {collectProviderStream,nativeStreamFields} from "./provider-stream.ts";
 import { executionCapture } from "./execution-evidence.ts";
 import { responseBilling } from './token-billing.ts';
@@ -7,7 +8,7 @@ import { cloudGenerationFields, generationParameterPayload } from "./api-paramet
 import { captureExecutionParameters } from "./execution-parameters.ts";
 import { consoleTransportUrl } from "./opencode-console-transport.ts";
 import { consoleVerificationPlan } from "./opencode-console-verification.ts";
-import { defaultProviderRequestTimeoutMs, providerRequestDeadline, type Adapter, type Request } from "./provider-contract.ts";
+import { providerRequestDeadline, type Adapter, type Request } from "./provider-contract.ts";
 import { DEFAULT_ENDPOINTS } from "./provider-endpoints.ts";
 import { responsesOutputText } from "./manager-llm-adapter.ts";
 
@@ -34,7 +35,7 @@ export function openCodeAdapter(
         error: "OpenCode key or model is missing.",
         ms: performance.now() - started,
       };
-    const deadline = providerRequestDeadline(request.signal);
+    const deadline = request.deadline ?? providerRequestDeadline(request.signal);
     try {
       const plan = mode === "console" ? consoleVerificationPlan(request.settings.model, endpoint()) : undefined;
       if (mode === "console" && !plan) return { status: "failed", text: "", error: "OpenCode Console protocol is unavailable for this model or endpoint.", failure: { category: "unsupported_protocol", summary: "The model protocol is unavailable for this endpoint." } satisfies NormalizedFailure, ms: performance.now() - started };
@@ -115,6 +116,8 @@ export function openCodeAdapter(
         ms: performance.now() - started,
         executionParameters,
       };
+      if (request.deadline && restrictedGeneration(data) && choice?.finish_reason !== "content_filter" && data.incomplete_details?.reason !== "content_filter")
+        return {...common,text:"",status:"failed",failure:{category:"refusal",summary:"Provider refused generation."}};
       if (choice?.finish_reason === "length" || (plan?.protocol === "responses" && data.status === "incomplete" && data.incomplete_details?.reason === "max_output_tokens"))
         return {
           ...common,
@@ -145,7 +148,7 @@ export function openCodeAdapter(
           ? "OpenCode request timed out; the remote request may still be billable."
           : request.signal?.aborted ? "Request cancelled." : "OpenCode request could not complete. Check the network and settings.",
         failure: deadline.timedOut
-          ? { category: "timeout", summary: "The request timed out.", timeoutMs: defaultProviderRequestTimeoutMs }
+          ? { category: "timeout", summary: "The request timed out.", timeoutMs: deadline.timeoutMs }
           : { category: "transport", summary: "The request could not complete. A network, browser CORS, or local proxy issue may be responsible." },
         ms: performance.now() - started,
       };

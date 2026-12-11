@@ -3,6 +3,9 @@ import type { BatchTask } from "./batch-tasks";
 export type ExperimentWorkspace = {
   experts: Expert[];
   tasks: BatchTask[];
+  routing?: import("./experiment-routing").ExperimentRouting;
+  routingMode?: "manual" | "hybrid" | "budget";
+  routingExpertId?: string;
   inactiveIds: string[];
   excludedExpertIds: string[];
   excludedTaskIds: string[];

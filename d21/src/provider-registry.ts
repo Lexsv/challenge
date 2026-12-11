@@ -10,7 +10,7 @@ import {
   initialParameters,
   validateNewOpenAISettings,
 } from "./openai-model-compat.ts";
-import { capabilities, catalog as openAICatalog } from "./openai-model-catalog.ts";
+import { capabilities, openAIContextLimits, catalog as openAICatalog } from "./openai-model-catalog.ts";
 import { respond, respondAtEndpoint } from "./openai.ts";
 import { DEFAULT_ENDPOINTS, discoveryEndpoint, validateEndpoint, type BuiltinEndpointId } from "./provider-endpoints.ts";
 import type { Adapter } from "./provider-contract";
@@ -183,7 +183,7 @@ export function createProviderRegistry(
     }});
   registry.attachCatalog('openai',accountCatalog);
   registry.register({
-    id: "openai", label:providerInfo.openai.label,
+    id: "openai", label:providerInfo.openai.label, limits:openAIContextLimits,
     catalog: () => accountCatalog.models?.map(m=>m.id) ?? openAICatalog,
     embeddingCatalog:()=>accountCatalog.models?.map(m=>m.id).filter(isEmbeddingModel)??Object.keys(embeddingModels),
     onEndpointChanged: () => accountCatalog.setEndpoint(registry.endpointFor('openai')!),

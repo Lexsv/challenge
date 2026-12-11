@@ -1,8 +1,8 @@
-# LLM & RAG Laboratory — Days 21–28
+# LLM & RAG Laboratory — Days 21–30
 
 An educational application for comparing retrieval strategies and building cited,
 multi-turn conversations over a local document collection, with local-model evaluation
-and durable experiment reports. Days 21–28 share this `d21/` project, with
+and durable experiment reports. Days 21–30 share this `d21/` project, with
 conversation memory, MCP tools, and a scheduler.
 The owner accepted the current functionality and UI as a **bounded educational
 MVP**. Strict frozen QA criteria were not fully met; this is not a production-ready
@@ -20,6 +20,8 @@ system or a guarantee of answer accuracy.
 | 26 | Native Ollama integration, explicit provider/model isolation, capability-based discovery, Thinking controls and native metrics; durable Week 1 experiments, comparison reports and execution diagnostics. |
 | 27 | Centralized AI Configuration for seven system components, per-component model controls, local Ollama embeddings, and runtime validation of embedding dimensions and Qdrant compatibility. |
 | 28 | Unified SSE streaming, isolated conversation activity and cancellation, live Markdown, and comparative OpenAI and Ollama evaluation. |
+| 29 | Local LLM optimization benchmark comparing eight configurations over ten control questions. |
+| 30 | Provider-independent model routing, deterministic answer validation, conservative batch budgets and persisted attempt diagnostics in Playground. |
 
 In **Labs → Chat**, use **Q&A** to select the shared retrieval configuration.
 **Conversations** uses that configuration with session-specific RAG, Query Analysis and
@@ -109,6 +111,46 @@ can delay visible text, and provisional events have no durable replay after relo
 - [Final QA report](docs/day28/final-qa-report.md)
 - [Demonstration guide](docs/day28/demo-scenario.md)
 - [Final independent Code Review](docs/day28/sse-independent-final-review.md)
+
+## Day 30 — Model Routing & Budget Optimization
+
+Playground supports provider-independent model selection for question batches. The existing Experiment Engine freezes the batch configuration and gives the router a question, its validation contract, the allowed candidates and a shared budget. The router checks eligibility before dispatch. The existing provider adapter executes the request, the validator checks the response, and accounting reconciles the attempt before the next decision.
+
+| Execution mode | How a model is selected |
+|---|---|
+| Manual | Run the selected experts with their saved parameters and existing evaluation settings. Existing workspaces default to Manual. |
+| Hybrid | Try the configured primary, then consider the fallback after an invalid, incorrect or incomplete answer, a recoverable failure, or insufficient budget for the primary. Either model can be local or cloud. |
+| Budget | Choose the cheapest eligible candidate by estimated input and maximum output cost. Candidate order breaks equal-price ties. Skip candidates that exceed remaining limits. |
+
+Automatic attempts run sequentially. Each candidate receives the original question without the expected answer or the preceding model’s output. The deterministic validator compares a complete integer or ordered integer array against the expected answer. A correct, complete answer can pass at the token limit. Cancellation, safety refusals, policy denials and ambiguous failures stop routing.
+
+Each explicitly launched batch shares one allowance across questions and attempts. Monetary comparisons use **integer nanodollars** (one billionth of a US dollar). Charges round up and caps round down. Capped runs exclude candidates with unknown cloud pricing and retain conservative exposure after uncertain failures. A **dispatch** is an actual model request. A **skip** happens before dispatch and consumes no inference attempt.
+
+### Running and inspecting a routed experiment
+
+1. In **Providers → Settings**, verify the providers and discover their models. In **Providers → Strategies**, configure Hybrid’s primary and fallback, or Budget’s candidates and required USD cap. Set model parameters, output limits, timeout and maximum attempts.
+2. In **Labs → Playground → Tasks**, enter each question, its expected answer and its **Answer format**. Select the tasks, choose **Manual**, **Hybrid** or **Budget** under **Run Mode**, and select **Run Experiment**.
+3. In **Results**, open **Routing details** to inspect the candidate decisions, actual provider and model, effective parameters, response, validation, tokens, elapsed time and cost provenance. SQLite checkpoints preserve immutable configuration snapshots and per-attempt attribution. Reloading restores saved history without resubmitting inference.
+
+### Accepted live demonstration
+
+Scenarios A and E use the same three questions: arithmetic, production time and a Python integer-array expression. B–D exercise individual Hybrid paths. F and G deliberately test budget protection. Their denominators include the scheduled question even when no candidate was dispatched.
+
+| Scenario | Mode | Dispatches | Correct | Duration | Outcome |
+|---|---|---:|---:|---:|---|
+| A | Manual | 3 | 1/3 | 23.055 s | Local Qwen baseline |
+| B | Hybrid | 2 | 1/1 | 3.921 s | Qwen failed format validation; Luna returned the expected integer |
+| C | Hybrid | 1 | 0/1 | 0.514 s | Qwen returned an incomplete array; Luna was skipped with `credential-unavailable` |
+| D | Hybrid | 1 | 1/1 | 1.945 s | Luna succeeded on the first attempt; Terra was never dispatched |
+| E | Budget | 3 | 3/3 | 5.269 s | Luna had the lowest eligible quote for each question |
+| F | Hybrid | 1 | 0/1 | 1.084 s | The zero-dollar cap excluded Terra; Qwen failed validation |
+| G | Budget | 0 | 0/1 | 0.052 s | The zero-dollar cap excluded both candidates before dispatch |
+
+**Seven scenarios produced 11 persisted question records and 11 new inference requests.** The original interrupted local attempt brings the cumulative count to 12. Its usage, latency and correctness are unknown. Receipts for the new attempts recorded 871 input and 217 output tokens, **1,088 total**. Applying catalog prices to those receipts gives **USD 0.0001464** in estimated external cost. The dispatch guard reserved **USD 0.0057536** in aggregate before execution. Restoration generated **zero additional inference requests**.
+
+**Limitations.** The cause of C’s unavailable credential remains unresolved. Live cloud-to-cloud fallback was unobserved because Luna succeeded in D. Terra was configured but never dispatched. The small sample and differing configurations limit model-quality comparisons. Local hardware and electricity costs were unmeasured, and provider-reported monetary charges were unavailable. Conservative admission estimates cannot guarantee a provider invoice ceiling. Two opt-in Qdrant tests remain unverified.
+
+Open **Reports → Day 30** for the architecture diagrams, comparative charts, routing decisions and independent QA findings. [Complete standalone HTML report](docs/day30/model-routing.html)
 
 ## Architecture
 

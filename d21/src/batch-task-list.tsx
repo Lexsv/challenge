@@ -1,3 +1,5 @@
+import { questionValidator } from "./question-validation";
+import { MenuItem } from "@mui/material";
 import { useId, useState } from "react";
 import { Alert, Button, ButtonBase, Checkbox, Paper, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, TextField, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/Add";
@@ -21,7 +23,7 @@ export function BatchTaskList({ tasks, onChange, active, onRunTask, disabledReas
   selection?: { excludedIds: readonly string[]; onToggle: (id: string) => void };
 }) {
   const reasonId = useId();
-  const [draft, setDraft] = useState<{ id?: string; question: string; reference: string } | null>(null);
+  const [draft, setDraft] = useState<{ id?: string; question: string; reference: string; answerFormat?: BatchTask["answerFormat"] } | null>(null);
   const [preview, setPreview] = useState<BatchTask | null>(null);
   const [error, setError] = useState("");
   const close = () => { setDraft(null); setError(""); };
@@ -49,7 +51,7 @@ export function BatchTaskList({ tasks, onChange, active, onRunTask, disabledReas
                 </ButtonBase>
               </Stack>
               <Stack direction="row" justifyContent="flex-end">
-                <Tooltip title={`Edit task ${index + 1}`}><span><IconButton size="small" disabled={active} aria-label={`Edit task ${index + 1}`} onClick={() => { setError(""); setDraft({ id: task.id, question: task.question, reference: task.reference }); }}><SettingsOutlined fontSize="small" /></IconButton></span></Tooltip>
+                <Tooltip title={`Edit task ${index + 1}`}><span><IconButton size="small" disabled={active} aria-label={`Edit task ${index + 1}`} onClick={() => { setError(""); setDraft({ id: task.id, question: task.question, reference: task.reference, answerFormat: task.answerFormat }); }}><SettingsOutlined fontSize="small" /></IconButton></span></Tooltip>
                 <Tooltip describeChild title={runProblem || `Run task ${index + 1}`}>
                   <span tabIndex={runProblem ? 0 : undefined} role={runProblem ? "group" : undefined}
                     aria-label={runProblem ? `Run task ${index + 1} unavailable` : undefined}
@@ -72,9 +74,12 @@ export function BatchTaskList({ tasks, onChange, active, onRunTask, disabledReas
         <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
           <TextField autoFocus required label="Question" multiline minRows={3} value={draft?.question ?? ""} onChange={(event) => setDraft((value) => value && ({ ...value, question: event.target.value }))} />
           <TextField label="Expected Answer (optional)" multiline minRows={2} value={draft?.reference ?? ""} onChange={(event) => setDraft((value) => value && ({ ...value, reference: event.target.value }))} />
+          <TextField select label="Answer format" value={draft?.answerFormat ?? ""} onChange={e => setDraft(value => value && ({...value, answerFormat: e.target.value as BatchTask["answerFormat"] || undefined}))}>
+            <MenuItem value="">Unspecified (Manual)</MenuItem><MenuItem value="integer">Integer</MenuItem><MenuItem value="integer-array">Integer array</MenuItem>
+          </TextField>
           {error && <Alert severity="error">{error}</Alert>}
         </Stack></DialogContent>
-        <DialogActions><Button onClick={close}>Cancel</Button><Button variant="contained" disabled={active || !draft?.question.trim()} onClick={() => { if (!draft) return; try { onChange(saveTask(tasks, draft)); close(); } catch { setError("Enter a task."); } }}>Save</Button></DialogActions>
+        <DialogActions><Button onClick={close}>Cancel</Button><Button variant="contained" disabled={active || !draft?.question.trim()} onClick={() => { if (!draft) return; try { if (draft.answerFormat) questionValidator({...draft, format:draft.answerFormat}); onChange(saveTask(tasks, draft)); close(); } catch (e) { setError((e as Error).message); } }}>Save</Button></DialogActions>
       </Dialog>
       <Dialog open={preview !== null} onClose={() => setPreview(null)} fullWidth maxWidth="sm" aria-labelledby="task-preview-title">
         <DialogTitle id="task-preview-title" sx={{ pr: 7 }}>Task details<IconButton aria-label="Close task details" onClick={() => setPreview(null)} sx={{ position: "absolute", right: 8, top: 8 }}><Close /></IconButton></DialogTitle>

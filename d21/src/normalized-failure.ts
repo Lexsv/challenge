@@ -1,5 +1,5 @@
 /** Provider-neutral failure metadata. Never store request headers or raw payloads. */
-export type FailureCategory = "request" | "authentication" | "payment" | "permission" | "not_found" | "timeout" | "conflict" | "gone" | "request_too_large" | "rate_limit" | "service" | "transport" | "unsupported_protocol" | "malformed_response" | "http_error";
+export type FailureCategory = "refusal" | "request" | "authentication" | "payment" | "permission" | "not_found" | "timeout" | "conflict" | "gone" | "request_too_large" | "rate_limit" | "service" | "transport" | "unsupported_protocol" | "malformed_response" | "http_error";
 export type NormalizedFailure = { category: FailureCategory; summary: string; httpStatus?: number; providerMessage?: string; retryAfter?: string; timeoutMs?: number };
 
 export function redactDiagnosticText(text: string, credential: string): string {

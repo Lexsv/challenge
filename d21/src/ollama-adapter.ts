@@ -22,7 +22,7 @@ export function ollamaAdapter(
   return async (_key, request) => {
     const started = performance.now();
     const capture = executionCapture();
-    const timeoutMs = defaultProviderRequestTimeoutMs;
+    const timeoutMs = request.deadline?.timeoutMs ?? defaultProviderRequestTimeoutMs;
     let receivedUsage: ReturnType<typeof ollamaUsage> | undefined;
     let executionParameters:
       ReturnType<typeof captureExecutionParameters> | undefined;
@@ -97,6 +97,12 @@ export function ollamaAdapter(
               ? data.error
               : "Ollama request failed.",
         };
+      }
+      if (request.deadline && (data?.message?.refusal || data?.done_reason === "content_filter")) {
+        return {...metrics,text:"",status:"failed",failure:{category:"refusal",summary:"Provider restricted generation."}};
+      }
+      if (request.deadline && data?.done_reason && !["length","stop"].includes(data.done_reason)) {
+        return {...metrics,text:"",status:"failed",error:"Unrecognized model termination."};
       }
       const nativeFailure = ollamaResponseFailure(data);
       if (nativeFailure === "schema")

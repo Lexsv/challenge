@@ -1,3 +1,4 @@
+import { defaultProviderRequestTimeoutMs } from "../src/provider-contract.ts";
 import { capturedEvidence } from "../src/execution-evidence.ts";
 import { captureExecutionParameters } from "../src/execution-parameters.ts";
 import { sanitizeFailureText } from "../src/normalized-failure.ts";
@@ -75,6 +76,89 @@ function settings(v, expert = false) {
     if (v.roleLabel !== undefined) text(v.roleLabel, 200);
   }
 }
+const positiveInt = (v, max = Number.MAX_SAFE_INTEGER) => {
+  if (!Number.isSafeInteger(v) || v < 1 || v > max) invalid();
+};
+const format = (v) => {
+  if (!["integer", "integer-array"].includes(v)) invalid();
+};
+export function routingConfig(c) {
+  if (c?.mode === "manual") {
+    object(c, ["mode"]);
+    return [];
+  }
+  const common = [
+    "mode",
+    "maxAttempts",
+    "maxCostUsd",
+    "maxTotalTokens",
+    "maxGenerationTokens",
+    "timeoutMs",
+  ];
+  object(c, [
+    ...common,
+    ...(c?.mode === "hybrid" ? ["primary", "fallback"] : ["candidates"]),
+  ]);
+  if (!["hybrid", "budget"].includes(c.mode)) invalid();
+  const candidates =
+    c.mode === "hybrid" ? [c.primary, c.fallback] : c.candidates;
+  list(
+    candidates,
+    (v) => {
+      settings(v);
+      if (!v.provider?.trim() || !v.model.trim()) invalid();
+      positiveInt(v.maxTokens);
+    },
+    100,
+  );
+  if (!candidates.length) invalid();
+  unique(candidates.map((v) => JSON.stringify([v.provider, v.model])));
+  positiveInt(c.timeoutMs, defaultProviderRequestTimeoutMs);
+  positiveInt(c.maxGenerationTokens);
+  if (c.maxAttempts !== undefined) positiveInt(c.maxAttempts, 100);
+  if (c.maxCostUsd !== undefined || c.mode === "budget") number(c.maxCostUsd);
+  if (
+    c.maxTotalTokens !== undefined &&
+    (!Number.isSafeInteger(c.maxTotalTokens) || c.maxTotalTokens < 0)
+  )
+    invalid();
+  return candidates;
+}
+function allowance(v) {
+  object(v, ["input", "output", "usd"]);
+  for (const n of [v.input, v.output])
+    if (!Number.isSafeInteger(n) || n < 0) invalid();
+  if (v.usd !== undefined) number(v.usd);
+}
+function routedAttempt(v) {
+  object(v, [
+    "provider",
+    "model",
+    "effective",
+    "quote",
+    "allowance",
+    "check",
+    "reason",
+  ]);
+  settings(v.effective);
+  text(v.provider, 100);
+  text(v.model, 200);
+  if (v.effective.provider !== v.provider || v.effective.model !== v.model)
+    invalid();
+  allowance(v.quote);
+  if (v.effective.maxTokens !== v.quote.output || !v.quote.output) invalid();
+  if (v.allowance !== undefined) allowance(v.allowance);
+  if (v.reason !== undefined) text(v.reason, 100);
+  if (v.check !== undefined) {
+    const c = object(v.check, ["format", "completeness", "correctness"]);
+    if (
+      !["valid", "invalid"].includes(c.format) ||
+      !["complete", "incomplete", "unknown"].includes(c.completeness) ||
+      !["correct", "incorrect", "unassessed"].includes(c.correctness)
+    )
+      invalid();
+  }
+}
 export function validateWorkspace(v) {
   object(v, [
     "experts",
@@ -83,6 +167,9 @@ export function validateWorkspace(v) {
     "excludedExpertIds",
     "excludedTaskIds",
     "runMode",
+    "routing",
+    "routingMode",
+    "routingExpertId",
     "evaluationCriteria",
     "generationSettings",
     "evaluatorSettings",
@@ -90,9 +177,13 @@ export function validateWorkspace(v) {
   ]);
   list(v.experts, (e) => settings(e, true), 128);
   unique(v.experts.map((e) => e.id));
+  if(v.routingMode !== undefined && !["manual","hybrid","budget"].includes(v.routingMode)) invalid();
+  if(v.routingExpertId !== undefined) id(v.routingExpertId);
+  if(v.routing!==undefined) routingConfig(v.routing);
   list(v.tasks, (t) => {
-    object(t, ["id", "version", "question", "reference"]);
+    object(t, ["id", "version", "question", "reference","answerFormat"]);
     id(t.id);
+    if(t.answerFormat!==undefined) format(t.answerFormat);
     text(t.question);
     text(t.reference);
     if (!Number.isSafeInteger(t.version) || t.version < 1) invalid();
@@ -117,6 +208,7 @@ function attempt(v, evaluation = false) {
     "evidence",
     "startedAt",
     "actualModel",
+    "route",
     "timing",
     "status",
     "text",
@@ -135,6 +227,7 @@ function attempt(v, evaluation = false) {
     object(v.evidence, ["request", "response"]);
     for (const key of Object.keys(v.evidence)) v.evidence[key] = capturedEvidence(v.evidence[key]);
   }
+  if(v.route!==undefined) routedAttempt(v.route);
   text(v.text, 1000000);
   number(v.ms);
   if (
@@ -243,6 +336,7 @@ export function validateRun(v) {
     "ended",
     "busy",
     "interrupted",
+    "routingResult",
   ]);
   id(v.id);
   number(v.started);
@@ -267,6 +361,7 @@ export function validateRun(v) {
   const s = object(v.snapshot, [
     "validationPolicy",
     "providerEndpoints",
+    "routing",
     "question",
     "reference",
     "batchTask",
@@ -329,6 +424,32 @@ export function validateRun(v) {
   unique(v.results.map((r) => r.id));
   list(v.evaluations, (a) => attempt(a, true), 100);
   unique(v.evaluations.map((a) => a.id));
+  if(s.routing!==undefined){
+    const r=object(s.routing,["groupId","format","config"]);
+    id(r.groupId);format(r.format);
+    const candidates=routingConfig(r.config);
+    if(!candidates.length || s.evaluationRequested || v.evaluations.length || v.results.length!==1) invalid();
+    const member=x=>candidates.some(c=>c.provider===x.provider && c.model===x.model);
+    const attempts=v.results[0].attempts;
+    if(attempts.length>(r.config.maxAttempts??2)) invalid();
+    for(const a of attempts) if(!a.route||!member(a.route)||a.route.quote.output>r.config.maxGenerationTokens) invalid();
+    unique(attempts.map(a=>JSON.stringify([a.route.provider,a.route.model])));
+    if(v.routingResult!==undefined){
+      object(v.routingResult,["decisions","reason","batchConsumed"]);
+      if(v.routingResult.batchConsumed !== undefined){
+        const value=object(v.routingResult.batchConsumed,["tokens","usd","observedUsd","partialReceipts","exposureUsd"]);
+        if(!Number.isSafeInteger(value.tokens) || value.tokens<0) invalid();
+        for(const key of ["usd","observedUsd","exposureUsd"]) if(value[key]!==undefined) number(value[key]);
+        if(value.partialReceipts!==undefined && typeof value.partialReceipts!=="boolean") invalid();
+      }
+      if(v.routingResult.reason!==undefined) text(v.routingResult.reason,100);
+      list(v.routingResult.decisions,d=>{
+        object(d,["provider","model","action","reason"]);
+        if(!member(d)||!["skip","dispatch","continue","stop"].includes(d.action)) invalid();
+        text(d.reason,100);
+      },400);
+    }
+  } else if(v.routingResult!==undefined || v.results.some(r=>r.attempts.some(a=>a.route!==undefined)) || v.evaluations.some(a=>a.route!==undefined)) invalid();
   if (v.results.length !== s.experts.length) invalid();
   return v;
 }

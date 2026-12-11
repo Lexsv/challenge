@@ -24,9 +24,9 @@ export function formatCost(cost: number): string {
 }
 export function experimentCost(run: Run) {
   const entries = [
-    ...run.results.flatMap(result => result.attempts.map((attempt, index) => ({ attempt, provider: result.expert.provider, name: `${result.expert.name} (attempt ${index + 1})` }))),
+    ...run.results.flatMap(result => result.attempts.map((attempt, index) => ({ attempt, provider: attempt.route?.provider ?? result.expert.provider, name: `${result.expert.name} (attempt ${index + 1})` }))),
     ...run.evaluations.map((attempt, index) => ({ attempt, provider: run.snapshot.evaluator.provider, name: `Evaluator (attempt ${index + 1})` })),
   ];
-  const known = entries.map((entry) => ({ ...entry, cost: requestCost(entry.attempt, entry.provider) }));
+  const known = entries.map((entry) => ({ ...entry, cost: entry.attempt.route ? entry.attempt.cost : requestCost(entry.attempt, entry.provider) }));
   return { amount: known.reduce((sum, entry) => sum + (entry.cost?.usd ?? 0), 0), known: known.filter((entry) => !!entry.cost).length, notApplicable: known.filter((entry) => !providerSupportsPricing(entry.provider)).length, missing: known.filter((entry) => !entry.cost && providerSupportsPricing(entry.provider)).map((entry) => entry.name), estimated: known.some((entry) => entry.cost?.estimated) };
 }

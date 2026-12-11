@@ -3,6 +3,7 @@ import type {ProviderStreaming} from "./execution-events.ts";
 import type { Settings, Attempt } from "./models";
 export type Request = {
   settings: Settings;
+  deadline?: ReturnType<typeof providerRequestDeadline>;
   instructions: string;
   input: string;
   schema?: object;
@@ -21,6 +22,7 @@ export function providerRequestDeadline(parent?: AbortSignal, timeoutMs = defaul
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException("Provider request timed out.", "TimeoutError")), timeoutMs);
   return {
+    timeoutMs,
     signal: parent ? AbortSignal.any([parent, controller.signal]) : controller.signal,
     get timedOut() { return controller.signal.aborted; },
     close: () => clearTimeout(timer),

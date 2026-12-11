@@ -50,6 +50,15 @@ export function createExperimentRoutes(repo) {
         (runId && !experimentId(runId))
       )
         throw new ExperimentError(400, "Invalid experiment path.");
+      if (path === "/api/experiments/config/strategies") {
+        if (req.method === "GET") reply(200, repo.strategies());
+        else if (req.method === "PUT") {
+          const body = await read(req);
+          fields(body, ["config", "previous"]);
+          reply(200, repo.saveStrategy(body.config, body.previous));
+        } else reply(405, {error: "Method not allowed."});
+        return true;
+      }
       if (req.method === "GET" && !resource) {
         reply(200, id ? repo.get(id) : repo.list());
         return true;

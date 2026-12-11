@@ -15,7 +15,7 @@ import { incompleteExplanation } from "./result-explanations.ts";
 import type { Usage, IncompleteReason } from "./models";
 import { validSettings } from "./openai-model-compat.ts";
 import { responseFailure } from "./normalized-failure.ts";
-import { defaultProviderRequestTimeoutMs, providerRequestDeadline, type Adapter, type Request } from "./provider-contract.ts";
+import { providerRequestDeadline, type Adapter, type Request } from "./provider-contract.ts";
 import type { Attempt } from "./models";
 
 
@@ -40,7 +40,7 @@ async function respondInternal(
   capture: ReturnType<typeof executionCapture>,
 ): Promise<Omit<Attempt, "id">> {
   const start = performance.now();
-  const deadline = providerRequestDeadline(request.signal);
+  const deadline = request.deadline ?? providerRequestDeadline(request.signal);
   let usage: Usage | undefined;
   let actualModel: string | undefined;
   let text = "";
@@ -128,6 +128,7 @@ async function respondInternal(
       return {
         status: "failed",
         text: "",
+        ...(request.deadline && {failure: {category:"refusal" as const,summary:"Provider refused generation."}}),
         error:
           "The model refused this request. Review the input before retrying.",
         usage, actualModel,
@@ -145,6 +146,8 @@ async function respondInternal(
         ].includes(rawReason)
           ? (rawReason as IncompleteReason)
           : undefined;
+      if (request.deadline && rawReason && (!incompleteReason || incompleteReason==="steered"))
+        return {status:"failed",text:"",usage,actualModel,error:"Unclassified provider termination.",ms:performance.now()-start};
       return {
         status: "incomplete",
         text,
@@ -166,17 +169,17 @@ async function respondInternal(
       status: "succeeded",
       text,
       usage,
-      actualModel: actualModel ?? request.settings.model,
+      actualModel: actualModel ?? (request.deadline ? undefined : request.settings.model),
       ms: performance.now() - start,
     };
   } catch {
     return {
       status: deadline.timedOut ? "timed-out" : "failed",
-      ...(deadline.timedOut ? {failure:{category:"timeout" as const,summary:"The request timed out.",timeoutMs:defaultProviderRequestTimeoutMs}} : {}),
+      ...(deadline.timedOut ? {failure:{category:"timeout" as const,summary:"The request timed out.",timeoutMs:deadline.timeoutMs}} : {}),
       text,
       usage,
       error: deadline.timedOut
-        ? `Request timed out after ${defaultProviderRequestTimeoutMs / 1000} seconds. A remote request may still be billable.`
+        ? `Request timed out after ${deadline.timeoutMs / 1000} seconds. A remote request may still be billable.`
         : request.signal?.aborted ? "Request cancelled." : "Request could not complete. Check network, browser restrictions, and configuration. No automatic retry was made.",
       ms: performance.now() - start,
     };

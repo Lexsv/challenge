@@ -1,3 +1,10 @@
+import {compareQuotes} from "./routing-money";
+import { ExperimentBudget } from "./experiment-budget";
+import { assessCandidate, cappedSettings, routeCandidates, routeDecisions, routingEndpoint, routingOutcome, type AutomaticRouting, type RoutingSnapshot } from "./experiment-routing";
+import { routeQuestion, type Candidate } from "./model-router";
+import { questionValidator } from "./question-validation";
+import { executeBatch, type BatchTask } from "./batch-tasks";
+import { providerRequestDeadline, defaultProviderRequestTimeoutMs } from "./provider-contract";
 import {executionReporter,type ExecutionObserver} from "./execution-stream-client";
 import type {ExecutionListener,ProviderStreaming} from "./execution-events";
 import { requiresProviderKey } from "./active-providers";
@@ -81,6 +88,8 @@ export function createRun(
   policy: "current-v1",
   batchTask?: Readonly<{ id: string; version: number }>,
   evaluationCriteria?: string,
+  routing?: RoutingSnapshot,
+  batchEndpoints?: Readonly<Record<string,string>>,
 ): Run {
   if (policy !== "current-v1")
     throw new Error("Current validation policy is required for new runs.");
@@ -90,17 +99,17 @@ export function createRun(
     throw new ConfigurationError(
       "Provider identity is required for new configurations.",
     );
-  if (!evaluatorSettings.provider)
+  if (!routing && !evaluatorSettings.provider)
     throw new ConfigurationError("Evaluator provider identity is required.");
   const resolved = experts.map((expert) =>
     resolveExpert(expert, defaultModel, defaultProvider),
   );
   const evaluator = { ...evaluatorSettings };
-  for (const expert of resolved) {
+  for (const expert of routing ? [] : resolved) {
     const problem = configurationProblem(registry, expert, "Expert", false);
     if (problem) throw new ConfigurationError(problem);
   }
-  const evaluatorProblem = reference.trim() && configurationProblem(
+  const evaluatorProblem = !routing && reference.trim() && configurationProblem(
     registry,
     evaluator,
     "Evaluator",
@@ -110,14 +119,15 @@ export function createRun(
   const snapshot = freeze(
     structuredClone({
       validationPolicy: policy,
-      providerEndpoints: Object.fromEntries([...new Set([...resolved.map((e) => e.provider!), evaluator.provider!])].flatMap((id) => {
+      ...(routing && {routing}),
+      providerEndpoints: batchEndpoints ?? Object.fromEntries([...new Set([...resolved.map((e) => e.provider!), evaluator.provider!])].flatMap((id) => {
         const endpoint = registry.endpointFor(id);
         return endpoint ? [[id, endpoint]] : [];
       })),
       question,
       reference,
       ...(batchTask ? { batchTask } : {}),
-      evaluationRequested: !!reference.trim(),
+      evaluationRequested: !routing && !!reference.trim(),
       ...(evaluationCriteria ? {evaluationCriteria} : {}),
       experts: resolved,
       evaluator,
@@ -132,7 +142,7 @@ export function createRun(
       attempts: [],
     })),
     evaluations: [],
-    evaluationStatus: reference.trim() ? "pending" : "not_evaluated",
+    evaluationStatus: !routing && reference.trim() ? "pending" : "not_evaluated",
     started: Date.now(),
     busy: false,
   };
@@ -146,6 +156,67 @@ function cancelAttempt(attempt: Attempt): Attempt {
 
 export class Engine {
   active = false;
+  private readonly launches = new WeakMap<Run, ExperimentBudget>();
+
+  async executeRoutedBatch(
+    tasks: readonly BatchTask[],
+    expert: Expert,
+    options: AutomaticRouting,
+    key: CredentialSource,
+    onStart: (run: Run) => void,
+    signal?: AbortSignal,
+    onEvent?: ExecutionListener,
+  ) {
+    if (this.active) throw new ConfigurationError("An experiment is active.");
+    if (!this.checkpoint) throw new ConfigurationError("Routed experiments require a checkpoint writer.");
+    const config = freeze(structuredClone(options));
+    if (
+      !Number.isSafeInteger(config.timeoutMs) ||
+      config.timeoutMs < 1 ||
+      config.timeoutMs > defaultProviderRequestTimeoutMs ||
+      !Number.isSafeInteger(config.maxGenerationTokens) ||
+      config.maxGenerationTokens < 1
+    )
+      throw new ConfigurationError("Invalid routing limits.");
+    const groupId = crypto.randomUUID(),
+      budget = new ExperimentBudget(config);
+    const source = structuredClone(expert);
+    const candidates = routeCandidates(config);
+    const endpoints = Object.fromEntries(
+      candidates
+        .map((c) => [c.provider, routingEndpoint(this.registry, c.provider)])
+        .filter((entry): entry is [string, string] => !!entry[1]),
+    );
+    for (const task of tasks) {
+      if (!task.answerFormat)
+        throw new ConfigurationError("Select a deterministic answer format.");
+      questionValidator({ ...task, format: task.answerFormat });
+    }
+    await executeBatch(
+      tasks,
+      (task) => {
+        const run = createRun(
+          task.question,
+          task.reference,
+          [source],
+          source.model,
+          source.provider!,
+          this.registry,
+          { model: "", maxTokens: 0 },
+          "current-v1",
+          { id: task.id, version: task.version },
+          undefined,
+          { groupId, config, format: task.answerFormat! },
+          endpoints,
+        );
+        this.launches.set(run, budget);
+        return run;
+      },
+      (run) => this.execute(run, key, undefined, false, signal, onEvent),
+      onStart,
+      signal,
+    );
+  }
   constructor(
     private notify: () => void,
     private registry: ProviderRegistry,
@@ -153,7 +224,11 @@ export class Engine {
   ) {}
   private async changed(run: Run) {
     this.notify();
-    try { await this.checkpoint?.(structuredClone(run)); } finally { this.notify(); }
+    try {
+      await this.checkpoint?.(structuredClone(run));
+    } finally {
+      this.notify();
+    }
   }
   private async attempt(
     key: CredentialSource,
@@ -164,7 +239,8 @@ export class Engine {
     policy?: "current-v1" | "historical-openai-v0",
     recordedEndpoints?: Readonly<Record<string, string>>,
     signal?: AbortSignal,
-    stream?:ProviderStreaming & {observer?:ExecutionObserver},
+    stream?: ProviderStreaming & { observer?: ExecutionObserver },
+    deadline?: ReturnType<typeof providerRequestDeadline>,
   ): Promise<Attempt> {
     try {
       const provider = settings.provider;
@@ -186,10 +262,25 @@ export class Engine {
           ms: 0,
           error: "Unsupported provider. Check expert settings.",
         };
-      const currentEndpoint = this.registry.endpointFor(provider);
-      const expectedEndpoint = recordedEndpoints?.[provider] ?? this.registry.originalEndpointFor(provider);
-      if (currentEndpoint && expectedEndpoint && currentEndpoint !== expectedEndpoint)
-        return { id: crypto.randomUUID(), status: "failed", text: "", ms: 0, error: "The provider endpoint changed since this run. Restore its recorded endpoint before retrying." };
+      const currentEndpoint = deadline
+        ? routingEndpoint(this.registry, provider)
+        : this.registry.endpointFor(provider);
+      const expectedEndpoint =
+        recordedEndpoints?.[provider] ??
+        this.registry.originalEndpointFor(provider);
+      if (
+        currentEndpoint &&
+        expectedEndpoint &&
+        currentEndpoint !== expectedEndpoint
+      )
+        return {
+          id: crypto.randomUUID(),
+          status: "failed",
+          text: "",
+          ms: 0,
+          error:
+            "The provider endpoint changed since this run. Restore its recorded endpoint before retrying.",
+        };
       if (!policy)
         return {
           id: crypto.randomUUID(),
@@ -202,7 +293,8 @@ export class Engine {
       const validate =
         policy === "historical-openai-v0"
           ? (providerAdapter!.validateHistorical ?? providerAdapter!.validate)
-          : (config: Settings) => validateModelConfiguration(providerAdapter!, config);
+          : (config: Settings) =>
+              validateModelConfiguration(providerAdapter!, config);
       if (!validate)
         return {
           id: crypto.randomUUID(),
@@ -211,9 +303,14 @@ export class Engine {
           ms: 0,
           error: "Historical provider validation is unavailable.",
         };
-      const invalid = validate(settings) ??
-        (policy === "historical-openai-v0" && providerAdapter!.capabilities(settings.model)
-          ? modelParameterProblem(modelParameterDefinitions(providerAdapter!, settings.model), settings)
+      const invalid =
+        validate(settings) ??
+        (policy === "historical-openai-v0" &&
+        providerAdapter!.capabilities(settings.model)
+          ? modelParameterProblem(
+              modelParameterDefinitions(providerAdapter!, settings.model),
+              settings,
+            )
           : undefined);
       const structured =
         schema &&
@@ -229,8 +326,30 @@ export class Engine {
             ? sanitizedConfigText(invalid, settings)
             : "Structured output support is unknown or unsupported.",
         };
-      const currentKey = requiresProviderKey(provider) ? key(provider) : '';
-      if (requiresProviderKey(provider) && !currentKey.trim() && !key.saved?.(provider))
+      if (
+        deadline &&
+        (signal?.aborted ||
+          providerAdapter!.executionAvailable === false ||
+          !this.registry.modelOptionsFor(provider).includes(settings.model) ||
+          !this.registry
+            .modelKinds(provider, settings.model)
+            .includes("conversational"))
+      )
+        return {
+          id: crypto.randomUUID(),
+          status: "failed",
+          text: "",
+          ms: 0,
+          error: "Candidate is no longer eligible.",
+        };
+      const currentKey = requiresProviderKey(provider) ? key(provider) : "";
+      if (
+        requiresProviderKey(provider) &&
+        !currentKey.trim() &&
+        (!key.saved?.(provider) ||
+          (deadline &&
+            currentEndpoint !== this.registry.originalEndpointFor(provider)))
+      )
         return {
           id: crypto.randomUUID(),
           status: "failed",
@@ -238,11 +357,39 @@ export class Engine {
           ms: 0,
           error: "API key missing. Open connection settings before retrying.",
         };
-      const outcome = !requiresProviderKey(provider) || currentKey.trim()
-        ? await selectedAdapter(currentKey, { settings, instructions, input, schema, signal, ...(stream && {stream}) })
-        : await executeWithSavedProvider(provider, settings, instructions, input, schema, signal, stream?.observer);
+      const outcome =
+        !requiresProviderKey(provider) || currentKey.trim()
+          ? await selectedAdapter(currentKey, {
+              settings,
+              instructions,
+              input,
+              schema,
+              signal,
+              ...(deadline && { deadline }),
+              ...(stream && { stream }),
+            })
+          : await executeWithSavedProvider(
+              provider,
+              settings,
+              instructions,
+              input,
+              schema,
+              signal,
+              stream?.observer,
+              !!deadline,
+            );
       const attempt: Attempt = { id: crypto.randomUUID(), ...outcome };
-      const cost = requestCost(attempt, provider, attempt.actualModel ? providerAdapter?.limits?.(attempt.actualModel)?.price : undefined);
+      const cost =
+        deadline &&
+        currentEndpoint !== this.registry.originalEndpointFor(provider)
+          ? attempt.cost
+          : requestCost(
+              attempt,
+              provider,
+              attempt.actualModel
+                ? providerAdapter?.limits?.(attempt.actualModel)?.price
+                : undefined,
+            );
       if (cost) attempt.cost = cost;
       return attempt;
     } catch {
@@ -299,6 +446,108 @@ export class Engine {
     await this.changed(run);
     if (result.usage || result.cost) report?.({type:"usage",input:result.usage?.input,output:result.usage?.output,costUsd:result.cost?.usd},ids);
     report?.(cancelled ? {type:"cancelled"} : result.status === "succeeded" ? {type:"completed",result:null} : {type:"failed",status:502,message:"Generation did not complete."},ids);
+  }
+  private async routed(
+    run: Run,
+    budget: ExperimentBudget,
+    key: CredentialSource,
+    signal?: AbortSignal,
+  ) {
+    const { config, format } = run.snapshot.routing!;
+    const result = run.results[0],
+      instructions = result.expert.rolePrompt;
+    const endpoints = run.snapshot.providerEndpoints!;
+    const assess = (candidate:Candidate) => assessCandidate(this.registry,candidate,config,endpoints,
+      instructions,run.snapshot.question,key,key.saved);
+    let pending: Attempt;
+    const routed = await routeQuestion(
+      config,
+      {
+        question: run.snapshot.question,
+        reference: run.snapshot.reference,
+        format,
+      },
+      budget,
+      {
+        assess,
+        beforeDispatch: async (c, quote, decisions) => {
+          pending = {
+            id: crypto.randomUUID(),
+            startedAt: Date.now(),
+            status: "running",
+            text: "",
+            ms: 0,
+            route: {
+              provider: c.provider,
+              model: c.model,
+              effective: cappedSettings(c, quote.output),
+              quote,
+            },
+          };
+          result.attempts.push(pending);
+          run.routingResult = { decisions: routeDecisions(decisions) };
+          await this.changed(run);
+          if (signal?.aborted) return;
+          // The checkpoint awaited I/O. Do not spend against stale availability or pricing.
+          const verified = await assess(c);
+          if (!verified.quote || budget.check(verified.quote) || compareQuotes(verified.quote.usd, quote.usd) !== 0 ||
+              verified.quote.output !== quote.output || verified.quote.input !== quote.input) {
+            pending.route!.reason="eligibility-changed-before-dispatch";
+            throw new ConfigurationError("Candidate eligibility changed while saving the attempt.");
+          }
+        },
+        dispatch: async (_candidate, input) => {
+          const deadline = providerRequestDeadline(signal, config.timeoutMs);
+          try {
+            const a = await this.attempt(
+              key,
+              pending.route!.effective,
+              instructions,
+              input,
+              undefined,
+              run.snapshot.validationPolicy,
+              endpoints,
+              deadline.signal,
+              undefined,
+              deadline,
+            );
+            const outcome = routingOutcome(
+              a,
+              !!signal?.aborted,
+              deadline.timedOut,
+            );
+            Object.assign(pending, signal?.aborted ? cancelAttempt(a) : a, {
+              id: pending.id,
+            });
+            if (outcome.status === "failure" && outcome.reason === "timeout")
+              pending.status = "timed-out";
+            return outcome;
+          } finally {
+            deadline.close();
+          }
+        },
+        afterAttempt: async (attempt, decisions) => {
+          Object.assign(pending.route!, {
+            check: attempt.check,
+            allowance: attempt.allowance,
+            reason: decisions.at(-1)!.reason,
+          });
+          run.routingResult = { decisions: routeDecisions(decisions) };
+          await this.changed(run);
+        },
+      },
+      signal,
+    );
+    const lastAttempt = result.attempts.at(-1);
+    if (lastAttempt?.status === "running") {
+      Object.assign(lastAttempt, cancelAttempt(lastAttempt));
+      lastAttempt.route!.reason = "cancelled-before-dispatch";
+    }
+    run.routingResult = {
+      batchConsumed: budget.snapshot,
+      reason: routed.reason,
+      decisions: routeDecisions(routed.decisions),
+    };
   }
   private async evaluate(run: Run, key: CredentialSource, signal?: AbortSignal) {
     if (signal?.aborted) return;
@@ -366,21 +615,34 @@ export class Engine {
     onEvent?: ExecutionListener,
   ) {
     if (this.active || run.busy || signal?.aborted) return;
+    const budget = this.launches.get(run);
+    if (
+      run.snapshot.routing &&
+      (!budget ||
+        retryIndex !== undefined ||
+        evaluationOnly ||
+        run.interrupted ||
+        run.ended !== undefined)
+    )
+      return;
+    this.launches.delete(run);
     if (
       retryIndex !== undefined &&
       (!run.results[retryIndex] ||
         last(run.results[retryIndex].attempts)?.status === "succeeded")
     )
       return;
-    const report = onEvent && executionReporter(onEvent,run.id);
-    report?.({type:"started"});
+    const report = onEvent && executionReporter(onEvent, run.id);
+    report?.({ type: "started" });
     this.active = true;
     run.busy = true;
     delete run.interrupted;
     run.ended = undefined;
     try {
       await this.changed(run);
-      if (evaluationOnly) await this.evaluate(run, key, signal);
+      if (run.snapshot.routing && budget) {
+        await this.routed(run, budget, key, signal);
+      } else if (evaluationOnly) await this.evaluate(run, key, signal);
       else if (retryIndex !== undefined) {
         const previousStatus = run.evaluationStatus;
         if (evaluationRequested(run)) run.evaluationStatus = "stale";
@@ -393,24 +655,61 @@ export class Engine {
           await this.changed(run);
         }
       } else {
-        let next = 0, stopped = false;
+        let next = 0,
+          stopped = false;
         const settled = await Promise.allSettled(
           Array.from({ length: Math.min(3, run.results.length) }, async () => {
             while (!stopped && !signal?.aborted && next < run.results.length) {
               const index = next++;
-              try { await this.participant(run, index, key, signal, report); } catch(error) { stopped = true; throw error; }
+              try {
+                await this.participant(run, index, key, signal, report);
+              } catch (error) {
+                stopped = true;
+                throw error;
+              }
             }
           }),
         );
-        const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        const failed = settled.find(
+          (result): result is PromiseRejectedResult =>
+            result.status === "rejected",
+        );
         if (failed) throw failed.reason;
         await this.evaluate(run, key, signal);
       }
+    } catch (error) {
+      if (run.snapshot.routing) {
+        run.interrupted = true;
+        const unfinished = run.results[0].attempts.at(-1);
+        if (unfinished?.status === "running") {
+          unfinished.status = "incomplete";
+          unfinished.error =
+            "Execution interrupted at an experiment checkpoint.";
+        }
+      }
+      throw error;
     } finally {
       run.busy = false;
       run.ended = Date.now();
-      this.active = false;
-      await this.changed(run);
+      if (!budget) this.active = false;
+      try {
+        await this.changed(run);
+      } catch (error) {
+        if (budget) run.interrupted = true;
+        throw error;
+      } finally {
+        this.active = false;
+      }
+    }
+    if (budget) {
+        const reason = run.routingResult?.reason;
+        report?.(
+          reason === "cancelled"
+            ? { type: "cancelled" }
+            : reason === "accepted"
+              ? { type: "completed", result: null }
+              : { type: "failed", status: 422, message: "No accepted answer." },
+        );
     }
   }
 }

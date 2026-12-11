@@ -412,3 +412,27 @@ test("timeout diagnostics retain finite limits, partial output and native metric
     db.close();
   }
 });
+
+test("central routing definitions survive reopening and isolate modes, settings conflicts and historical runs", async () => {
+  const dir=await mkdtemp(join(tmpdir(),"strategy-settings-"));
+  const file=join(dir,"test.db");
+  let db=new DatabaseSync(file);
+  try {
+    let repo=createExperimentRepository(db);
+    const historical=run();
+    repo.create("existing","Existing experiment",workspace());
+    repo.saveRun("existing",historical.id,historical,0);
+    const base={provider:"fixture",model:"primary",maxTokens:32};
+    const hybrid={mode:"hybrid",primary:base,fallback:{...base,model:"fallback"},timeoutMs:1000,maxGenerationTokens:32};
+    const budget={mode:"budget", candidates:[base],maxCostUsd:0,timeoutMs:1000,maxGenerationTokens:32};
+    assert.deepEqual(repo.strategies(),{});
+    repo.saveStrategy(hybrid,null);
+    repo.saveStrategy(budget,null);
+    assert.throws(()=>repo.saveStrategy({...hybrid,maxAttempts:1},null),{status:409});
+    assert.throws(()=>repo.saveStrategy({...budget,maxCostUsd:undefined},budget),{status:400});
+    assert.throws(()=>repo.saveStrategy({...budget,candidates:[{...base,apiKey:"test-only"}]},budget),{status:400});
+    db.close(); db=new DatabaseSync(file);repo=createExperimentRepository(db);
+    assert.deepEqual(repo.strategies(),{hybrid,budget});
+    assert.deepEqual(repo.get("existing").runs[0].run,historical);
+  } finally {db.close();await rm(dir,{recursive:true,force:true});}
+});
